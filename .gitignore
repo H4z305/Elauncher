@@ -1,0 +1,17 @@
+bin/
+obj/
+dist/
+releases/
+upgrade-build/
+notch-integration-build/
+tests/artifacts/
+tests/fixtures/private/
+node_modules/
+*.pack.json
+*.user
+*.suo
+*.tmp
+*.log
+*.tsv
+.vs/
+.vscode/

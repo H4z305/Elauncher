@@ -1,0 +1,431 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using EmilyLauncher.Modules.WuShield;
+
+namespace EmilyLauncher.Core;
+
+public enum ElevatedVerb
+{
+    WuShieldSet,
+    WuShieldRestore,
+    WuApply,
+    PkgUpdate,
+    RestorePoint,
+}
+
+internal sealed record ElevatedCommand(
+    ElevatedVerb Verb,
+    string JobId,
+    string Mode,
+    bool NoDrivers,
+    string SnapshotTs,
+    string PackageSource,
+    IReadOnlyList<string> Ids);
+
+internal static partial class Elevated
+{
+    private static readonly JsonSerializerOptions NdjsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = false };
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.\-_+]{0,127}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeIdRegex();
+
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9\-_]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeJobIdRegex();
+
+    [GeneratedRegex(@"^\d{8}-\d{6}(?:-[A-Za-z0-9]{1,8})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeSnapshotTsRegex();
+
+    [GeneratedRegex(@"^KB\d{4,10}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SafeKbRegex();
+
+    public static bool IsValidId(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && SafeIdRegex().IsMatch(value);
+
+    public static bool IsValidJobId(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && SafeJobIdRegex().IsMatch(value);
+
+    public static bool IsValidSnapshotTs(string? value) =>
+        !string.IsNullOrWhiteSpace(value) && SafeSnapshotTsRegex().IsMatch(value);
+
+    public static bool IsAdministrator()
+    {
+        try
+        {
+            using var id = WindowsIdentity.GetCurrent();
+            var principal = new WindowsPrincipal(id);
+            return principal.IsInRole(WindowsBuiltInRole.Administrator);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryParseArgs(string[] args, out ElevatedCommand? command, out string error)
+    {
+        command = null;
+        error = "";
+
+        int idx = Array.FindIndex(args, a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
+        if (idx < 0 || idx + 1 >= args.Length)
+        {
+            error = "Missing elevated verb.";
+            return false;
+        }
+
+        var tokens = args[(idx + 1)..];
+        string? jobId = null;
+        var filtered = new List<string>();
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            if (string.Equals(tokens[i], "--job", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= tokens.Length)
+                {
+                    error = "--job requires a job ID.";
+                    return false;
+                }
+                jobId = tokens[++i];
+                if (!IsValidJobId(jobId))
+                {
+                    error = $"Invalid job ID '{jobId}'.";
+                    return false;
+                }
+            }
+            else
+            {
+                filtered.Add(tokens[i]);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(jobId))
+        {
+            error = "--job is required.";
+            return false;
+        }
+
+        if (filtered.Count == 0)
+        {
+            error = "Missing elevated verb.";
+            return false;
+        }
+
+        var verb = filtered[0].ToLowerInvariant();
+        switch (verb)
+        {
+            case "wu-shield":
+            {
+                if (filtered.Count < 2)
+                {
+                    error = "wu-shield requires 'set' or 'restore'.";
+                    return false;
+                }
+                var sub = filtered[1].ToLowerInvariant();
+                if (sub == "set")
+                {
+                    if (filtered.Count < 3)
+                    {
+                        error = "wu-shield set requires <default|manual|disable>.";
+                        return false;
+                    }
+                    var mode = filtered[2].ToLowerInvariant();
+                    if (mode is not ("default" or "manual" or "disable"))
+                    {
+                        error = $"Invalid wu-shield mode '{mode}'.";
+                        return false;
+                    }
+                    bool noDrivers = false;
+                    for (int i = 3; i < filtered.Count; i++)
+                    {
+                        if (string.Equals(filtered[i], "--no-drivers", StringComparison.OrdinalIgnoreCase))
+                            noDrivers = true;
+                        else
+                        {
+                            error = $"Unknown argument '{filtered[i]}'.";
+                            return false;
+                        }
+                    }
+                    command = new ElevatedCommand(ElevatedVerb.WuShieldSet, jobId, mode, noDrivers, "", "", Array.Empty<string>());
+                    return true;
+                }
+                if (sub == "restore")
+                {
+                    string ts = "";
+                    for (int i = 2; i < filtered.Count; i++)
+                    {
+                        if (string.Equals(filtered[i], "--snapshot", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                            ts = filtered[++i];
+                        else
+                        {
+                            error = $"Unknown or incomplete argument '{filtered[i]}'.";
+                            return false;
+                        }
+                    }
+                    if (!IsValidSnapshotTs(ts))
+                    {
+                        error = $"Invalid snapshot timestamp '{ts}'.";
+                        return false;
+                    }
+                    command = new ElevatedCommand(ElevatedVerb.WuShieldRestore, jobId, "", false, ts, "", Array.Empty<string>());
+                    return true;
+                }
+                error = $"Unknown wu-shield subcommand '{sub}'.";
+                return false;
+            }
+
+            case "wu-apply":
+            {
+                var kbs = new List<string>();
+                for (int i = 1; i < filtered.Count; i++)
+                {
+                    if (string.Equals(filtered[i], "--kb", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                    {
+                        var raw = filtered[++i];
+                        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!SafeKbRegex().IsMatch(part) && !IsValidId(part))
+                            {
+                                error = $"Invalid KB or update ID '{part}'.";
+                                return false;
+                            }
+                            kbs.Add(part);
+                        }
+                    }
+                    else
+                    {
+                        error = $"Unknown or incomplete argument '{filtered[i]}'.";
+                        return false;
+                    }
+                }
+                command = new ElevatedCommand(ElevatedVerb.WuApply, jobId, "", false, "", "", kbs);
+                return true;
+            }
+
+            case "pkg-update":
+            {
+                string source = "";
+                var ids = new List<string>();
+                for (int i = 1; i < filtered.Count; i++)
+                {
+                    if (string.Equals(filtered[i], "--source", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                        source = filtered[++i].ToLowerInvariant();
+                    else if (string.Equals(filtered[i], "--ids", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                    {
+                        var raw = filtered[++i];
+                        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!IsValidId(part))
+                            {
+                                error = $"Invalid package ID '{part}'.";
+                                return false;
+                            }
+                            ids.Add(part);
+                        }
+                    }
+                    else
+                    {
+                        error = $"Unknown or incomplete argument '{filtered[i]}'.";
+                        return false;
+                    }
+                }
+
+                if (source is not ("winget" or "choco"))
+                {
+                    error = $"Unsupported elevated package source '{source}'.";
+                    return false;
+                }
+                if (ids.Count == 0)
+                {
+                    error = "pkg-update requires at least one valid package ID.";
+                    return false;
+                }
+                command = new ElevatedCommand(ElevatedVerb.PkgUpdate, jobId, "", false, "", source, ids);
+                return true;
+            }
+
+            case "restore-point":
+            {
+                if (filtered.Count > 1)
+                {
+                    error = $"Unexpected argument '{filtered[1]}'.";
+                    return false;
+                }
+                command = new ElevatedCommand(ElevatedVerb.RestorePoint, jobId, "", false, "", "", Array.Empty<string>());
+                return true;
+            }
+
+            default:
+                error = $"Unknown elevated verb '{verb}'.";
+                return false;
+        }
+    }
+
+    public static int Run(string[] args)
+    {
+        if (!TryParseArgs(args, out var cmd, out var parseErr) || cmd is null)
+        {
+            TryWriteErrorToConsole(parseErr);
+            return 2;
+        }
+
+        if (!IsAdministrator())
+        {
+            TryWriteErrorToConsole("Elevation required: this command must run as administrator.");
+            return 3;
+        }
+
+        var jobPath = GetJobPath(cmd.JobId);
+        void Emit(string type, string message, bool? ok = null, object? extra = null)
+        {
+            try
+            {
+                Directory.CreateDirectory(Paths.JobsDir);
+                var line = JsonSerializer.Serialize(new
+                {
+                    ts = DateTimeOffset.UtcNow.ToString("O"),
+                    type,
+                    message,
+                    ok,
+                    extra,
+                }, NdjsonOptions);
+                using var fs = new FileStream(jobPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                using var sw = new StreamWriter(fs, new UTF8Encoding(false));
+                sw.WriteLine(line);
+            }
+            catch { }
+        }
+
+        Emit("start", $"Elevated job {cmd.Verb} started.");
+        try
+        {
+            int code = cmd.Verb switch
+            {
+                ElevatedVerb.WuShieldSet => WuShieldModule.ApplySetElevated(cmd.Mode, cmd.NoDrivers, msg => Emit("log", msg)),
+                ElevatedVerb.WuShieldRestore => WuShieldModule.ApplyRestoreElevated(cmd.SnapshotTs, msg => Emit("log", msg)),
+                ElevatedVerb.WuApply => WuShieldModule.ApplyUpdatesElevated(cmd.Ids, msg => Emit("log", msg)),
+                ElevatedVerb.PkgUpdate => RunPkgUpdateElevated(cmd.PackageSource, cmd.Ids, msg => Emit("log", msg)),
+                ElevatedVerb.RestorePoint => CreateRestorePointElevated(msg => Emit("log", msg)),
+                _ => 2,
+            };
+
+            Emit("done", code == 0 ? "Completed." : $"Exited with code {code}.", ok: code == 0);
+            return code;
+        }
+        catch (Exception ex)
+        {
+            Emit("error", ex.Message, ok: false);
+            return 1;
+        }
+    }
+
+    public static string GetJobPath(string jobId)
+    {
+        if (!IsValidJobId(jobId))
+            throw new ArgumentException("Invalid job ID.", nameof(jobId));
+        return Path.Combine(Paths.JobsDir, $"{jobId}.ndjson");
+    }
+
+    private static int RunPkgUpdateElevated(string source, IReadOnlyList<string> ids, Action<string> log)
+    {
+        if (source == "choco")
+        {
+            var choco = Catalog.OnPath("choco");
+            if (string.IsNullOrWhiteSpace(choco))
+            {
+                log("Chocolatey (choco) not found on PATH.");
+                return 1;
+            }
+            int worst = 0;
+            foreach (var id in ids)
+            {
+                log($"choco upgrade {id} -y");
+                int code = RunToolStreaming(choco, new[] { "upgrade", id, "-y", "--no-progress" }, log);
+                if (code != 0) worst = code;
+            }
+            return worst == 0 ? 0 : 1;
+        }
+
+        if (source == "winget")
+        {
+            var winget = Catalog.OnPath("winget");
+            if (string.IsNullOrWhiteSpace(winget))
+            {
+                log("winget not found on PATH.");
+                return 1;
+            }
+            int worst = 0;
+            foreach (var id in ids)
+            {
+                log($"winget upgrade --id {id}");
+                int code = RunToolStreaming(
+                    winget,
+                    new[] { "upgrade", "--id", id, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
+                    log);
+                if (code != 0) worst = code;
+            }
+            return worst == 0 ? 0 : 1;
+        }
+
+        return 2;
+    }
+
+    private static int RunToolStreaming(string exe, IReadOnlyList<string> args, Action<string> log)
+    {
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+
+        using var p = Process.Start(psi);
+        if (p is null) return 1;
+
+        void ReadLines(StreamReader reader)
+        {
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(line))
+                    log(line);
+            }
+        }
+
+        var t1 = Task.Run(() => ReadLines(p.StandardOutput));
+        var t2 = Task.Run(() => ReadLines(p.StandardError));
+        p.WaitForExit();
+        Task.WaitAll(t1, t2);
+        log($"Exit code: {p.ExitCode}");
+        return p.ExitCode;
+    }
+
+    private static int CreateRestorePointElevated(Action<string> log)
+    {
+        var ps = Catalog.OnPath("powershell.exe") ?? Catalog.OnPath("powershell") ?? "powershell.exe";
+        log("Creating System Restore Point (Checkpoint-Computer)...");
+        var script = "Checkpoint-Computer -Description 'Elauncher pre-update' -RestorePointType 'APPLICATION_INSTALL' -ErrorAction Stop";
+        int code = RunToolStreaming(ps, new[] { "-NoProfile", "-NonInteractive", "-Command", script }, log);
+        if (code != 0)
+            log("Note: Windows limits restore points to one every 24 hours, or System Restore may be disabled on the system drive.");
+        return code == 0 ? 0 : 1;
+    }
+
+    private static void TryWriteErrorToConsole(string msg)
+    {
+        try { Console.Error.WriteLine(msg); } catch { }
+    }
+}

@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <AssemblyName>EmilyLauncher</AssemblyName>
+    <RootNamespace>EmilyLauncher</RootNamespace>
+    <ApplicationIcon>assets\emily.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>2.0.2</Version>
+    <AssemblyVersion>2.0.2.0</AssemblyVersion>
+    <FileVersion>2.0.2.0</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Elauncher</Product>
+    <Authors>Elauncher</Authors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3124.44" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.9" />
+    <!-- override the transitive 2.1.11 native SQLite, which carries a known high-severity advisory -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="assets\emily.ico" />
+    <!-- Served at https://emily.local/... via SetVirtualHostNameToFolderMapping -->
+    <None Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <!-- voidtools "es" command-line client for Everything (file search) -->
+    <None Include="tools\es.exe" Link="tools\es.exe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="tools\el.cmd" Link="tools\el.cmd" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="tools\kinlink-onboard.exe" Link="tools\kinlink-onboard.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('tools\kinlink-onboard.exe')" />
+    <None Include="tools\kinlink-onboard.sha256" Link="tools\kinlink-onboard.sha256" CopyToOutputDirectory="PreserveNewest" Condition="Exists('tools\kinlink-onboard.sha256')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="tests\**" />
+    <EmbeddedResource Remove="tests\**" />
+    <None Remove="tests\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>EmilyLauncher.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

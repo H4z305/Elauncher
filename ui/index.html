@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Elauncher</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+
+  <header id="top">
+    <div id="brand" title="Elauncher">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="none" stroke="currentColor" stroke-opacity=".45"/><path d="M8 7h8M8 12h6M8 17h8M8 7v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>
+      <span id="wordmark" dir="ltr">elauncher<span id="cursor">_</span></span>
+    </div>
+
+    <label id="searchWrap">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="search" type="text" aria-label="Search apps, files, or ask AI" placeholder="Search apps — or paste a URL / path" autocomplete="off" spellcheck="false" />
+      <span id="searchCount"></span>
+    </label>
+
+    <div id="tools" role="toolbar" aria-label="Launcher tools">
+      <button type="button" class="tbtn" id="btnView" title="Grid / list  (Ctrl+G)" aria-label="Toggle grid or list view"></button>
+      <button type="button" class="tbtn" id="btnAdd" title="Add an app  (Ctrl+N)" aria-label="Add an app">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tbtn" id="btnCompact" title="Compact side panel  (Ctrl+M)" aria-label="Toggle compact side panel">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="3.5" width="10" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M18 8v8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tbtn" id="btnKeep" title="Keep open (don't hide when I click away)" aria-label="Keep window open">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6zM12 14v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tbtn" id="btnDesk" title="Hide desktop icons" aria-label="Toggle desktop icons">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 20h6M12 16v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tbtn" id="btnSettings" title="Settings  (Ctrl+,)" aria-label="Settings">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" class="tbtn" id="btnMin" title="Minimize" aria-label="Minimize window">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button type="button" class="tbtn close" id="btnClose" title="Hide to tray  (Esc)" aria-label="Hide to tray">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="persistence" role="status" aria-live="polite" hidden style="padding:10px 16px;background:#3b2c14;color:#ffe2a3;flex-shrink:0"></div>
+  <section id="wizardHost" hidden></section>
+  <div id="body">
+    <nav id="rail" aria-label="Categories"></nav>
+    <main id="main" tabindex="-1"></main>
+  </div>
+
+  <footer id="status">
+    <span id="statusLeft"></span>
+    <span id="statusMid"></span>
+    <span id="statusRight"><span id="gpuChip" class="chip2" hidden></span><button id="appUpdChip" class="chip2 ok" hidden></button><button id="pkgUpdChip" class="chip2 warn" hidden></button><button id="servicesChip" class="chip2" hidden></button><button id="wuChip" class="chip2" hidden></button><span id="clock"></span><kbd id="hotkeyChip"></kbd></span>
+  </footer>
+</div>
+
+<div id="overlay" hidden></div>
+<div id="ctx" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script src="themes.js"></script>
+<script src="apps.js"></script>
+<script src="services.js"></script>
+<script src="scanner.js"></script>
+<script src="updates.js"></script>
+<script src="wushield.js"></script>
+<script src="ai.js"></script>
+<script src="organize.js"></script>
+<script src="kinlink.js"></script>
+<script src="wizard.js"></script>
+<script src="settings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
