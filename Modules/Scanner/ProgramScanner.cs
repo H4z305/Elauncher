@@ -148,7 +148,10 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 var name = S("name").Trim();
                 var exe = S("exe").Trim();
                 var pub = S("publisher").Trim();
-                var info = CleanUninstaller.InspectTarget(name, exe, pub);
+                var wingetId = S("wingetId").Trim();
+                var aumid = S("aumid").Trim();
+                var kind = S("kind").Trim();
+                var info = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
                 var startup = CleanUninstaller.FindStartupEntries(info);
                 var residues = CleanUninstaller.ScanResidues(info);
                 var revo = CleanUninstaller.DetectRevoPath();
@@ -162,11 +165,20 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 var name = S("name").Trim();
                 var exe = S("exe").Trim();
                 var pub = S("publisher").Trim();
-                var target = CleanUninstaller.InspectTarget(name, exe, pub);
+                var wingetId = S("wingetId").Trim();
+                var aumid = S("aumid").Trim();
+                var kind = S("kind").Trim();
+                var target = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
                 var (ok, code, hasCmd, msg) = await CleanUninstaller.RunOfficialUninstallerAsync(target, quiet, ct).ConfigureAwait(false);
-                var startup = CleanUninstaller.FindStartupEntries(target);
-                var residues = CleanUninstaller.ScanResidues(target);
-                return new { @event = "uninstallRan", ok, exitCode = code, hasCommand = hasCmd, message = msg, target, startup, residues };
+                var refreshed = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
+                if (string.IsNullOrWhiteSpace(refreshed.InstallLocation) && !string.IsNullOrWhiteSpace(target.InstallLocation))
+                    refreshed = refreshed with { InstallLocation = target.InstallLocation };
+                if (string.IsNullOrWhiteSpace(refreshed.Publisher) && !string.IsNullOrWhiteSpace(target.Publisher))
+                    refreshed = refreshed with { Publisher = target.Publisher };
+                var startup = CleanUninstaller.FindStartupEntries(refreshed);
+                var residues = CleanUninstaller.ScanResidues(refreshed);
+                var revo = CleanUninstaller.DetectRevoPath();
+                return new { @event = "uninstallRan", ok, exitCode = code, hasCommand = hasCmd, message = msg, target = refreshed, startup, residues, revoPath = revo ?? "" };
             }
 
             case "uninstallClean":
@@ -177,6 +189,9 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 bool removeFromCatalog = args.TryGetProperty("removeFromCatalog", out var rEl) && rEl.ValueKind == JsonValueKind.True;
                 var exe = S("exe").Trim();
                 var pub = S("publisher").Trim();
+                var wingetId = S("wingetId").Trim();
+                var aumid = S("aumid").Trim();
+                var kind = S("kind").Trim();
 
                 var items = new List<ResidueItem>();
                 if (args.TryGetProperty("items", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
@@ -185,15 +200,20 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     {
                         string E(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
                         var id = E("id");
-                        var kind = E("kind");
+                        var itemKind = E("kind");
                         var label = E("label");
                         var path = E("path");
+                        bool reqAdmin = (el.TryGetProperty("requiresAdmin", out var raEl) && raEl.ValueKind == JsonValueKind.True) ||
+                            CleanUninstaller.RequiresAdminForItem(id, itemKind, path);
                         if (!string.IsNullOrWhiteSpace(id))
-                            items.Add(new ResidueItem(id, kind, label, path, 0, true));
+                            items.Add(new ResidueItem(id, itemKind, label, path, 0, true, reqAdmin));
                     }
                 }
 
-                var outcomes = CleanUninstaller.CleanResidues(items, string.IsNullOrWhiteSpace(appName) ? appId : appName);
+                var outcomes = await CleanUninstaller.CleanResiduesAsync(
+                    items,
+                    string.IsNullOrWhiteSpace(appName) ? appId : appName,
+                    ct).ConfigureAwait(false);
                 int okCount = outcomes.Count(o => o.Ok);
                 int failCount = outcomes.Count(o => !o.Ok);
 
@@ -210,9 +230,10 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     }
                 }
 
-                var target = CleanUninstaller.InspectTarget(appName, exe, pub);
+                var target = CleanUninstaller.InspectTarget(appName, exe, pub, wingetId, aumid, kind);
                 var remainingResidues = CleanUninstaller.ScanResidues(target);
                 var remainingStartup = CleanUninstaller.FindStartupEntries(target);
+                var revo = CleanUninstaller.DetectRevoPath();
                 return new
                 {
                     @event = "uninstallCleaned",
@@ -222,8 +243,10 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     outcomes,
                     removedFromCatalog = removed,
                     config = removed ? _ctx?.Config() : null,
+                    target,
                     residues = remainingResidues,
                     startup = remainingStartup,
+                    revoPath = revo ?? "",
                 };
             }
 
@@ -247,19 +270,25 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 var entry = all.FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
                 if (entry is null)
                     return new { @event = "startupDisabled", ok = false, message = "Startup entry no longer exists." };
-                var (ok, msg) = CleanUninstaller.DisableStartupEntry(entry);
+                var (ok, msg) = await CleanUninstaller.DisableStartupEntryAsync(entry, ct).ConfigureAwait(false);
                 var name = S("name").Trim();
                 var exe = S("exe").Trim();
                 var pub = S("publisher").Trim();
-                var target = CleanUninstaller.InspectTarget(name, exe, pub);
+                var wingetId = S("wingetId").Trim();
+                var aumid = S("aumid").Trim();
+                var kind = S("kind").Trim();
+                var target = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
+                var revo = CleanUninstaller.DetectRevoPath();
                 return new
                 {
                     @event = "startupDisabled",
                     ok,
                     message = msg,
+                    target,
                     startup = CleanUninstaller.FindStartupEntries(target),
                     allStartup = CleanUninstaller.ScanAllStartupEntries(),
                     residues = CleanUninstaller.ScanResidues(target),
+                    revoPath = revo ?? "",
                 };
             }
         }

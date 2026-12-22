@@ -237,6 +237,10 @@ async function main() {
     });
 
     await page.waitForFunction(() => Boolean(window.EL && window.EL.state && window.EL.state.cfg), null, { timeout: 15000 });
+    const uninstallReady = await page.evaluate(() => Boolean(window.EL && window.EL.views && window.EL.views.uninstall));
+    if (!uninstallReady) {
+      throw new Error("EL.views.uninstall failed to register on boot (check ui/uninstall.js syntax/registration).");
+    }
 
     // Keep window pinned open during automation so blur does not hide it.
     await page.evaluate(() => {
@@ -372,6 +376,44 @@ async function main() {
     shots.push("feedback.png");
     await page.click('#fb-modal [data-close]');
     await page.waitForTimeout(150);
+
+    // 2c. Scan PC -> Clean Uninstall & Startup Apps modals
+    await page.evaluate(() => {
+      const s = window.EL.state.cfg.settings;
+      s.theme = s.theme || {};
+      s.theme.preset = "amber-terminal";
+      s.accent = "amber";
+      if (window.EL.themes && window.EL.themes.applyTheme) {
+        window.EL.themes.applyTheme(s);
+      }
+      window.EL.render();
+    });
+    await page.click('#rail .tab[data-view="scanner"]');
+    await page.waitForSelector("#sc-startup-open", { timeout: 10000 });
+    await page.waitForSelector("[data-sc-uninst]", { timeout: 20000 });
+    await page.click("[data-sc-uninst]");
+    await page.waitForSelector("#un-clean", { timeout: 20000 });
+    await page.waitForSelector("#un-rescan", { timeout: 20000 });
+    await page.waitForTimeout(200);
+    await assertLayoutHealthy(page, "clean-uninstall");
+    await page.screenshot({ path: path.join(opts.outDir, "clean-uninstall.png") });
+    shots.push("clean-uninstall.png");
+    await page.click("#un-x");
+    await page.waitForFunction(() => {
+      const ov = document.querySelector("#overlay");
+      return Boolean(ov && ov.hidden === true);
+    }, null, { timeout: 5000 });
+
+    await page.click("#sc-startup-open");
+    await page.waitForSelector("#sm-x", { timeout: 10000 });
+    await page.waitForSelector("#sm-refresh:not([disabled])", { timeout: 15000 });
+    await page.waitForTimeout(150);
+    await assertLayoutHealthy(page, "startup-apps");
+    await page.click("#sm-x");
+    await page.waitForFunction(() => {
+      const ov = document.querySelector("#overlay");
+      return Boolean(ov && ov.hidden === true);
+    }, null, { timeout: 5000 });
 
     // 3. Arabic RTL main views (Home + Settings) on Amber Terminal
     await page.evaluate(() => {

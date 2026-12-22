@@ -74,8 +74,15 @@ try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\check-universal.ps1')
     if ($LASTEXITCODE -ne 0) { Fail "check-universal.ps1 failed" }
 
-    # 3. Theme contrast check
-    Step "3/8 Theme contrast check (contrast-check.mjs)"
+    # 3. UI JS syntax & theme contrast check
+    Step "3/8 UI JS syntax (node --check) & theme contrast check"
+    $uiJsFiles = Get-ChildItem (Join-Path $root 'ui') -Filter *.js
+    if (-not $uiJsFiles.Count) { Fail "No UI JS files found under ui/" }
+    foreach ($f in $uiJsFiles) {
+        & node --check $f.FullName
+        if ($LASTEXITCODE -ne 0) { Fail "JS syntax check failed for $($f.Name)" }
+    }
+    Write-Host "  node --check OK ($($uiJsFiles.Count) ui/*.js files)"
     & node (Join-Path $root 'tools\contrast-check.mjs')
     if ($LASTEXITCODE -ne 0) { Fail "contrast-check.mjs failed" }
 

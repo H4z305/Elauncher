@@ -411,15 +411,95 @@
       btn.onclick = () => {
         const k = btn.dataset.scUninst;
         const item = scanState.items.find((x) => x.key === k);
-        if (!item || !EL.views.uninstall) return;
+        if (!item) return;
+        if (!EL.views.uninstall || typeof EL.views.uninstall.open !== "function") {
+          EL.toast(t("Clean Uninstall view is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
+          return;
+        }
+        const appId = findCatalogAppId(item);
         EL.views.uninstall.open({
-          appId: "",
+          appId,
           name: item.name,
           exe: item.exe || "",
           publisher: item.publisher || "",
+          wingetId: item.wingetId || "",
+          aumid: item.aumid || "",
+          kind: item.kind || "app",
         });
       };
     });
+  }
+
+  function findCatalogAppId(item) {
+    if (!item || !item.inCatalog) return "";
+    const apps = (EL.state && EL.state.cfg && EL.state.cfg.apps) || [];
+    const itemExe = String(item.exe || "").trim().toLowerCase();
+    const itemName = String(item.name || "").trim().toLowerCase();
+    if (itemExe) {
+      const byExe = apps.find((a) => String(a.path || "").trim().toLowerCase() === itemExe);
+      if (byExe) return byExe.id || "";
+    }
+    if (itemName) {
+      const byName = apps.find((a) => String(a.name || "").trim().toLowerCase() === itemName);
+      if (byName) return byName.id || "";
+    }
+    return "";
+  }
+
+  function matchesUninstalledItem(it, info) {
+    if (!it || !info) return false;
+    const infoExe = String(info.exe || "").trim().toLowerCase();
+    const itExe = String(it.exe || "").trim().toLowerCase();
+    if (infoExe && itExe && infoExe === itExe) return true;
+
+    const infoWg = String(info.wingetId || "").trim().toLowerCase();
+    const itWg = String(it.wingetId || "").trim().toLowerCase();
+    if (infoWg && itWg && infoWg === itWg) return true;
+
+    const infoAumid = String(info.aumid || "").trim().toLowerCase();
+    const itAumid = String(it.aumid || "").trim().toLowerCase();
+    if (infoAumid && itAumid && infoAumid === itAumid) return true;
+
+    const infoName = String(info.name || "").trim().toLowerCase();
+    const itName = String(it.name || "").trim().toLowerCase();
+    if (infoName && itName && infoName === itName) return true;
+
+    return false;
+  }
+
+  function onAppUninstalled(info) {
+    if (!info) return;
+    const shouldPrune = !!(info.ranOfficial || info.folderRemoved || info.registryRemoved);
+    let changed = false;
+
+    if (shouldPrune) {
+      const before = scanState.items.length;
+      scanState.items = scanState.items.filter((it) => {
+        const hit = matchesUninstalledItem(it, info);
+        if (hit) scanState.selectedKeys.delete(it.key);
+        return !hit;
+      });
+      if (scanState.items.length !== before) changed = true;
+    }
+
+    if (info.removedFromCatalog) {
+      const apps = (EL.state && EL.state.cfg && EL.state.cfg.apps) || [];
+      const catExes = new Set(apps.map((a) => String(a.path || "").trim().toLowerCase()).filter(Boolean));
+      const catNames = new Set(apps.map((a) => String(a.name || "").trim().toLowerCase()).filter(Boolean));
+      for (const it of scanState.items) {
+        if (it.inCatalog) {
+          const exe = String(it.exe || "").trim().toLowerCase();
+          const name = String(it.name || "").trim().toLowerCase();
+          const stillIn = (exe && catExes.has(exe)) || (name && catNames.has(name));
+          if (!stillIn || matchesUninstalledItem(it, info)) {
+            it.inCatalog = false;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) notifyOrRender();
   }
 
   function getSelectedItems() {
@@ -526,6 +606,7 @@
     mountInWizard,
     getSelectedItems,
     onFolderPicked,
+    onAppUninstalled,
     onMessage,
   };
 })();

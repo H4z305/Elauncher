@@ -568,7 +568,13 @@ public partial class MainWindow : Window
                     break;
                 case "getLogsSummary": SendLogsSummary(); break;
                 case "runSelftest": _ = RunSelfTestAsync(); break;
-                case "uninstallHint": UninstallHint(S("id")); break;
+                case "uninstallHint":
+                {
+                    var entry = Find(S("id"));
+                    if (entry is not null)
+                        Post("openCleanUninstall", new { appId = entry.Id, name = entry.Name, exe = entry.Path, publisher = entry.Note });
+                    break;
+                }
                 case "checkUpdate": await CheckForUpdate(true); break;
                 case "installUpdate": await InstallUpdate(); break;
                 case "pickUpdateFeed": PickUpdateFeed(); break;
@@ -1753,21 +1759,6 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) { Post("toast", new { kind = "err", text = "Import failed: " + ex.Message }); }
         finally { _modal = false; Activate(); }
-    }
-
-    private void UninstallHint(string id)
-    {
-        var e = Find(id);
-        if (e is null) return;
-        try
-        {
-            var revo = new[] { @"C:\Program Files\VS Revo Group\Revo Uninstaller\RevoUnin.exe" }.FirstOrDefault(File.Exists);
-            try { System.Windows.Clipboard.SetText(e.Name); } catch { }
-            if (revo is not null) Process.Start(new ProcessStartInfo(revo) { UseShellExecute = true })?.Dispose();
-            else Process.Start(new ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true })?.Dispose();
-            Post("toast", new { kind = "info", text = $"“{e.Name}” copied — search for it in {(revo is not null ? "Revo" : "Installed apps")}." });
-        }
-        catch (Exception ex) { Post("toast", new { kind = "err", text = ex.Message }); }
     }
 
     /// <summary>Called from the pipe: runs on the UI thread, shares the launch path (usage, GPU gate).</summary>

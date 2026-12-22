@@ -13,7 +13,7 @@ public sealed record UpdateInfo(string Version, string Url, string Sha256, strin
 
 /// <summary>
 /// Update feed = a small JSON file (local path or https:// URL) or GitHub Releases API payload:
-///   { "version": "2.0.6", "url": "Elauncher-Setup-2.0.6.exe", "sha256": "…", "notes": "…" }
+///   { "version": "2.0.7", "url": "Elauncher-Setup-2.0.7.exe", "sha256": "…", "notes": "…" }
 /// "url" may be relative to the feed. The installer is verified against sha256 before it ever runs.
 /// </summary>
 internal static class Updater

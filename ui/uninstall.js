@@ -12,6 +12,9 @@
     name: "",
     exe: "",
     publisher: "",
+    wingetId: "",
+    aumid: "",
+    kind: "",
     removeFromCatalog: false,
     preferQuiet: false,
     target: null,
@@ -34,6 +37,28 @@
   function t(en, ar) { return isAr() ? ar : en; }
   function fmtNum(n) { return String(Number(n) || 0); }
 
+  function resolveAppKind(tgt) {
+    const raw = String((tgt && tgt.appKind) || "").trim().toLowerCase();
+    const cmd = String((tgt && (tgt.quietUninstallCommand || tgt.uninstallCommand)) || "").toLowerCase();
+    if (raw === "win32" && cmd.includes("msiexec")) return "msi";
+    if (raw) return raw;
+    if ((tgt && tgt.aumid) || unState.aumid) return "appx";
+    if (cmd.includes("msiexec")) return "msi";
+    if (tgt && tgt.foundInRegistry) return "win32";
+    if ((tgt && tgt.wingetId) || unState.wingetId) return "winget";
+    return "portable";
+  }
+
+  function appKindBadge(kind) {
+    switch (kind) {
+      case "appx": return t("Store App", "تطبيق متجر");
+      case "msi": return t("MSI Installer", "مثبّت MSI");
+      case "winget": return t("WinGet", "WinGet");
+      case "win32": return t("Uninstaller", "مزيل التثبيت");
+      default: return t("Portable / Folder scan", "محمول / فحص المجلد");
+    }
+  }
+
   function fmtBytes(bytes) {
     const b = Number(bytes) || 0;
     if (b <= 0) return "";
@@ -53,6 +78,9 @@
     unState.name = opts.name || "";
     unState.exe = opts.exe || "";
     unState.publisher = opts.publisher || "";
+    unState.wingetId = opts.wingetId || "";
+    unState.aumid = opts.aumid || "";
+    unState.kind = opts.kind || "";
     unState.removeFromCatalog = !!opts.appId;
     unState.preferQuiet = false;
     unState.target = null;
@@ -80,6 +108,9 @@
             exePath: unState.exe || "C:\\Program Files\\Sample App\\app.exe",
             uninstallCommand: "\"C:\\Program Files\\Sample App\\uninstall.exe\"",
             quietUninstallCommand: "",
+            appKind: unState.aumid ? "appx" : (unState.wingetId ? "winget" : "win32"),
+            wingetId: unState.wingetId,
+            aumid: unState.aumid,
             needsAdmin: true,
             foundInRegistry: true,
           },
@@ -99,11 +130,18 @@
       name: unState.name,
       exe: unState.exe,
       publisher: unState.publisher,
+      wingetId: unState.wingetId,
+      aumid: unState.aumid,
+      kind: unState.kind,
     });
   }
 
   function applyInspectionData(data) {
-    if (data.target) unState.target = data.target;
+    if (data.target) {
+      unState.target = data.target;
+      if (data.target.wingetId && !unState.wingetId) unState.wingetId = data.target.wingetId;
+      if (data.target.aumid && !unState.aumid) unState.aumid = data.target.aumid;
+    }
     if (Array.isArray(data.startup)) unState.startup = data.startup;
     if (Array.isArray(data.residues)) {
       unState.residues = data.residues;
@@ -149,6 +187,20 @@
       applyInspectionData(data);
       unState.statusText = data.message || "";
       unState.statusErr = !data.ok && data.hasCommand;
+      if (data.ok === true && EL.views.scanner && EL.views.scanner.onAppUninstalled) {
+        const tgt = unState.target;
+        EL.views.scanner.onAppUninstalled({
+          appId: unState.appId,
+          name: (tgt && tgt.displayName) || unState.name,
+          exe: (tgt && tgt.exePath) || unState.exe,
+          wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+          aumid: (tgt && tgt.aumid) || unState.aumid,
+          ranOfficial: true,
+          folderRemoved: false,
+          registryRemoved: false,
+          removedFromCatalog: false,
+        });
+      }
       renderModal();
       return;
     }
@@ -157,10 +209,30 @@
       unState.cleaning = false;
       applyInspectionData(data);
       unState.outcomes = data.outcomes || [];
+      let didUpdateCfg = false;
       if (data.removedFromCatalog && data.config && EL.state) {
-        EL.state.cfg = data.config;
-        EL.render();
+        const norm = EL.normalizeCfg ? EL.normalizeCfg(data.config) : data.config;
+        EL.state.cfg = norm;
+        EL.state.ownerPins = Object.fromEntries((norm.apps || []).map((a) => [a.id, !!a.pinned]));
+        didUpdateCfg = true;
       }
+      if (((data.okCount || 0) > 0 || data.removedFromCatalog) && EL.views.scanner && EL.views.scanner.onAppUninstalled) {
+        const tgt = unState.target;
+        const folderRemoved = unState.outcomes.some((o) => o.ok && o.kind === "folder");
+        const registryRemoved = unState.outcomes.some((o) => o.ok && (o.kind === "registry" || (o.id && o.id.startsWith("regkey:"))));
+        EL.views.scanner.onAppUninstalled({
+          appId: unState.appId,
+          name: (tgt && tgt.displayName) || unState.name,
+          exe: (tgt && tgt.exePath) || unState.exe,
+          wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+          aumid: (tgt && tgt.aumid) || unState.aumid,
+          ranOfficial: false,
+          folderRemoved,
+          registryRemoved,
+          removedFromCatalog: !!data.removedFromCatalog,
+        });
+      }
+      if (didUpdateCfg) EL.render();
       unState.statusText = t(
         `Cleaned ${fmtNum(data.okCount || 0)} item(s) to Recycle Bin${data.failCount ? ` (${fmtNum(data.failCount)} failed)` : ""}${data.removedFromCatalog ? " · removed from launcher" : ""}.`,
         `تم نقل ${fmtNum(data.okCount || 0)} عنصر إلى سلة المحذوفات${data.failCount ? ` (${fmtNum(data.failCount)} فشل)` : ""}.`
@@ -198,10 +270,10 @@
     if (unState.loading) {
       body = `<div class="empty" style="padding:28px 10px"><h3>${esc(t("Inspecting app, startup hooks & residues…", "جارٍ فحص البرنامج وبدء التشغيل والبقايا…"))}</h3></div>`;
     } else {
+      const kindLabel = appKindBadge(resolveAppKind(tgt));
       const metaBits = [
         tgt && tgt.publisher ? tgt.publisher : unState.publisher,
         tgt && tgt.version ? `v${tgt.version}` : "",
-        tgt && tgt.foundInRegistry ? t("Registered uninstaller", "مثبّت مسجّل") : t("Portable / folder scan", "فحص المجلد"),
       ].filter(Boolean);
 
       body += `<div class="wu-head-card" style="margin-bottom:10px">
@@ -210,9 +282,12 @@
           <div class="hint">${esc(metaBits.join(" · "))}</div>
           ${tgt && tgt.installLocation ? `<div class="hint" style="font-family:var(--mono);font-size:.72rem;margin-top:3px">${esc(tgt.installLocation)}</div>` : ""}
         </div>
-        <span class="chip ${unState.startup.length ? "warn" : "ok"}">${esc(unState.startup.length
-          ? t(`${fmtNum(unState.startup.length)} startup entry`, `${fmtNum(unState.startup.length)} إدخال بدء تشغيل`)
-          : t("No startup entry", "لا يعمل عند بدء التشغيل"))}</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end">
+          <span class="chip">${esc(kindLabel)}</span>
+          <span class="chip ${unState.startup.length ? "warn" : "ok"}">${esc(unState.startup.length
+            ? t(`${fmtNum(unState.startup.length)} startup entry`, `${fmtNum(unState.startup.length)} إدخال بدء تشغيل`)
+            : t("No startup entry", "لا يعمل عند بدء التشغيل"))}</span>
+        </div>
       </div>`;
 
       if (unState.statusText) {
@@ -279,19 +354,18 @@
         )}</div>`;
       }
       body += `<div class="hint" style="margin-top:8px">${esc(t("Built-in residue scanner and Recycle Bin cleanup use original code; optional “Open in Revo Uninstaller” invokes Revo Uninstaller (VS Revo Group) if installed on your PC.", "الفحص التلقائي ونقل البقايا لسلة المحذوفات يعملان برمجياً بشكل أصلي؛ وزر Revo Uninstaller يفتح أداة VS Revo Group المثبتة على جهازك فقط."))}</div>`;
-      }
     }
 
     const canClean = !busy && (unState.selectedResidues.size > 0 || (unState.removeFromCatalog && unState.appId));
     const html = `<div class="modal" style="width:min(660px,100%);max-height:min(720px,calc(100vh - 36px))">
       <header>
         <h2>${esc(t(`Clean Uninstall — ${title}`, `إزالة شاملة — ${title}`))}</h2>
-        <button class="x" id="un-x">×</button>
+        <button type="button" class="x" id="un-x">×</button>
       </header>
       <div class="content">${body}</div>
       <footer>
-        <button class="btn" id="un-close">${esc(t("Close", "إغلاق"))}</button>
-        ${!unState.loading ? `<button class="btn danger" id="un-clean" ${canClean ? "" : "disabled"}>${esc(unState.cleaning
+        <button type="button" class="btn" id="un-close">${esc(t("Close", "إغلاق"))}</button>
+        ${!unState.loading ? `<button type="button" class="btn danger" id="un-clean" ${canClean ? "" : "disabled"}>${esc(unState.cleaning
           ? t("Cleaning…", "جارٍ التنظيف…")
           : t(`Clean Selected (${fmtNum(unState.selectedResidues.size)})`, `تنظيف المحدد (${fmtNum(unState.selectedResidues.size)})`))}</button>` : ""}
       </footer>
@@ -336,6 +410,9 @@
             name: title,
             exe: (tgt && tgt.exePath) || unState.exe,
             publisher: (tgt && tgt.publisher) || unState.publisher,
+            wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+            aumid: (tgt && tgt.aumid) || unState.aumid,
+            kind: unState.kind,
             quiet: unState.preferQuiet,
           });
         };
@@ -351,6 +428,9 @@
               name: title,
               exe: (tgt && tgt.exePath) || unState.exe,
               publisher: (tgt && tgt.publisher) || unState.publisher,
+              wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+              aumid: (tgt && tgt.aumid) || unState.aumid,
+              kind: unState.kind,
             });
           } else setTimeout(() => onMessage({ event: "uninstallInfo", target: tgt, residues: unState.residues, startup: unState.startup }), 120);
         };
@@ -369,6 +449,9 @@
             name: title,
             exe: (tgt && tgt.exePath) || unState.exe,
             publisher: (tgt && tgt.publisher) || unState.publisher,
+            wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+            aumid: (tgt && tgt.aumid) || unState.aumid,
+            kind: unState.kind,
           });
         };
       });
@@ -402,6 +485,9 @@
             appName: title,
             exe: (tgt && tgt.exePath) || unState.exe,
             publisher: (tgt && tgt.publisher) || unState.publisher,
+            wingetId: (tgt && tgt.wingetId) || unState.wingetId,
+            aumid: (tgt && tgt.aumid) || unState.aumid,
+            kind: unState.kind,
             removeFromCatalog: unState.removeFromCatalog,
             items: picked.map((r) => ({ id: r.id, kind: r.kind, label: r.label, path: r.path })),
           });

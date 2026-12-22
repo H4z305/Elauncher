@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using EmilyLauncher.Modules.Scanner;
 using EmilyLauncher.Modules.WuShield;
 
 namespace EmilyLauncher.Core;
@@ -21,6 +22,7 @@ public enum ElevatedVerb
     WuApply,
     PkgUpdate,
     RestorePoint,
+    CleanUninstall,
 }
 
 internal sealed record ElevatedCommand(
@@ -30,7 +32,8 @@ internal sealed record ElevatedCommand(
     bool NoDrivers,
     string SnapshotTs,
     string PackageSource,
-    IReadOnlyList<string> Ids);
+    IReadOnlyList<string> Ids,
+    string ManifestPath = "");
 
 internal static partial class Elevated
 {
@@ -48,6 +51,9 @@ internal static partial class Elevated
     [GeneratedRegex(@"^KB\d{4,10}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SafeKbRegex();
 
+    [GeneratedRegex(@"^clean-[A-Za-z0-9\-_]{1,40}\.json$", RegexOptions.CultureInvariant)]
+    private static partial Regex SafeCleanManifestFileRegex();
+
     public static bool IsValidId(string? value) =>
         !string.IsNullOrWhiteSpace(value) && SafeIdRegex().IsMatch(value);
 
@@ -56,6 +62,29 @@ internal static partial class Elevated
 
     public static bool IsValidSnapshotTs(string? value) =>
         !string.IsNullOrWhiteSpace(value) && SafeSnapshotTsRegex().IsMatch(value);
+
+    public static bool IsValidCleanManifestPath(string? rawPath, out string fullPath)
+    {
+        fullPath = "";
+        if (string.IsNullOrWhiteSpace(rawPath)) return false;
+        try
+        {
+            var jobsRoot = Path.GetFullPath(Paths.JobsDir).TrimEnd('\\') + "\\";
+            var candidate = Path.GetFullPath(rawPath);
+            var dir = Path.GetDirectoryName(candidate)?.TrimEnd('\\') + "\\";
+            if (!string.Equals(dir, jobsRoot, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var fileName = Path.GetFileName(candidate);
+            if (!SafeCleanManifestFileRegex().IsMatch(fileName))
+                return false;
+            fullPath = candidate;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static bool IsAdministrator()
     {
@@ -264,6 +293,28 @@ internal static partial class Elevated
                 return true;
             }
 
+            case "clean-uninstall":
+            {
+                string manifest = "";
+                for (int i = 1; i < filtered.Count; i++)
+                {
+                    if (string.Equals(filtered[i], "--manifest", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                        manifest = filtered[++i];
+                    else
+                    {
+                        error = $"Unknown or incomplete argument '{filtered[i]}'.";
+                        return false;
+                    }
+                }
+                if (!IsValidCleanManifestPath(manifest, out var safeManifestPath))
+                {
+                    error = "Invalid or disallowed clean-uninstall manifest path.";
+                    return false;
+                }
+                command = new ElevatedCommand(ElevatedVerb.CleanUninstall, jobId, "", false, "", "", Array.Empty<string>(), safeManifestPath);
+                return true;
+            }
+
             default:
                 error = $"Unknown elevated verb '{verb}'.";
                 return false;
@@ -315,6 +366,7 @@ internal static partial class Elevated
                 ElevatedVerb.WuApply => WuShieldModule.ApplyUpdatesElevated(cmd.Ids, msg => Emit("log", msg)),
                 ElevatedVerb.PkgUpdate => RunPkgUpdateElevated(cmd.PackageSource, cmd.Ids, msg => Emit("log", msg)),
                 ElevatedVerb.RestorePoint => CreateRestorePointElevated(msg => Emit("log", msg)),
+                ElevatedVerb.CleanUninstall => RunCleanUninstallElevated(cmd.ManifestPath, Emit),
                 _ => 2,
             };
 
@@ -472,6 +524,51 @@ internal static partial class Elevated
         if (code != 0)
             log("Note: Windows limits restore points to one every 24 hours, or System Restore may be disabled on the system drive.");
         return code == 0 ? 0 : 1;
+    }
+
+    private static int RunCleanUninstallElevated(string manifestPath, Action<string, string, bool?, object?> emit)
+    {
+        if (!IsValidCleanManifestPath(manifestPath, out var safePath))
+        {
+            emit("error", "Invalid clean-uninstall manifest path.", false, null);
+            return 2;
+        }
+        if (!File.Exists(safePath))
+        {
+            emit("error", "Clean-uninstall manifest file does not exist.", false, null);
+            return 1;
+        }
+
+        CleanManifest? manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<CleanManifest>(File.ReadAllText(safePath, Encoding.UTF8), NdjsonOptions);
+        }
+        catch (Exception ex)
+        {
+            emit("error", $"Failed to parse clean-uninstall manifest: {ex.Message}", false, null);
+            return 1;
+        }
+
+        if (manifest is null || manifest.Items is null)
+        {
+            emit("error", "Clean-uninstall manifest is empty or invalid.", false, null);
+            return 1;
+        }
+
+        var asResidues = manifest.Items
+            .Select(i => new ResidueItem(i.Id, i.Kind, i.Label, i.Path, 0, true, true))
+            .ToList();
+        CleanUninstaller.BackupRegistryTargets(asResidues, manifest.AppName);
+
+        bool allOk = true;
+        foreach (var item in manifest.Items)
+        {
+            var outcome = CleanUninstaller.ExecuteCleanItemElevated(item);
+            emit("outcome", outcome.Message, outcome.Ok, outcome);
+            if (!outcome.Ok) allOk = false;
+        }
+        return allOk ? 0 : 1;
     }
 
     private static void TryWriteErrorToConsole(string msg)

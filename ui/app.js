@@ -1378,7 +1378,19 @@
       const uninstBtn = ov.querySelector("#ed-uninst");
       if (uninstBtn) uninstBtn.onclick = () => {
         closeModal();
-        if (EL.views.uninstall) EL.views.uninstall.open({ appId: entry.id, name: entry.name, exe: entry.path, publisher: entry.note || "" });
+        if (EL.views.uninstall && EL.views.uninstall.open) {
+          EL.views.uninstall.open({
+            appId: entry.id,
+            name: entry.name,
+            exe: entry.path,
+            publisher: entry.note || "",
+            wingetId: entry.wingetId || "",
+            aumid: entry.aumid || "",
+            kind: entry.kind || "app",
+          });
+        } else {
+          toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
+        }
       };
     });
   }
@@ -1926,8 +1938,19 @@
           break;
         }
         case "uninstall":
-          if (EL.views.uninstall) EL.views.uninstall.open({ appId: a.id, name: a.name, exe: a.path, publisher: a.note || "" });
-          else if (!PREVIEW) send("uninstallHint", { id });
+          if (EL.views.uninstall && EL.views.uninstall.open) {
+            EL.views.uninstall.open({
+              appId: a.id,
+              name: a.name,
+              exe: a.path,
+              publisher: a.note || "",
+              wingetId: a.wingetId || "",
+              aumid: a.aumid || "",
+              kind: a.kind || "app",
+            });
+          } else {
+            toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
+          }
           break;
       }
     };
@@ -2875,7 +2898,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.0.6"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.0.7"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -3126,6 +3149,10 @@
         }
       },
       openWuShield() { if (EL.views.wushield) EL.views.wushield.openModal(); },
+      openCleanUninstall(d) {
+        if (EL.views.uninstall && EL.views.uninstall.open) EL.views.uninstall.open(d || {});
+        else toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
+      },
       folderPicked(d) {
         if (!d) return;
         if (d.target === "scannerRoot" && EL.views.scanner) EL.views.scanner.onFolderPicked(d.path);
@@ -3214,12 +3241,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.6", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.7", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.6", latest: "2.0.6", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.0.7", latest: "2.0.7", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner
