@@ -235,7 +235,7 @@
       if (didUpdateCfg) EL.render();
       unState.statusText = t(
         `Cleaned ${fmtNum(data.okCount || 0)} item(s) to Recycle Bin${data.failCount ? ` (${fmtNum(data.failCount)} failed)` : ""}${data.removedFromCatalog ? " · removed from launcher" : ""}.`,
-        `تم نقل ${fmtNum(data.okCount || 0)} عنصر إلى سلة المحذوفات${data.failCount ? ` (${fmtNum(data.failCount)} فشل)` : ""}.`
+        `تم نقل ${EL.arCount(data.okCount || 0, "entry", true)} إلى سلة المحذوفات${data.failCount ? ` (${fmtNum(data.failCount)} فشل)` : ""}.`
       );
       unState.statusErr = (data.failCount || 0) > 0;
       EL.toast(unState.statusText, unState.statusErr);
@@ -335,8 +335,8 @@
             return `<div class="improw up-row">
               <label>
                 <input type="checkbox" data-un-res="${esc(r.id)}" ${chk ? "checked" : ""} ${busy ? "disabled" : ""}>
-                <span class="in-name">${esc(r.label)}</span>
-                <span class="chip dim">${esc(r.kind)}</span>
+                <span class="in-name">${esc(EL.loc(r.label))}</span>
+                <span class="chip dim">${esc(EL.loc(r.kind))}</span>
                 ${sz ? `<span class="chip">${esc(sz)}</span>` : ""}
                 ${r.requiresAdmin ? `<span class="chip warn">UAC</span>` : ""}
               </label>

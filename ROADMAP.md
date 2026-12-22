@@ -1,6 +1,6 @@
 # Elauncher Roadmap
 
-Current release: **v2.0.7** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
+Current release: **v2.1.0** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
 
 ## Shipped in v2
 
@@ -13,6 +13,7 @@ Current release: **v2.0.7** (Universal open-source Windows launcher — built wi
 | **AI Hub & Organizer** | Passive CLI/Ollama/LM Studio discovery, resilient `PATH` lookup, DPAPI-encrypted API secrets, read-only MCP/skill explorer, rule + AI catalog categorization with strict sanitization privacy gate (`item-N` opaque keys) and batch undo | **Done** |
 | **Themes, Shortcuts & Customization** | Taskbar-resident window + minimize-to-tray + contextual Spotlight pin, inline calculator & currency converter, full-page Settings, WCAG AA presets (*Amber Terminal*, *Graphite*, *Paper*, *High Contrast*), keymap conflict detector, saved window layouts, portable `.elprofile.json`, full sidebar customization (`Flat`/`Pills`/`Minimal`, width slider, drag/reorder, rename, hide), built-in GitHub Feedback & ★ Star links | **Done** |
 | **Auto-Update & Verification** | GitHub Releases auto-updater with SHA-256 verification, `SHA256SUMS.txt` release integrity manifests, `node --check` + Playwright CDP smoke checks, WCAG contrast audit, security audit ([AUDIT-V2-SECURITY.md](AUDIT-V2-SECURITY.md)), AI onboarding ([AGENTS.md](AGENTS.md)) | **Done** |
+| **Low Memory & Complete Arabic (2.1)** | Page paused and memory returned to Windows while in the tray, with a memory budget in the release gate ([docs/memory.md](docs/memory.md)); views, dialogs and tray menu in Arabic, with an automatic check of the main ones; light theme with a matching window backdrop; live Kinlink tile and working workspace builder | **Done** |
 
 ## Planned / Exploring
 

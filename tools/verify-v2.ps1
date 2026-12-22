@@ -63,19 +63,19 @@ $tempMigV1 = Join-Path ([IO.Path]::GetTempPath()) ("el-verify-migv1-" + [Guid]::
 
 try {
     # 1. Release build (0 warnings, 0 errors)
-    Step "1/8 Release build (0 warnings, 0 errors)"
+    Step "1/9 Release build (0 warnings, 0 errors)"
     $buildOut = & dotnet build EmilyLauncher.csproj -c Release -nologo -v q /p:TreatWarningsAsErrors=true 2>&1
     $buildEc = $LASTEXITCODE
     if ($buildOut) { $buildOut | ForEach-Object { Write-Host $_ } }
     if ($buildEc -ne 0) { Fail "dotnet build failed with exit code $buildEc" }
 
     # 2. Universal core check
-    Step "2/8 Universal core guard (check-universal.ps1)"
+    Step "2/9 Universal core guard (check-universal.ps1)"
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\check-universal.ps1')
     if ($LASTEXITCODE -ne 0) { Fail "check-universal.ps1 failed" }
 
     # 3. UI JS syntax & theme contrast check
-    Step "3/8 UI JS syntax (node --check) & theme contrast check"
+    Step "3/9 UI JS syntax (node --check) & theme contrast check"
     $uiJsFiles = Get-ChildItem (Join-Path $root 'ui') -Filter *.js
     if (-not $uiJsFiles.Count) { Fail "No UI JS files found under ui/" }
     foreach ($f in $uiJsFiles) {
@@ -87,18 +87,18 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail "contrast-check.mjs failed" }
 
     # 4. Unit & integration test suite
-    Step "4/8 Test suite (dotnet test -c Release)"
+    Step "4/9 Test suite (dotnet test -c Release)"
     & dotnet test (Join-Path $root 'tests\EmilyLauncher.Tests') -c Release -nologo
     if ($LASTEXITCODE -ne 0) { Fail "dotnet test failed" }
 
     # 5. Publish dist without desktop shortcut
-    Step "5/8 Publish dist (build.ps1 -NoShortcut)"
+    Step "5/9 Publish dist (build.ps1 -NoShortcut)"
     & (Join-Path $root 'build.ps1') -NoShortcut
     if ($LASTEXITCODE -ne 0) { Fail "build.ps1 -NoShortcut failed" }
     $distExe = (Resolve-Path (Join-Path $root 'dist\Elauncher.exe')).Path
 
     # 6. Isolated fresh-profile CLI & security checks
-    Step "6/8 Isolated fresh-profile checks ($tempFresh)"
+    Step "6/9 Isolated fresh-profile checks ($tempFresh)"
     New-Item -ItemType Directory -Force -Path $tempFresh | Out-Null
 
     $stRes = Invoke-LauncherCli $distExe @('--selftest') $tempFresh
@@ -154,7 +154,7 @@ try {
     Write-Host "  --elevated injection gate OK (exit=$($elevRes.ExitCode), stderr=$($elevRes.Stderr))"
 
     # 7. Isolated migration & pack parity checks
-    Step "7/8 Isolated migration & pack parity checks ($tempMig)"
+    Step "7/9 Isolated migration & pack parity checks ($tempMig)"
     New-Item -ItemType Directory -Force -Path $tempMig | Out-Null
     New-Item -ItemType Directory -Force -Path $tempMigV1 | Out-Null
 
@@ -236,12 +236,17 @@ try {
 
     # 8. Playwright CDP UI verification & screenshots
     if (-not $SkipCdp) {
-        Step "8/8 Playwright CDP UI smoke & screenshots (cdp-smoke.mjs)"
+        Step "8/9 Playwright CDP UI smoke & screenshots (cdp-smoke.mjs)"
         & node (Join-Path $root 'tools\cdp-smoke.mjs') --exe $distExe --out (Join-Path $root 'tests\artifacts')
         if ($LASTEXITCODE -ne 0) { Fail "cdp-smoke.mjs failed" }
     } else {
-        Step "8/8 Playwright CDP UI smoke skipped (-SkipCdp)"
+        Step "8/9 Playwright CDP UI smoke skipped (-SkipCdp)"
     }
+
+    # 9. Memory budget: open, in the tray, and the time to come back
+    Step "9/9 Memory budget (measure-memory.ps1 -Gate)"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\measure-memory.ps1') -Exe $distExe -Gate
+    if ($LASTEXITCODE -ne 0) { Fail "Memory budget exceeded" }
 
     if ($liveCfgHashBefore) {
         if (-not (Test-Path $liveCfgGuardPath)) { Fail "Live config.json disappeared during verification!" }

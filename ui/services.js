@@ -9,6 +9,8 @@
   }
   function t(en, ar) { return isAr() ? ar : en; }
   function fmtNum(n) { return String(Number(n) || 0); }
+  const ACTIONS = { start: "تشغيل", stop: "إيقاف", restart: "إعادة تشغيل", open: "فتح", logs: "السجلات" };
+  function actName(a) { return t(a[0].toUpperCase() + a.slice(1), ACTIONS[a] || a); }
 
   function render() {
     const { state, esc } = EL;
@@ -30,9 +32,9 @@
     } else {
       html += `<div class="grid fleet">${items.map((i) => `<div class="card fleetcard ${esc(i.state)}" data-sid="${esc(i.id)}">
           <div class="ico">${dot(i.state)}</div>
-          <div class="meta"><div class="nm">${esc(i.name)}</div><div class="nt">${esc(i.detail)}</div></div>
+          <div class="meta"><div class="nm">${esc(i.name)}</div><div class="nt">${esc(EL.loc(i.detail))}</div></div>
           <div class="badge fa">${(i.actions || []).map((a) =>
-            `<button type="button" class="btn small" data-svc="${esc(a)}" data-pid="${esc(i.packId || "")}" data-sid="${esc(i.id)}">${esc(a[0].toUpperCase() + a.slice(1))}</button>`
+            `<button type="button" class="btn small" data-svc="${esc(a)}" data-pid="${esc(i.packId || "")}" data-sid="${esc(i.id)}">${esc(actName(a))}</button>`
           ).join("")}</div>
         </div>`).join("")}</div>`;
     }
@@ -48,7 +50,7 @@
         <div class="grid fleet">${packs.map((p) => `<div class="card fleetcard ${p.state === "ok" ? "up" : p.state === "disabled" ? "off" : "warn"}">
           <div class="ico">${dot(p.state === "ok" ? "up" : p.state === "disabled" ? "off" : "warn")}</div>
           <div class="meta"><div class="nm">${esc(p.name || p.id)} ${p.version ? `<small class="muted">v${esc(p.version)}</small>` : ""}</div>
-            <div class="nt">${esc(p.error || (p.state === "ok" ? `${fmtNum(p.serviceCount)} ${t("services", "خدمات")}` : p.state))}</div></div>
+            <div class="nt">${esc(p.error || (p.state === "ok" ? `${fmtNum(p.serviceCount)} ${t("services", "خدمات")}` : EL.loc(p.state)))}</div></div>
           <div class="badge fa">
             ${p.state === "hash-mismatch" ? `<button type="button" class="btn small" data-pack-act="reapprove" data-pack-path="${esc(p.path)}">${esc(t("Re-approve", "إعادة اعتماد"))}</button>` : ""}
             <button type="button" class="btn small" data-pack-act="toggle" data-pack-id="${esc(p.id)}" data-pack-on="${p.enabled ? "0" : "1"}">${esc(p.enabled ? t("Disable", "تعطيل") : t("Enable", "تفعيل"))}</button>
@@ -70,9 +72,9 @@
     const bad = watch.some((i) => i.state === "down");
     const warn = watch.some((i) => i.state === "warn");
     f.hidden = false;
-    f.textContent = `${state.brandName || "Services"} ${up}/${watch.length}`;
+    f.textContent = `${state.brandName || t("Services", "الخدمات")} ${up}/${watch.length}`;
     f.className = "chip2 " + (bad ? "bad" : warn ? "warn" : "ok");
-    f.title = "Services — click for details";
+    f.title = t("Services — click for details", "الخدمات — انقر للتفاصيل");
   }
 
   function poll(on) {
@@ -89,20 +91,20 @@
     const cmds = info.commands || [];
     const targets = info.pathsAndTargets || [];
     openModal(`<div class="modal" style="width:min(620px,100%);max-height:calc(100vh - 40px)">
-      <header><h2>Import service pack: ${esc(info.name)}</h2><button class="x" data-close>×</button></header>
+      <header><h2>${esc(t(`Import service pack: ${info.name}`, `استيراد حزمة خدمات: ${info.name}`))}</h2><button class="x" data-close>×</button></header>
       <div class="content">
-        <p class="hint" style="margin-top:0">Approving this pack binds consent to its SHA-256 checksum. If the file changes on disk, it is disabled until re-approved.</p>
-        <div class="set"><div class="lbl"><b>Pack ID &amp; version</b><small>${esc(info.id)} · v${esc(info.version || "1.0.0")}${info.brandName ? ` · Brand: ${esc(info.brandName)}` : ""}</small></div></div>
+        <p class="hint" style="margin-top:0">${esc(t("Approving this pack binds consent to its SHA-256 checksum. If the file changes on disk, it is disabled until re-approved.", "ترتبط موافقتك ببصمة SHA-256 لهذه الحزمة. إذا تغيّر الملف على القرص فستُعطّل حتى تعتمدها من جديد."))}</p>
+        <div class="set"><div class="lbl"><b>${esc(t("Pack ID & version", "معرّف الحزمة وإصدارها"))}</b><small>${esc(info.id)} · v${esc(info.version || "1.0.0")}${info.brandName ? ` · ${esc(t("Brand", "الاسم التجاري"))}: ${esc(info.brandName)}` : ""}</small></div></div>
         <div class="set"><div class="lbl"><b>SHA-256</b><small><code>${esc(info.sha256)}</code></small></div></div>
-        ${vars.length ? `<div class="setgroup">Variables</div>` + vars.map(([k, v]) =>
+        ${vars.length ? `<div class="setgroup">${esc(t("Variables", "المتغيرات"))}</div>` + vars.map(([k, v]) =>
           `<label class="f"><span>${esc(k.toUpperCase())}</span><input class="in pack-var" data-var="${esc(k)}" value="${esc(v)}"></label>`
         ).join("") : ""}
-        ${targets.length ? `<div class="setgroup">Read-only probes (${targets.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${targets.map((t) => `<div>${esc(t)}</div>`).join("")}</div>` : ""}
-        ${cmds.length ? `<div class="setgroup">Commands &amp; actions (${cmds.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${cmds.map((c) => `<div>${esc(c)}</div>`).join("")}</div>` : ""}
+        ${targets.length ? `<div class="setgroup">${esc(t("Read-only probes", "فحوص للقراءة فقط"))} (${targets.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${targets.map((x) => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
+        ${cmds.length ? `<div class="setgroup">${esc(t("Commands & actions", "الأوامر والإجراءات"))} (${cmds.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${cmds.map((c) => `<div>${esc(c)}</div>`).join("")}</div>` : ""}
       </div>
       <footer>
-        <button class="btn" data-close>Cancel</button>
-        <button class="btn primary" id="pk-approve">Approve &amp; enable</button>
+        <button class="btn" data-close>${esc(t("Cancel", "إلغاء"))}</button>
+        <button class="btn primary" id="pk-approve">${esc(t("Approve & enable", "اعتماد وتفعيل"))}</button>
       </footer>
     </div>`, (ov) => {
       ov.querySelector("#pk-approve").onclick = () => {
@@ -126,7 +128,7 @@
         else EL.mod("services", "act", { packId, id, action: act });
       };
       if (act === "stop" || act === "restart") {
-        EL.confirmModal(`${act[0].toUpperCase() + act.slice(1)} ${id}?`, "This service will be briefly unavailable.", act[0].toUpperCase() + act.slice(1), run);
+        EL.confirmModal(t(`${actName(act)} ${id}?`, `${actName(act)} ${id}؟`), t("This service will be briefly unavailable.", "لن تكون هذه الخدمة متاحة لفترة وجيزة."), actName(act), run);
       } else run();
       return true;
     }
@@ -137,7 +139,7 @@
       if (act === "reapprove") EL.mod("services", "inspectPack", { path: packBtn.dataset.packPath });
       else if (act === "toggle") EL.mod("services", "togglePack", { id: packBtn.dataset.packId, enabled: packBtn.dataset.packOn === "1" });
       else if (act === "remove") {
-        EL.confirmModal("Remove pack?", "Removes this pack from your launcher config. The pack file itself is not deleted.", "Remove", () => {
+        EL.confirmModal(t("Remove pack?", "إزالة الحزمة؟"), t("Removes this pack from your launcher config. The pack file itself is not deleted.", "يزيل هذه الحزمة من إعدادات المشغّل دون حذف ملفها."), t("Remove", "إزالة"), () => {
           EL.mod("services", "removePack", { id: packBtn.dataset.packId });
         });
       }
@@ -153,14 +155,14 @@
     if (data.error) { EL.toast(data.error, true); return; }
     if (data.needsConsent) {
       const steps = (data.steps || []).map((s) => "• " + s).join("\n");
-      EL.confirmModal(`Run ${data.action} on ${data.name}?`, `First-time approval for:\n${steps}`, "Approve & run", () => {
+      EL.confirmModal(t(`Run ${data.action} on ${data.name}?`, `تنفيذ «${actName(data.action)}» على ${data.name}؟`), t(`First-time approval for:\n${steps}`, `موافقة لأول مرة على:\n${steps}`), t("Approve & run", "اعتماد وتنفيذ"), () => {
         EL.mod("services", "act", { packId: data.packId, id: data.id, action: data.action, approved: true });
       });
       return;
     }
     if (data.event === "packInspected" && data.info) { openConsent(data.info); return; }
     if (data.event === "packApproved") {
-      EL.toast(data.message || "Pack enabled");
+      EL.toast(data.message || t("Pack enabled", "تم تفعيل الحزمة"));
       if (data.status) EL.state.services = data.status;
       EL.render();
       return;

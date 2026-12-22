@@ -16,6 +16,9 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const te = (en, ar) => esc(tr(en, ar));
+  const loc = (text) => EL.loc(text);          // built-in names and host messages, see ar.js
+  const cnt = (n, noun, after) => EL.arCount(n, noun, after);
   const base = (p) => String(p || "").split(/[\\/]/).filter(Boolean).pop() || "";
 
   function defaultRail() {
@@ -134,7 +137,7 @@
     const box = $("#toasts");
     const el = document.createElement("div");
     el.className = "toast" + (err ? " err" : "") + (action ? " act" : "");
-    el.textContent = text;
+    el.textContent = loc(text);
     if (action) {
       const b = document.createElement("button");
       b.textContent = action.label;
@@ -190,8 +193,8 @@
     if (hiding && state.view === "cat:" + cat) state.view = "all";
     commit(); state.animate = false; render();
     toast(hiding
-      ? tr(`Hidden “${cat}” from sidebar`, `تم إخفاء «${cat}» من الشريط الجانبي`)
-      : tr(`Shown “${cat}” in sidebar`, `تم إظهار «${cat}» في الشريط الجانبي`));
+      ? tr(`Hidden “${cat}” from sidebar`, `تم إخفاء «${loc(cat)}» من الشريط الجانبي`)
+      : tr(`Shown “${cat}” in sidebar`, `تم إظهار «${loc(cat)}» في الشريط الجانبي`));
   }
   function renameCategory(oldCat, rawNew) {
     const next = String(rawNew || "").trim();
@@ -217,7 +220,7 @@
     for (const p of (s.profiles || [])) if (Array.isArray(p.hideCats)) p.hideCats = mapList(p.hideCats);
     if (state.view === "cat:" + oldCat) state.view = "cat:" + next;
     commit(); state.animate = false; render();
-    toast(tr(`Renamed “${oldCat}” to “${next}” (${count} apps)`, `تمت إعادة تسمية «${oldCat}» إلى «${next}» (${count} تطبيق)`));
+    toast(tr(`Renamed “${oldCat}” to “${next}” (${count} apps)`, `تمت إعادة تسمية «${oldCat}» إلى «${next}» (${cnt(count, "app")})`));
     return true;
   }
   function openRenameCategory(cat) {
@@ -310,7 +313,7 @@
     const ac = n.split(/[\s\-_.]+/).filter(Boolean).map((w) => w[0]).join("");
     if (ac.startsWith(t) && t.length > 1) return 500;
     let i = 0; for (const ch of n) { if (ch === t[i]) i++; if (i === t.length) return 300 - n.length; }
-    const hay = (a.note + " " + a.cat + " " + a.path + " " + (a.items || []).map((x) => x.label).join(" ")).toLowerCase();
+    const hay = (a.note + " " + loc(a.note) + " " + appName(a) + " " + a.cat + " " + loc(a.cat) + " " + a.path + " " + (a.items || []).map((x) => x.label).join(" ")).toLowerCase();
     if (hay.includes(t)) return 200;
     return -1;
   }
@@ -337,8 +340,8 @@
     }[sort] || byPinThenName;
     const secs = [];
     const recent = games.filter((a) => st(a).last > Date.now() / 1000 - 86400 * 90).sort((a, b) => st(b).last - st(a).last).slice(0, 4);
-    if (recent.length >= 2) secs.push({ title: "Continue playing", items: recent, poster: true, cat: "Games", plain: true });
-    secs.push({ title: "Your games", items: games.sort(cmp), poster: true, cat: "Games", tools: true });
+    if (recent.length >= 2) secs.push({ title: tr("Continue playing", "واصل اللعب"), items: recent, poster: true, cat: "Games", plain: true });
+    secs.push({ title: tr("Your games", "ألعابك"), items: games.sort(cmp), poster: true, cat: "Games", tools: true });
     return secs;
   }
 
@@ -348,16 +351,16 @@
     if (q.startsWith("?") || q.startsWith("+")) return [];
     if (q.startsWith("/")) {
       const f = fileItems();
-      return [{ title: f.length ? "Files" : "", items: f, cat: "Files" }];
+      return [{ title: f.length ? tr("Files", "الملفات") : "", items: f, cat: "Files" }];
     }
     if (q) {
       const r = search(q);
-      const secs = [{ title: r.length ? "Results" : "", items: r }];
+      const secs = [{ title: r.length ? tr("Results", "النتائج") : "", items: r }];
       const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const acts = sysItems().filter((x) => toks.every((t) => (x.name + " " + x.note + " " + x.group).toLowerCase().includes(t))).slice(0, 5);
-      if (acts.length) secs.push({ title: "Quick actions", items: acts, cat: "Quick actions" });
+      const acts = sysItems().filter((x) => toks.every((t) => (x.name + " " + x.note + " " + x.group + " " + x.hay).toLowerCase().includes(t))).slice(0, 5);
+      if (acts.length) secs.push({ title: tr("Quick actions", "إجراءات سريعة"), items: acts, cat: "Quick actions" });
       const files = fileItems().slice(0, 8);
-      if (files.length) secs.push({ title: "Files", items: files, cat: "Files" });
+      if (files.length) secs.push({ title: tr("Files", "الملفات"), items: files, cat: "Files" });
       return secs;
     }
     const v = state.view;
@@ -370,28 +373,28 @@
       const recent = apps.filter((a) => (state.cfg.usage[a.id] || {}).last && !pinSet.has(a.id))
         .sort((a, b) => state.cfg.usage[b.id].last - state.cfg.usage[a.id].last).slice(0, 8);
       const secs = [];
-      if (pinned.length) secs.push({ title: prof ? prof.name + " — pinned" : "Pinned", items: pinned });
-      if (recent.length) secs.push({ title: "Recent", items: recent });
+      if (pinned.length) secs.push({ title: prof ? tr(`${prof.name} — pinned`, `${loc(prof.name)} — المثبّتة`) : tr("Pinned", "المثبّتة"), items: pinned });
+      if (recent.length) secs.push({ title: tr("Recent", "الأخيرة"), items: recent });
       if (!pinned.length && !recent.length) {
-        for (const c of catOrder()) secs.push({ title: c, items: apps.filter((a) => a.cat === c).sort(byPinThenName) });
-        secs.hint = "Nothing pinned yet — hover an app and click ★ to pin it here and in the tray menu.";
+        for (const c of catOrder()) secs.push({ title: loc(c), items: apps.filter((a) => a.cat === c).sort(byPinThenName) });
+        secs.hint = tr("Nothing pinned yet — hover an app and click ★ to pin it here and in the tray menu.", "لم تثبّت شيئاً بعد — مرّر المؤشر فوق تطبيق وانقر ★ لتثبيته هنا وفي قائمة شريط النظام.");
       }
       return secs;
     }
-    if (v === "all") return catOrder().map((c) => ({ title: c, items: apps.filter((a) => a.cat === c).sort(byPinThenName), cat: c }));
+    if (v === "all") return catOrder().map((c) => ({ title: loc(c), items: apps.filter((a) => a.cat === c).sort(byPinThenName), cat: c }));
     if (v === "games") return gamesSections();
-    if (v === "running") return [{ title: "Running now", items: apps.filter(isRunning).sort(byName) }];
-    if (v === "missing") return [{ title: "Can't be found", items: apps.filter(isMissing).sort(byName), missingHint: true }];
+    if (v === "running") return [{ title: tr("Running now", "يعمل الآن"), items: apps.filter(isRunning).sort(byName) }];
+    if (v === "missing") return [{ title: tr("Can't be found", "تعذّر العثور عليها"), items: apps.filter(isMissing).sort(byName), missingHint: true }];
     if (v === "actions") {
       const by = {};
       sysItems().forEach((x) => { (by[x.group] = by[x.group] || []).push(x); });
-      return Object.keys(by).map((g) => ({ title: g, items: by[g], cat: "Quick actions" }));
+      return Object.keys(by).map((g) => ({ title: loc(g), items: by[g], cat: "Quick actions" }));
     }
-    if (v === "stale") return [{ title: `Not opened in ${state.cfg.settings.staleDays || 90}+ days`, items: staleEntries().sort(byName), stale: true }];
-    if (v === "archive") return [{ title: "Archive", items: state.cfg.apps.filter((a) => a.archived).sort(byName), archive: true }];
+    if (v === "stale") return [{ title: tr(`Not opened in ${state.cfg.settings.staleDays || 90}+ days`, `لم تُفتح منذ ${cnt(state.cfg.settings.staleDays || 90, "day")} أو أكثر`), items: staleEntries().sort(byName), stale: true }];
+    if (v === "archive") return [{ title: tr("Archive", "الأرشيف"), items: state.cfg.apps.filter((a) => a.archived).sort(byName), archive: true }];
     if (v.startsWith("cat:")) {
       const c = v.slice(4);
-      return [{ title: c, items: apps.filter((a) => a.cat === c).sort(byPinThenName), cat: c }];
+      return [{ title: loc(c), items: apps.filter((a) => a.cat === c).sort(byPinThenName), cat: c }];
     }
     return [];
   }
@@ -400,7 +403,7 @@
   function tileHtml(a) {
     if (a.kind === "group") {
       const n = (a.items || []).length;
-      return `<span class="tile stack" style="--h:${tileHue(a)}" title="${n} items">${a.mode === "all" ? "▶▶" : "▦"}</span>`;
+      return `<span class="tile stack" style="--h:${tileHue(a)}" title="${te(`${n} items`, cnt(n, "entry"))}">${a.mode === "all" ? "▶▶" : "▦"}</span>`;
     }
     return `<span class="tile" style="--h:${tileHue(a)}">${esc((a.name.trim()[0] || "?").toUpperCase())}</span>`;
   }
@@ -411,18 +414,21 @@
   }
 
   function noteFor(a) {
-    if (isMissing(a)) return "Not found — right-click → Edit to fix";
+    if (isMissing(a)) return tr("Not found — right-click → Edit to fix", "غير موجود — انقر بالزر الأيمن ثم «تعديل» لإصلاحه");
     if (a.kind === "group") {
       const n = (a.items || []).length;
-      return a.note || (a.mode === "all" ? `Starts ${n} apps` : `${n} actions`);
+      return loc(a.note) || (a.mode === "all" ? tr(`Starts ${n} apps`, `يشغّل ${cnt(n, "app", true)}`) : tr(`${n} actions`, cnt(n, "action")));
     }
-    return a.note;
+    return loc(a.note);
   }
+
+  // The starter folders and workspace get their Arabic name until the user renames them.
+  const appName = (a) => a.kind !== "app" && DEFAULT_APPS.some((d) => d.kind === a.kind && d.name === a.name) ? loc(a.name) : a.name;
 
   function badgeHtml(a, num) {
     return `<div class="badge">
-      ${isRunning(a) ? `<span class="dot" title="${a.port ? "Up on :" + a.port : "Running"}"></span>` : ""}
-      <button class="pin" data-act="pin" title="${a.pinned ? "Unpin" : "Pin to Home & tray"}">${a.pinned ? "★" : "☆"}</button>
+      ${isRunning(a) ? `<span class="dot" title="${a.port ? te("Up on :" + a.port, "يعمل على المنفذ " + a.port) : te("Running", "يعمل")}"></span>` : ""}
+      <button class="pin" data-act="pin" title="${a.pinned ? te("Unpin", "إلغاء التثبيت") : te("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام")}">${a.pinned ? "★" : "☆"}</button>
       ${num ? `<span class="num">${num}</span>` : ""}
     </div>`;
   }
@@ -431,11 +437,12 @@
     const st = state.stats[a.gameId];
     if (!st || !st.minutes) return "";
     const h = st.minutes / 60;
-    const label = h >= 10 ? Math.round(h) + " h" : h >= 1 ? h.toFixed(1) + " h" : st.minutes + " min";
+    const hrs = h >= 10 ? Math.round(h) : h.toFixed(1);
+    const label = h >= 1 ? tr(`${hrs} h`, `${hrs} ساعة`) : tr(`${st.minutes} min`, `${st.minutes} دقيقة`);
     let ago = "";
     if (st.last) {
       const d = Math.floor((Date.now() / 1000 - st.last) / 86400);
-      ago = d <= 0 ? " · today" : d === 1 ? " · yesterday" : d < 60 ? ` · ${d} d ago` : "";
+      ago = d <= 0 ? tr(" · today", " · اليوم") : d === 1 ? tr(" · yesterday", " · أمس") : d < 60 ? tr(` · ${d} d ago`, ` · قبل ${cnt(d, "day", true)}`) : "";
     }
     return `<div class="ptime">${label}${ago}</div>`;
   }
@@ -450,7 +457,7 @@
     if (idx === state.sel) cls.push("sel");
     return `<div class="${cls.join(" ")}" draggable="true" data-id="${esc(a.id)}" data-i="${idx}" style="--i:${Math.min(idx, 24)};${catStyle(a.cat)}" title="${esc(a.kind === "group" ? a.name : a.path + (a.args ? " " + a.args : ""))}">
       ${iconHtml(a)}
-      <div class="meta"><div class="nm">${esc(a.name)}</div><div class="nt">${esc(noteFor(a))}</div></div>
+      <div class="meta"><div class="nm">${esc(appName(a))}</div><div class="nt">${esc(noteFor(a))}</div></div>
       ${badgeHtml(a, num)}
     </div>`;
   }
@@ -767,6 +774,21 @@
     return isAr() ? ar : en;
   }
 
+  // Tooltips and names of the fixed controls in index.html.
+  const SHELL = {
+    search: ["", "", "Search apps, files, or ask AI", "ابحث في التطبيقات والملفات أو اسأل الذكاء"],
+    btnView: ["Grid / list  (Ctrl+G)", "شبكة أو قائمة  (Ctrl+G)", "Toggle grid or list view", "التبديل بين الشبكة والقائمة"],
+    btnAdd: ["Add an app  (Ctrl+N)", "إضافة تطبيق  (Ctrl+N)", "Add an app", "إضافة تطبيق"],
+    btnCompact: ["Compact side panel  (Ctrl+M)", "لوحة جانبية مصغّرة  (Ctrl+M)", "Toggle compact side panel", "تبديل اللوحة الجانبية المصغّرة"],
+    btnKeep: ["Keep open (don't hide when I click away)", "إبقاء النافذة مفتوحة (لا تُخفَ عند النقر خارجها)", "Keep window open", "إبقاء النافذة مفتوحة"],
+    btnDesk: ["", "", "Toggle desktop icons", "إظهار أيقونات سطح المكتب أو إخفاؤها"],
+    btnSettings: ["Settings  (Ctrl+,)", "الإعدادات  (Ctrl+,)", "Settings", "الإعدادات"],
+    btnMin: ["Minimize to taskbar", "تصغير إلى شريط المهام", "Minimize window", "تصغير النافذة"],
+    btnClose: ["Minimize to tray  (Shift+Click for exit menu)", "إخفاء في شريط النظام  (Shift+نقرة لقائمة الخروج)", "Minimize to tray or close", "إخفاء في شريط النظام أو إغلاق"],
+    tools: ["", "", "Launcher tools", "أدوات المشغّل"],
+    rail: ["", "", "Categories", "الفئات"],
+  };
+
   function applyDirection() {
     const lang = isAr() ? "ar" : "en";
     document.documentElement.lang = lang;
@@ -774,6 +796,11 @@
     document.body.classList.toggle("rtl", lang === "ar");
     const sr = $("#search");
     if (sr) sr.placeholder = tr("Search apps — or paste a URL / path", "ابحث عن التطبيقات — أو الصق رابطاً أو مساراً");
+    for (const id in SHELL) {
+      const el = $("#" + id), [title, titleAr, label, labelAr] = SHELL[id];
+      if (title) el.title = tr(title, titleAr);
+      el.setAttribute("aria-label", tr(label, labelAr));
+    }
   }
 
   function applyRailAttrs(s) {
@@ -820,8 +847,8 @@
 
     if (!collapsed) {
       for (const c of visibleCats) {
-        h += `<button type="button" class="tab ${on("cat:" + c) ? "active" : ""}" draggable="true" data-view="cat:${esc(c)}" data-cat="${esc(c)}" style="${catStyle(c)}" title="${esc(c)}">` +
-          `<span class="cdot"></span>${lbl(c)}<span class="n">${apps.filter((a) => a.cat === c).length}</span></button>`;
+        h += `<button type="button" class="tab ${on("cat:" + c) ? "active" : ""}" draggable="true" data-view="cat:${esc(c)}" data-cat="${esc(c)}" style="${catStyle(c)}" title="${esc(loc(c))}">` +
+          `<span class="cdot"></span>${lbl(loc(c))}<span class="n">${apps.filter((a) => a.cat === c).length}</span></button>`;
       }
     }
 
@@ -849,15 +876,17 @@
     h += '<div class="railsep"></div>';
     h += tab("settings", tr("Settings", "الإعدادات"));
     const brandFoot = (state.brandName || "Elauncher").toLowerCase();
-    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.0.1")}</div>`;
+    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.1.0")}</div>`;
     $("#rail").innerHTML = h;
   }
 
   function bannerHtml() {
     if (state.q || state.view !== "home" || state.deskCount < 1) return "";
     return `<div class="banner" data-act="import">
-      <div><b>${state.deskCount}</b> shortcut${state.deskCount === 1 ? "" : "s"} still on your desktop</div>
-      <span>Tidy them into the launcher</span><button class="btn primary" data-act="import">Tidy desktop…</button></div>`;
+      <div>${isAr()
+        ? `لا يزال على سطح المكتب <b>${esc(cnt(state.deskCount, "shortcut"))}</b>`
+        : `<b>${state.deskCount}</b> shortcut${state.deskCount === 1 ? "" : "s"} still on your desktop`}</div>
+      <span>${te("Tidy them into the launcher", "انقلها إلى المشغّل")}</span><button class="btn primary" data-act="import">${te("Tidy desktop…", "تنظيم سطح المكتب…")}</button></div>`;
   }
 
   function renderMain() {
@@ -874,7 +903,7 @@
 
     if (!q && state.view === "services") {
       main.classList.add("no-anim");
-      main.innerHTML = EL.views.services ? EL.views.services.render() : '<div class="empty"><h3>Services unavailable</h3></div>';
+      main.innerHTML = EL.views.services ? EL.views.services.render() : `<div class="empty"><h3>${te("Services unavailable", "الخدمات غير متاحة")}</h3></div>`;
       state.animate = false;
       state.sel = -1;
       return;
@@ -887,7 +916,7 @@
         main.innerHTML = EL.views.scanner.render();
         EL.views.scanner.bind(main);
       } else {
-        main.innerHTML = '<div class="empty"><h3>Scanner unavailable</h3></div>';
+        main.innerHTML = `<div class="empty"><h3>${te("Scanner unavailable", "الفاحص غير متاح")}</h3></div>`;
       }
       state.animate = false;
       state.sel = -1;
@@ -901,7 +930,7 @@
         main.innerHTML = EL.views.updates.render();
         EL.views.updates.bind(main);
       } else {
-        main.innerHTML = '<div class="empty"><h3>Updater unavailable</h3></div>';
+        main.innerHTML = `<div class="empty"><h3>${te("Updater unavailable", "التحديثات غير متاحة")}</h3></div>`;
       }
       state.animate = false;
       state.sel = -1;
@@ -915,7 +944,7 @@
         main.innerHTML = EL.views.ai.render();
         EL.views.ai.bind(main);
       } else {
-        main.innerHTML = '<div class="empty"><h3>AI Hub unavailable</h3></div>';
+        main.innerHTML = `<div class="empty"><h3>${te("AI Hub unavailable", "مركز الذكاء غير متاح")}</h3></div>`;
       }
       state.animate = false;
       state.sel = -1;
@@ -928,7 +957,7 @@
         main.innerHTML = EL.views.organize.render();
         EL.views.organize.bind(main);
       } else {
-        main.innerHTML = '<div class="empty"><h3>Organiser unavailable</h3></div>';
+        main.innerHTML = `<div class="empty"><h3>${te("Organiser unavailable", "المنظّم غير متاح")}</h3></div>`;
       }
       state.animate = false;
       state.sel = -1;
@@ -941,7 +970,7 @@
         main.innerHTML = EL.views.settings.render();
         EL.views.settings.bind(main);
       } else {
-        main.innerHTML = '<div class="empty"><h3>Settings unavailable</h3></div>';
+        main.innerHTML = `<div class="empty"><h3>${te("Settings unavailable", "الإعدادات غير متاحة")}</h3></div>`;
       }
       state.animate = false;
       state.sel = -1;
@@ -953,33 +982,33 @@
       html = askHtml();
     } else if (q.startsWith("+")) {
       const t = q.replace(/^\+\s*/, "");
-      html = `<div class="ask"><div class="askicon">+</div><div><b>Quick capture</b>
-        <p>${t ? esc(t) : "Type a note after the +"}</p><small>Press <kbd>Enter</kbd> to save it as a markdown note.</small></div></div>`;
+      html = `<div class="ask"><div class="askicon">+</div><div><b>${te("Quick capture", "التقاط ملاحظة سريعة")}</b>
+        <p>${t ? esc(t) : te("Type a note after the +", "اكتب الملاحظة بعد علامة +")}</p><small>${isAr() ? "اضغط <kbd>Enter</kbd> لحفظها كملاحظة Markdown." : "Press <kbd>Enter</kbd> to save it as a markdown note."}</small></div></div>`;
     } else if (state.cfg.apps.length === 0) {
-      html = `${kinlinkTile}<div class="empty"><h3>Nothing here yet</h3><p>Add the programs you use and launch them from one place.</p>
-        <button class="btn primary" data-act="add">Add an app</button> <button class="btn" data-act="import">Tidy desktop…</button></div>`;
+      html = `${kinlinkTile}<div class="empty"><h3>${te("Nothing here yet", "لا شيء هنا بعد")}</h3><p>${te("Add the programs you use and launch them from one place.", "أضف البرامج التي تستخدمها وشغّلها من مكان واحد.")}</p>
+        <button class="btn primary" data-act="add">${te("Add an app", "إضافة تطبيق")}</button> <button class="btn" data-act="import">${te("Tidy desktop…", "تنظيم سطح المكتب…")}</button></div>`;
     } else if (secs.every((s) => s.items.length === 0)) {
       if (spotHtml) {
         html = spotHtml;
       } else if (q) {
-        html = `<div class="empty"><h3>No match for “${esc(q)}”</h3>
-          <p>Press <kbd>Enter</kbd> to try opening it as a URL or path, or start with <kbd>?</kbd> to ask AI.</p>
-          <button class="btn" data-act="addQuery">Add “${esc(q)}” as an app…</button></div>`;
+        html = `<div class="empty"><h3>${te(`No match for “${q}”`, `لا نتائج لـ «${q}»`)}</h3>
+          <p>${isAr() ? "اضغط <kbd>Enter</kbd> لفتحه كرابط أو مسار، أو ابدأ بـ <kbd>?</kbd> لسؤال الذكاء." : "Press <kbd>Enter</kbd> to try opening it as a URL or path, or start with <kbd>?</kbd> to ask AI."}</p>
+          <button class="btn" data-act="addQuery">${te(`Add “${q}” as an app…`, `إضافة «${q}» كتطبيق…`)}</button></div>`;
       } else if (state.view === "stale") {
-        html = `<div class="empty"><h3>Nothing is gathering dust</h3><p>Everything here was opened within ${state.cfg.settings.staleDays || 90} days.</p></div>`;
+        html = `<div class="empty"><h3>${te("Nothing is gathering dust", "لا توجد تطبيقات مهملة")}</h3><p>${te(`Everything here was opened within ${state.cfg.settings.staleDays || 90} days.`, `كل ما هنا فُتح خلال آخر ${cnt(state.cfg.settings.staleDays || 90, "day")}.`)}</p></div>`;
       } else if (state.view === "archive") {
-        html = `<div class="empty"><h3>The archive is empty</h3><p>Right-click an entry → Archive to tuck it away without deleting it.</p></div>`;
+        html = `<div class="empty"><h3>${te("The archive is empty", "الأرشيف فارغ")}</h3><p>${te("Right-click an entry → Archive to tuck it away without deleting it.", "انقر عنصراً بالزر الأيمن ثم «أرشفة» لإبعاده دون حذفه.")}</p></div>`;
       } else if (state.view === "actions") {
-        html = `<div class="empty"><h3>Loading quick actions…</h3></div>`;
+        html = `<div class="empty"><h3>${te("Loading quick actions…", "جارٍ تحميل الإجراءات السريعة…")}</h3></div>`;
       } else if (state.view === "missing") {
-        html = `<div class="empty"><h3>Everything resolves</h3><p>No broken launchers.</p></div>`;
+        html = `<div class="empty"><h3>${te("Everything resolves", "كل شيء في مكانه")}</h3><p>${te("No broken launchers.", "لا توجد عناصر معطوبة.")}</p></div>`;
       } else if (state.view === "running") {
-        html = `<div class="empty"><h3>Nothing running</h3><p>Apps you launch show up here with a live dot.</p></div>`;
+        html = `<div class="empty"><h3>${te("Nothing running", "لا شيء يعمل")}</h3><p>${te("Apps you launch show up here with a live dot.", "تظهر هنا التطبيقات التي تشغّلها مع نقطة خضراء.")}</p></div>`;
       } else if (state.view === "games") {
-        html = `<div class="empty"><h3>Your game shelf is empty</h3><p>Pick the games you want one click away — straight from your Steam and Epic libraries.</p>
-          <button class="btn primary" data-act="addGames">Choose games…</button></div>`;
+        html = `<div class="empty"><h3>${te("Your game shelf is empty", "رف الألعاب فارغ")}</h3><p>${te("Pick the games you want one click away — straight from your Steam and Epic libraries.", "اختر من مكتبتي Steam وEpic الألعاب التي تريدها على بُعد نقرة.")}</p>
+          <button class="btn primary" data-act="addGames">${te("Choose games…", "اختيار الألعاب…")}</button></div>`;
       } else {
-        html = `${kinlinkTile}<div class="empty"><h3>This category is empty</h3><button class="btn" data-act="add">Add an app</button></div>`;
+        html = `${kinlinkTile}<div class="empty"><h3>${te("This category is empty", "هذه الفئة فارغة")}</h3><button class="btn" data-act="add">${te("Add an app", "إضافة تطبيق")}</button></div>`;
       }
     } else {
       const allCatsBar = (!q && state.view === "all")
@@ -997,9 +1026,9 @@
         if (!s.items.length) continue;
         html += `<section class="section" data-cat="${esc(s.cat || "")}" style="${s.cat ? catStyle(s.cat) : ""}">`;
         if (s.title) {
-          html += `<div class="sechead"><b>${esc(s.title)}</b><span>${s.items.length}</span>${s.tools ? gamesToolsHtml() : ""}${s.stale ? '<button class="btn small" data-act="archiveStale">Archive all</button>' : ""}</div>`;
+          html += `<div class="sechead"><b>${esc(s.title)}</b><span>${s.items.length}</span>${s.tools ? gamesToolsHtml() : ""}${s.stale ? `<button class="btn small" data-act="archiveStale">${te("Archive all", "أرشفة الكل")}</button>` : ""}</div>`;
         }
-        if (s.missingHint) html += `<div class="hint">These targets no longer exist. Right-click one → <b>Edit</b> to point it at the new location.</div>`;
+        if (s.missingHint) html += `<div class="hint">${te("These targets no longer exist. Right-click one → Edit to point it at the new location.", "لم تعد هذه الملفات موجودة. انقر أحدها بالزر الأيمن ثم «تعديل» لتحديد موقعه الجديد.")}</div>`;
         html += `<div class="grid ${s.poster ? "posters" : list ? "list" : ""}">`;
         for (const a of s.items) {
           state.items.push(a.id);
@@ -1016,8 +1045,8 @@
     if (state.spot) {
       const cp = main.querySelector("#spot-copy");
       if (cp) cp.onclick = () => {
-        try { navigator.clipboard.writeText(state.spot.copyText); toast(`Copied ${state.spot.copyText}`); }
-        catch (_) { toast("Couldn't copy", true); }
+        try { navigator.clipboard.writeText(state.spot.copyText); toast(tr(`Copied ${state.spot.copyText}`, `تم نسخ ${state.spot.copyText}`)); }
+        catch (_) { toast(tr("Couldn't copy", "تعذّر النسخ"), true); }
       };
       const swD = main.querySelector("#cur-swap-direct");
       if (swD) swD.onclick = () => {
@@ -1072,18 +1101,18 @@
   function renderStatus() {
     const apps = state.cfg.apps;
     const run = apps.filter(isRunning).length;
-    $("#statusLeft").textContent = tr(`${apps.length} entries${run ? ` · ${run} running` : ""}`, `${apps.length} عنصر${run ? ` · ${run} يعمل` : ""}`);
+    $("#statusLeft").textContent = tr(`${apps.length} entries${run ? ` · ${run} running` : ""}`, `${cnt(apps.length, "entry")}${run ? ` · ${run} يعمل` : ""}`);
     $("#statusMid").textContent = state.q.trim().startsWith("?")
       ? tr("Enter to ask · Esc to clear", "Enter للسؤال · Esc للمسح")
       : state.q
       ? tr("Enter to open · Shift+Enter as admin · Esc to clear", "Enter للفتح · Shift+Enter كمسؤول · Esc للمسح")
-      : tr("↑↓←→ move · Enter open · Alt+1–9 quick launch · right-click for more · drop files to add", "↑↓←→ تنقل · Enter فتح · Alt+1–9 تشغيل سريع · زر أيمن للمزيد");
+      : tr("↑↓←→ move · Enter open · Alt+1–9 quick launch · right-click for more · drop files to add", "↑↓←→ للتنقل · Enter للفتح · Alt+1–9 للتشغيل السريع · الزر الأيمن للمزيد · أفلت الملفات لإضافتها");
     const chip = $("#hotkeyChip");
     chip.textContent = fmtHotkey(state.cfg.settings.hotkey);
     chip.classList.toggle("bad", state.hotkeyStatus === "in-use" || state.hotkeyStatus === "invalid");
-    chip.title = state.hotkeyStatus === "ok" ? "Global hotkey" :
-      state.hotkeyStatus === "in-use" ? "Another app already owns this hotkey — pick a different one in Settings" :
-      state.hotkeyStatus === "invalid" ? "Hotkey isn't valid — set one in Settings" : "Global hotkey";
+    chip.title = state.hotkeyStatus === "in-use" ? tr("Another app already owns this hotkey — pick a different one in Settings", "يستخدم تطبيق آخر هذا الاختصار — اختر غيره من الإعدادات")
+      : state.hotkeyStatus === "invalid" ? tr("Hotkey isn't valid — set one in Settings", "الاختصار غير صالح — عيّن اختصاراً من الإعدادات")
+      : tr("Global hotkey", "الاختصار العام");
     $("#clock").style.display = state.cfg.settings.showClock ? "" : "none";
     $("#searchCount").textContent = state.q.trim() && !state.q.trim().startsWith("?") ? `${state.items.length} ${tr("found", "نتيجة")}` : "";
 
@@ -1163,15 +1192,15 @@
     const a = byId(id); if (!a) return;
     a.pinned = !a.pinned;
     commit(); render();
-    toast(a.pinned ? `Pinned ${a.name}` : `Unpinned ${a.name}`);
+    toast(a.pinned ? tr(`Pinned ${a.name}`, `تم تثبيت ${a.name}`) : tr(`Unpinned ${a.name}`, `تم إلغاء تثبيت ${a.name}`));
   }
 
   function removeEntry(id) {
     const a = byId(id); if (!a) return;
-    confirmModal("Remove from launcher?", `“${a.name}” will be removed from the list. The program itself isn't touched.`, "Remove", () => {
+    confirmModal(tr("Remove from launcher?", "إزالة من المشغّل؟"), tr(`“${a.name}” will be removed from the list. The program itself isn't touched.`, `سيُزال «${a.name}» من القائمة، ويبقى البرنامج نفسه كما هو.`), tr("Remove", "إزالة"), () => {
       state.cfg.apps = state.cfg.apps.filter((x) => x.id !== id);
       delete state.cfg.usage[id];
-      commit(); render(); toast(`Removed ${a.name}`);
+      commit(); render(); toast(tr(`Removed ${a.name}`, `تمت إزالة ${a.name}`));
     });
   }
 
@@ -1214,7 +1243,7 @@
     openModal(`<div class="modal" style="width:min(430px,100%)">
       <header><h2>${esc(title)}</h2><button class="x" data-close>×</button></header>
       <div class="content"><p style="margin:0;color:var(--muted)">${esc(text)}</p></div>
-      <footer><button class="btn" data-close>Cancel</button><button class="btn danger" id="cfOk" autofocus>${esc(okLabel)}</button></footer>
+      <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn danger" id="cfOk" autofocus>${esc(okLabel)}</button></footer>
     </div>`, (ov) => { ov.querySelector("#cfOk").onclick = () => { closeModal(); onOk(); }; });
   }
 
@@ -1222,16 +1251,16 @@
   function openGroup(id) {
     const g = byId(id); if (!g) return;
     const items = g.items || [];
-    if (!items.length) { toast("This group is empty — right-click → Edit to add actions.", true); return; }
+    if (!items.length) { toast(tr("This group is empty — right-click → Edit to add actions.", "هذه المجموعة فارغة — انقر بالزر الأيمن ثم «تعديل» لإضافة إجراءات."), true); return; }
     let cur = 0;
     openModal(`<div class="modal" style="width:min(420px,100%)">
       <header><h2>${esc(g.name)}</h2><button class="x" data-close>×</button></header>
       <div class="content gmenu" tabindex="0" id="gm">
         ${items.map((it, i) => `<div class="gi ${i === 0 ? "sel" : ""}" data-i="${i}">
             <span class="gn">${i < 9 ? i + 1 : ""}</span><span class="gl">${esc(it.label || it.path)}</span>
-            <small>${esc(it.ref ? (byId(it.ref) || {}).name || "removed app" : base(it.path))}</small></div>`).join("")}
+            <small>${esc(it.ref ? (byId(it.ref) || {}).name || tr("removed app", "تطبيق محذوف") : base(it.path))}</small></div>`).join("")}
       </div>
-      <footer><span class="spacer"></span><small class="muted">↑↓ · Enter · Shift+Enter as admin</small></footer>
+      <footer><span class="spacer"></span><small class="muted">↑↓ · Enter · ${te("Shift+Enter as admin", "Shift+Enter كمسؤول")}</small></footer>
     </div>`, (ov) => {
       const rows = () => ov.querySelectorAll(".gi");
       const mark = () => rows().forEach((r, i) => r.classList.toggle("sel", i === cur));
@@ -1258,59 +1287,59 @@
     state.pickTarget = "editor";
     const others = state.cfg.apps.filter((a) => a.kind !== "group" && (!entry || a.id !== entry.id)).sort(byName);
     const itemRow = (it, i) => `<div class="irow" data-i="${i}">
-        <input class="in il" placeholder="label" value="${esc(it.label)}">
-        <select class="in ir"><option value="">custom path…</option>${others.map((a) => `<option value="${esc(a.id)}" ${it.ref === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
-        <input class="in ip" placeholder="path (when custom)" value="${esc(it.path || "")}" ${it.ref ? "disabled" : ""}>
-        <button class="btn small idel" title="remove">×</button>
-        <div class="iplace"><span>Window</span><select class="in ipl">${placeOptions(it.place)}</select><select class="in ipm">${monitorOptions(it.place)}</select></div></div>`;
+        <input class="in il" placeholder="${te("label", "الاسم")}" value="${esc(it.label)}">
+        <select class="in ir"><option value="">${te("custom path…", "مسار مخصص…")}</option>${others.map((a) => `<option value="${esc(a.id)}" ${it.ref === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
+        <input class="in ip" dir="ltr" placeholder="${te("path (when custom)", "المسار (إن كان مخصصاً)")}" value="${esc(it.path || "")}" ${it.ref ? "disabled" : ""}>
+        <button class="btn small idel" title="${te("remove", "إزالة")}">×</button>
+        <div class="iplace"><span>${te("Window", "النافذة")}</span><select class="in ipl">${placeOptions(it.place)}</select><select class="in ipm">${monitorOptions(it.place)}</select></div></div>`;
 
     openModal(`<div class="modal" style="width:min(620px,100%)">
-      <header><h2>${isNew ? "Add an app" : "Edit " + esc(entry.name)}</h2><button class="x" data-close>×</button></header>
+      <header><h2>${isNew ? te("Add an app", "إضافة تطبيق") : te(`Edit ${entry.name}`, `تعديل ${entry.name}`)}</h2><button class="x" data-close>×</button></header>
       <div class="content">
         <div class="row2">
-          <label class="f"><span>NAME</span><input class="in" id="ed-name" value="${esc(e.name)}" autofocus></label>
-          <label class="f"><span>CATEGORY</span><input class="in" id="ed-cat" list="ed-cats" value="${esc(e.cat)}">
+          <label class="f"><span>${te("NAME", "الاسم")}</span><input class="in" id="ed-name" value="${esc(e.name)}" autofocus></label>
+          <label class="f"><span>${te("CATEGORY", "الفئة")}</span><input class="in" id="ed-cat" list="ed-cats" value="${esc(e.cat)}">
             <datalist id="ed-cats">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
         </div>
         <div class="row2">
-          <label class="f"><span>TYPE</span>
+          <label class="f"><span>${te("TYPE", "النوع")}</span>
             <select class="in" id="ed-kind">
-              <option value="app" ${e.kind === "app" ? "selected" : ""}>Program / file</option>
-              <option value="folder" ${e.kind === "folder" ? "selected" : ""}>Folder</option>
-              <option value="url" ${e.kind === "url" ? "selected" : ""}>Website / protocol</option>
-              <option value="group" ${e.kind === "group" ? "selected" : ""}>Group / workspace</option>
+              <option value="app" ${e.kind === "app" ? "selected" : ""}>${te("Program / file", "برنامج أو ملف")}</option>
+              <option value="folder" ${e.kind === "folder" ? "selected" : ""}>${te("Folder", "مجلد")}</option>
+              <option value="url" ${e.kind === "url" ? "selected" : ""}>${te("Website / protocol", "موقع أو بروتوكول")}</option>
+              <option value="group" ${e.kind === "group" ? "selected" : ""}>${te("Group / workspace", "مجموعة أو مساحة عمل")}</option>
             </select></label>
-          <label class="f"><span>NOTE</span><input class="in" id="ed-note" value="${esc(e.note)}" placeholder="what it's for"></label>
+          <label class="f"><span>${te("NOTE", "ملاحظة")}</span><input class="in" id="ed-note" value="${esc(e.note)}" placeholder="${te("what it's for", "فيمَ تستخدمه")}"></label>
         </div>
 
         <div id="ed-single">
-          <label class="f"><span id="ed-pathlbl">PATH</span>
-            <div class="pathrow"><input class="in" id="ed-path" value="${esc(e.path)}" placeholder="C:\\Program Files\\…\\app.exe">
-            <button class="btn" id="ed-browse" type="button">Browse…</button></div></label>
-          <label class="f" id="ed-argswrap"><span>ARGUMENTS (optional)</span><input class="in" id="ed-args" value="${esc(e.args)}"></label>
+          <label class="f"><span id="ed-pathlbl"></span>
+            <div class="pathrow"><input class="in" id="ed-path" dir="ltr" value="${esc(e.path)}" placeholder="C:\\Program Files\\…\\app.exe">
+            <button class="btn" id="ed-browse" type="button">${te("Browse…", "استعراض…")}</button></div></label>
+          <label class="f" id="ed-argswrap"><span></span><input class="in" id="ed-args" dir="ltr" value="${esc(e.args)}"></label>
           <div class="row2">
-            <div><label class="chk"><input type="checkbox" id="ed-admin" ${e.admin ? "checked" : ""}> Always run as administrator</label>
-            <label class="chk" style="margin-top:6px"><input type="checkbox" id="ed-gpu" ${e.gpuHeavy ? "checked" : ""}> Needs the GPU (warn me if a game is using it)</label></div>
-            <label class="f" style="margin:0"><span>SERVICE PORT (shows an "up" dot + Stop)</span><input class="in" id="ed-port" type="number" min="0" max="65535" value="${e.port || ""}" placeholder="e.g. 8188"></label>
+            <div><label class="chk"><input type="checkbox" id="ed-admin" ${e.admin ? "checked" : ""}> ${te("Always run as administrator", "التشغيل كمسؤول دائماً")}</label>
+            <label class="chk" style="margin-top:6px"><input type="checkbox" id="ed-gpu" ${e.gpuHeavy ? "checked" : ""}> ${te("Needs the GPU (warn me if a game is using it)", "يحتاج معالج الرسومات (نبّهني إن كانت لعبة تستخدمه)")}</label></div>
+            <label class="f" style="margin:0"><span>${te('SERVICE PORT (shows an "up" dot + Stop)', "منفذ الخدمة (يعرض نقطة التشغيل وزر الإيقاف)")}</span><input class="in" id="ed-port" type="number" min="0" max="65535" value="${e.port || ""}" placeholder="${te("e.g. 8188", "مثال: 8188")}"></label>
           </div>
         </div>
 
         <div id="ed-group">
-          <label class="f"><span>WHEN CLICKED</span>
+          <label class="f"><span>${te("WHEN CLICKED", "عند النقر")}</span>
             <select class="in" id="ed-mode">
-              <option value="menu" ${e.mode === "menu" ? "selected" : ""}>Show a menu of actions</option>
-              <option value="all" ${e.mode === "all" ? "selected" : ""}>Workspace — start everything</option>
+              <option value="menu" ${e.mode === "menu" ? "selected" : ""}>${te("Show a menu of actions", "عرض قائمة إجراءات")}</option>
+              <option value="all" ${e.mode === "all" ? "selected" : ""}>${te("Workspace — start everything", "مساحة عمل — تشغيل الكل")}</option>
             </select></label>
-          <div class="f"><span>ITEMS</span><div id="ed-items">${items.map(itemRow).join("")}</div>
-            <button class="btn small" id="ed-additem" type="button">+ Add item</button></div>
+          <div class="f"><span>${te("ITEMS", "العناصر")}</span><div id="ed-items">${items.map(itemRow).join("")}</div>
+            <button class="btn small" id="ed-additem" type="button">${te("+ Add item", "+ إضافة عنصر")}</button></div>
         </div>
       </div>
       <footer>
-        ${isNew ? "" : '<button class="btn danger" id="ed-del">Remove</button>'}
-        ${!isNew && entry && entry.kind === "app" ? '<button class="btn" id="ed-uninst">Clean Uninstall…</button>' : ""}
+        ${isNew ? "" : `<button class="btn danger" id="ed-del">${te("Remove", "إزالة")}</button>`}
+        ${!isNew && entry && entry.kind === "app" ? `<button class="btn" id="ed-uninst">${te("Clean Uninstall…", "إزالة شاملة…")}</button>` : ""}
         <span class="spacer"></span>
-        <button class="btn" data-close>Cancel</button>
-        <button class="btn primary" id="ed-save">${isNew ? "Add" : "Save"}</button>
+        <button class="btn" data-close>${te("Cancel", "إلغاء")}</button>
+        <button class="btn primary" id="ed-save">${isNew ? te("Add", "إضافة") : te("Save", "حفظ")}</button>
       </footer>
     </div>`, (ov) => {
       const kind = ov.querySelector("#ed-kind");
@@ -1318,10 +1347,10 @@
         const k = kind.value;
         ov.querySelector("#ed-single").style.display = k === "group" ? "none" : "";
         ov.querySelector("#ed-group").style.display = k === "group" ? "" : "none";
-        ov.querySelector("#ed-pathlbl").textContent = k === "url" ? "ADDRESS" : k === "folder" ? "FOLDER" : "PATH";
+        ov.querySelector("#ed-pathlbl").textContent = k === "url" ? tr("ADDRESS", "العنوان") : k === "folder" ? tr("FOLDER", "المجلد") : tr("PATH", "المسار");
         const steamUrl = k === "url" && /^steam:\/\//i.test(ov.querySelector("#ed-path").value);
         ov.querySelector("#ed-argswrap").style.display = (k === "app" || steamUrl) ? "" : "none";
-        ov.querySelector("#ed-argswrap").querySelector("span").textContent = steamUrl ? "STEAM LAUNCH OPTIONS (e.g. -windowed -novid)" : "ARGUMENTS (optional)";
+        ov.querySelector("#ed-argswrap").querySelector("span").textContent = steamUrl ? tr("STEAM LAUNCH OPTIONS (e.g. -windowed -novid)", "خيارات تشغيل Steam (مثل -windowed -novid)") : tr("ARGUMENTS (optional)", "المعاملات (اختياري)");
         ov.querySelector("#ed-browse").style.display = k === "url" ? "none" : "";
       };
       kind.onchange = sync; ov.querySelector("#ed-path").addEventListener("input", sync); sync();
@@ -1340,7 +1369,7 @@
 
       const save = () => {
         const name = ov.querySelector("#ed-name").value.trim();
-        if (!name) { ov.querySelector("#ed-name").focus(); return toast("Give it a name.", true); }
+        if (!name) { ov.querySelector("#ed-name").focus(); return toast(tr("Give it a name.", "أدخل اسماً."), true); }
         const k = kind.value;
         const data = {
           name, kind: k,
@@ -1355,11 +1384,11 @@
             const refName = ref ? (byId(ref) || {}).name : "";
             its.push({ label: label || refName || base(path), ref, kind: "app", path: ref ? "" : path, args: "", admin: false, place: placeFromRow(r) });
           });
-          if (!its.length) return toast("Add at least one item.", true);
+          if (!its.length) return toast(tr("Add at least one item.", "أضف عنصراً واحداً على الأقل."), true);
           Object.assign(data, { path: "", args: "", items: its, mode: ov.querySelector("#ed-mode").value, admin: false, port: 0 });
         } else {
           const path = ov.querySelector("#ed-path").value.trim();
-          if (!path) { ov.querySelector("#ed-path").focus(); return toast("It needs a path or address.", true); }
+          if (!path) { ov.querySelector("#ed-path").focus(); return toast(tr("It needs a path or address.", "أدخل مساراً أو عنواناً."), true); }
           Object.assign(data, {
             path, args: (k === "app" || (k === "url" && /^steam:\/\//i.test(path))) ? ov.querySelector("#ed-args").value.trim() : "",
             admin: ov.querySelector("#ed-admin").checked, gpuHeavy: ov.querySelector("#ed-gpu").checked,
@@ -1369,7 +1398,7 @@
         if (isNew) state.cfg.apps.push(Object.assign({ id: uniqueId(name), icon: "", pinned: false, gameId: "", order: 0, batch: "" }, data));
         else Object.assign(entry, data);
         commit(); closeModal(); state.animate = false; render();
-        toast(isNew ? `Added ${name}` : `Saved ${name}`);
+        toast(isNew ? tr(`Added ${name}`, `تمت إضافة ${name}`) : tr(`Saved ${name}`, `تم حفظ ${name}`));
       };
       ov.querySelector("#ed-save").onclick = save;
       ov.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT" && ev.target.type !== "number") save(); });
@@ -1401,22 +1430,22 @@
     const cats = catOrder();
     const defCat = state.view.startsWith("cat:") ? state.view.slice(4) : "Other";
     openModal(`<div class="modal" style="width:min(680px,100%)">
-      <header><h2>${newOnly ? "Newly installed programs" : "Add an app"}</h2><button class="x" data-close>×</button></header>
+      <header><h2>${newOnly ? te("Newly installed programs", "برامج مثبتة حديثاً") : te("Add an app", "إضافة تطبيق")}</h2><button class="x" data-close>×</button></header>
       <div class="content">
-        <label class="f" style="margin-bottom:6px"><span>${newOnly ? "INSTALLED SINCE YOU LAST LOOKED" : "FROM INSTALLED PROGRAMS"}</span>
-          <input class="in" id="ad-q" placeholder="filter your Start Menu…" value="${esc(prefillQuery || "")}" autofocus></label>
-        <label class="f" style="margin:8px 0 0;max-width:300px"><span>ADD TO CATEGORY</span><input class="in" id="ad-cat" list="ad-cats" value="${esc(defCat)}"></label>
+        <label class="f" style="margin-bottom:6px"><span>${newOnly ? te("INSTALLED SINCE YOU LAST LOOKED", "ثُبّتت منذ آخر مرة") : te("FROM INSTALLED PROGRAMS", "من البرامج المثبتة")}</span>
+          <input class="in" id="ad-q" placeholder="${te("filter your Start Menu…", "تصفية قائمة ابدأ…")}" value="${esc(prefillQuery || "")}" autofocus></label>
+        <label class="f" style="margin:8px 0 0;max-width:300px"><span>${te("ADD TO CATEGORY", "الإضافة إلى الفئة")}</span><input class="in" id="ad-cat" list="ad-cats" value="${esc(defCat)}"></label>
         <datalist id="ad-cats">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-        <div class="pick" id="ad-list"><div class="empty" style="padding:26px">Reading your Start Menu…</div></div>
+        <div class="pick" id="ad-list"><div class="empty" style="padding:26px">${te("Reading your Start Menu…", "جارٍ قراءة قائمة ابدأ…")}</div></div>
       </div>
       <footer>
-        <button class="btn primary" id="ad-scan">Scan PC for programs…</button>
-        <button class="btn" id="ad-file">Browse for a program…</button>
-        <button class="btn" id="ad-folder">Pin a folder…</button>
-        <button class="btn" id="ad-url">Website…</button>
-        <button class="btn" id="ad-group">New group / workspace…</button>
+        <button class="btn primary" id="ad-scan">${te("Scan PC for programs…", "فحص الجهاز عن البرامج…")}</button>
+        <button class="btn" id="ad-file">${te("Browse for a program…", "استعراض برنامج…")}</button>
+        <button class="btn" id="ad-folder">${te("Pin a folder…", "تثبيت مجلد…")}</button>
+        <button class="btn" id="ad-url">${te("Website…", "موقع ويب…")}</button>
+        <button class="btn" id="ad-group">${te("New group / workspace…", "مجموعة أو مساحة عمل جديدة…")}</button>
         <span class="spacer"></span>
-        <button class="btn" data-close>Done</button>
+        <button class="btn" data-close>${te("Done", "تم")}</button>
       </footer>
     </div>`, (ov) => {
       const source = () => (newOnly ? state.newProgs : state.startMenu);
@@ -1430,8 +1459,8 @@
         box.innerHTML = rows.length ? rows.map((i, k) => {
           const added = have.has((i.path || "").toLowerCase());
           return `<div class="pickrow ${added ? "added" : ""}" data-k="${k}"><span class="pn">${esc(i.name)}</span>
-            <span class="pp">${esc(i.path)}</span>${added ? '<span class="tag">added</span>' : ""}</div>`;
-        }).join("") : '<div class="empty" style="padding:26px">No installed program matches.</div>';
+            <span class="pp">${esc(i.path)}</span>${added ? `<span class="tag">${te("added", "مضاف")}</span>` : ""}</div>`;
+        }).join("") : `<div class="empty" style="padding:26px">${te("No installed program matches.", "لا يوجد برنامج مثبت مطابق.")}</div>`;
         box.onclick = (ev) => {
           const row = ev.target.closest(".pickrow"); if (!row || row.classList.contains("added")) return;
           const i = rows[+row.dataset.k];
@@ -1440,7 +1469,7 @@
             kind: "app", path: i.path, args: i.args || "", note: "", icon: "", pinned: false,
             admin: false, gameId: "", port: 0, order: 0, mode: "menu", items: [], batch: "",
           });
-          commit(); state.animate = false; render(); draw(); toast(`Added ${i.name}`);
+          commit(); state.animate = false; render(); draw(); toast(tr(`Added ${i.name}`, `تمت إضافة ${i.name}`));
         };
       };
       state._drawAdd = draw;
@@ -1458,13 +1487,13 @@
   function openAddGames() {
     const picked = new Set();
     openModal(`<div class="modal" style="width:min(820px,100%);height:min(640px,calc(100vh - 40px))">
-      <header><h2>Choose your games</h2><button class="x" data-close>×</button></header>
+      <header><h2>${te("Choose your games", "اختر ألعابك")}</h2><button class="x" data-close>×</button></header>
       <div class="content" style="display:flex;flex-direction:column;min-height:0;flex:1">
-        <input class="in" id="gm-q" placeholder="filter installed games…" autofocus style="margin-bottom:12px">
-        <div id="gm-grid" class="gpick"><div class="empty">Reading your Steam and Epic libraries…</div></div>
+        <input class="in" id="gm-q" placeholder="${te("filter installed games…", "تصفية الألعاب المثبتة…")}" autofocus style="margin-bottom:12px">
+        <div id="gm-grid" class="gpick"><div class="empty">${te("Reading your Steam and Epic libraries…", "جارٍ قراءة مكتبتي Steam وEpic…")}</div></div>
       </div>
-      <footer><small class="muted" id="gm-count" style="margin-right:auto">Nothing selected</small>
-        <button class="btn" data-close>Cancel</button><button class="btn primary" id="gm-add" disabled>Add to shelf</button></footer>
+      <footer><small class="muted" id="gm-count" style="margin-inline-end:auto">${te("Nothing selected", "لم يُحدد شيء")}</small>
+        <button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn primary" id="gm-add" disabled>${te("Add to shelf", "إضافة إلى الرف")}</button></footer>
     </div>`, (ov) => {
       const have = () => new Set(state.cfg.apps.filter(isGame).map((a) => (a.gameId ? "steam:" + a.gameId : "p:" + (a.path || "").toLowerCase())));
       const draw = () => {
@@ -1478,14 +1507,14 @@
           const added = h.has(g.source === "steam" ? "steam:" + g.id : "p:" + g.launch.toLowerCase());
           return `<div class="gcard ${picked.has(key) ? "on" : ""} ${added ? "added" : ""}" data-key="${esc(key)}">
             <div class="gart">${g.cover ? `<img src="${esc(g.cover)}" alt="" draggable="false">` : `<div class="pfallback" style="--h:${hue(g.name)}"><span>${esc(g.name[0].toUpperCase())}</span></div>`}
-              <span class="gtick">✓</span>${added ? '<span class="gadded">on shelf</span>' : ""}</div>
+              <span class="gtick">✓</span>${added ? `<span class="gadded">${te("on shelf", "على الرف")}</span>` : ""}</div>
             <div class="gname">${esc(g.name)}</div><div class="gsrc">${esc(g.source)}</div></div>`;
-        }).join("") : '<div class="empty">No installed games found.</div>';
+        }).join("") : `<div class="empty">${te("No installed games found.", "لم يُعثر على ألعاب مثبتة.")}</div>`;
         box.onclick = (ev) => {
           const c = ev.target.closest(".gcard"); if (!c || c.classList.contains("added")) return;
           const k = c.dataset.key; picked.has(k) ? picked.delete(k) : picked.add(k);
           c.classList.toggle("on", picked.has(k));
-          ov.querySelector("#gm-count").textContent = picked.size ? `${picked.size} selected` : "Nothing selected";
+          ov.querySelector("#gm-count").textContent = picked.size ? tr(`${picked.size} selected`, `المحدد: ${picked.size}`) : tr("Nothing selected", "لم يُحدد شيء");
           ov.querySelector("#gm-add").disabled = picked.size === 0;
         };
       };
@@ -1503,7 +1532,7 @@
           n++;
         }
         commit(); closeModal(); state.view = "games"; state.animate = true; render();
-        toast(`Added ${n} game${n === 1 ? "" : "s"} to your shelf`);
+        toast(tr(`Added ${n} game${n === 1 ? "" : "s"} to your shelf`, `تمت إضافة ${cnt(n, "game", true)} إلى الرف`));
       };
       if (state.games) draw();
       else if (PREVIEW) { state.games = previewGames(); draw(); }
@@ -1526,10 +1555,10 @@
   function labelFor(it, key) {
     if (it.class === "switcher") {
       let l = it.name.replace(/^switch to\s+/i, "").replace(/\s*\[steam\]\s*$/i, "").trim();
-      return /tcno account switcher/i.test(it.name) ? "Open TcNo" : l || it.name;
+      return /tcno account switcher/i.test(it.name) ? tr("Open TcNo", "فتح TcNo") : l || it.name;
     }
     let r = it.name.slice(key.length).replace(/^\s*[-–(]+\s*/, "").replace(/\)\s*$/, "").trim();
-    if (!r) r = "Open";
+    if (!r) r = tr("Open", "فتح");
     return r[0].toUpperCase() + r.slice(1);
   }
 
@@ -1562,26 +1591,26 @@
   }
 
   const IMP_SECTIONS = [
-    ["app", "Apps", "Goes into the launcher, shortcut moves to your tidy folder."],
-    ["gametool", "Game tools & launchers", "Mod managers, launchers, trainers."],
-    ["emily", "Scripts", "Grouped where they share a name, so a dozen icons become a few."],
-    ["pack", "Pack items", "Matched by an active pack's category rules."],
-    ["switcher", "Steam accounts", "One entry with a menu instead of five shortcuts."],
-    ["web", "Websites", ""],
-    ["game", "Games", "Unchecked on purpose — you choose what earns a spot. Tip: “Choose games…” on the Games shelf picks straight from Steam."],
-    ["covered", "Already in the launcher", "These just get tidied away — nothing to add."],
+    ["app", "Apps", "التطبيقات", "Goes into the launcher, shortcut moves to your tidy folder.", "تُضاف إلى المشغّل وتنتقل اختصاراتها إلى مجلد التنظيم."],
+    ["gametool", "Game tools & launchers", "أدوات الألعاب ومشغّلاتها", "Mod managers, launchers, trainers.", "مديرو التعديلات والمشغّلات وأدوات المساعدة."],
+    ["emily", "Scripts", "النصوص البرمجية", "Grouped where they share a name, so a dozen icons become a few.", "تُجمع المتشابهة في الاسم، فتصبح عشرات الأيقونات بضعاً."],
+    ["pack", "Pack items", "عناصر الحزم", "Matched by an active pack's category rules.", "طابقت قواعد الفئات في حزمة نشطة."],
+    ["switcher", "Steam accounts", "حسابات Steam", "One entry with a menu instead of five shortcuts.", "عنصر واحد بقائمة بدلاً من عدة اختصارات."],
+    ["web", "Websites", "المواقع", "", ""],
+    ["game", "Games", "الألعاب", "Unchecked on purpose — you choose what earns a spot. Tip: “Choose games…” on the Games shelf picks straight from Steam.", "غير محددة عمداً لتختار ما يستحق مكاناً. تلميح: «اختيار الألعاب…» في رف الألعاب يختار من Steam مباشرة."],
+    ["covered", "Already in the launcher", "موجودة في المشغّل", "These just get tidied away — nothing to add.", "تُنقل من سطح المكتب فقط، ولا يُضاف شيء."],
   ];
 
   function openImport() {
     state.pickTarget = null;
     openModal(`<div class="modal" style="width:min(760px,100%);height:min(680px,calc(100vh - 40px))">
-      <header><h2>Tidy your desktop</h2><button class="x" data-close>×</button></header>
-      <div class="content" id="im-body" style="flex:1;min-height:0"><div class="empty">Looking at your desktop…</div></div>
+      <header><h2>${te("Tidy your desktop", "تنظيم سطح المكتب")}</h2><button class="x" data-close>×</button></header>
+      <div class="content" id="im-body" style="flex:1;min-height:0"><div class="empty">${te("Looking at your desktop…", "جارٍ فحص سطح المكتب…")}</div></div>
       <footer id="im-foot">
-        <small class="muted" id="im-sum" style="margin-right:auto"></small>
-        <small class="muted kbhint">↑↓ move · Space tick · A section · Ctrl+A all · Enter go</small>
-        ${state.cfg.settings.lastImportBatch ? '<button class="btn" id="im-undo">Undo last import</button>' : ""}
-        <button class="btn" data-close>Cancel</button><button class="btn primary" id="im-go" disabled>Move &amp; add</button>
+        <small class="muted" id="im-sum" style="margin-inline-end:auto"></small>
+        <small class="muted kbhint">${te("↑↓ move · Space tick · A section · Ctrl+A all · Enter go", "↑↓ للتنقل · Space للتحديد · A للقسم · Ctrl+A للكل · Enter للتنفيذ")}</small>
+        ${state.cfg.settings.lastImportBatch ? `<button class="btn" id="im-undo">${te("Undo last import", "تراجع عن آخر استيراد")}</button>` : ""}
+        <button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn primary" id="im-go" disabled>${te("Move & add", "نقل وإضافة")}</button>
       </footer>
     </div>`, (ov) => {
       const undo = ov.querySelector("#im-undo");
@@ -1608,35 +1637,39 @@
     const d = state.desk;
     if (!state.imp) state.imp = { units: buildUnits(d.items) };
     const units = state.imp.units;
-    let html = `<p class="hint" style="margin-top:0">Shortcuts are <b>moved, not deleted</b> to <code>${esc(d.tidyFolder)}</code> and the launcher opens them from there, so arguments, icons and “run as admin” all survive. One click undoes the whole import.</p>`;
-    for (const [cls, title, sub] of IMP_SECTIONS) {
+    let html = `<p class="hint" style="margin-top:0">${isAr()
+      ? `<b>تُنقل الاختصارات ولا تُحذف</b> إلى <code dir="ltr">${esc(d.tidyFolder)}</code> ويفتحها المشغّل من هناك، فتبقى المعاملات والأيقونات وخيار «التشغيل كمسؤول». نقرة واحدة تتراجع عن الاستيراد كله.`
+      : `Shortcuts are <b>moved, not deleted</b> to <code>${esc(d.tidyFolder)}</code> and the launcher opens them from there, so arguments, icons and “run as admin” all survive. One click undoes the whole import.`}</p>`;
+    for (const [cls, title, titleAr, sub, subAr] of IMP_SECTIONS) {
       const us = units.map((u, i) => [u, i]).filter(([u]) => u.cls === cls);
       if (!us.length) continue;
       const allOn = us.every(([u]) => u.checked);
-      html += `<section class="impsec"><div class="imphead"><label><input type="checkbox" data-sec="${cls}" ${allOn ? "checked" : ""}> <b>${esc(title)}</b> <span>${us.length}</span></label></div>`;
-      if (sub) html += `<div class="impsub">${esc(sub)}</div>`;
+      html += `<section class="impsec"><div class="imphead"><label><input type="checkbox" data-sec="${cls}" ${allOn ? "checked" : ""}> <b>${te(title, titleAr)}</b> <span>${us.length}</span></label></div>`;
+      if (sub) html += `<div class="impsub">${te(sub, subAr)}</div>`;
       html += `<div class="implist">`;
       for (const [u, i] of us) {
-        const pub = u.items.some((x) => x.public) ? '<span class="chip">all users</span>' : "";
+        const pub = u.items.some((x) => x.public) ? `<span class="chip">${te("all users", "كل المستخدمين")}</span>` : "";
         if (u.type === "group") {
           html += `<div class="improw grp"><label><input type="checkbox" data-u="${i}" ${u.checked ? "checked" : ""}>
-            <span class="in-name">▦ ${esc(u.name)}</span> <span class="chip">${u.items.length} actions</span></label>
+            <span class="in-name">▦ ${esc(loc(u.name))}</span> <span class="chip">${te(`${u.items.length} actions`, cnt(u.items.length, "action"))}</span></label>
             <span class="in-sub">${esc(u.items.map((x) => labelFor(x, u.name)).join(" · "))}</span></div>`;
         } else {
           html += `<div class="improw"><label><input type="checkbox" data-u="${i}" ${u.checked ? "checked" : ""}>
-            <span class="in-name">${esc(u.name)}</span> ${pub}${u.cls === "covered" ? "" : `<span class="chip dim">${esc(u.cat)}</span>`}</label>
+            <span class="in-name">${esc(u.name)}</span> ${pub}${u.cls === "covered" ? "" : `<span class="chip dim">${esc(loc(u.cat))}</span>`}</label>
             <span class="in-sub">${esc(u.item.target ? base(u.item.target) : u.item.url || "")}</span></div>`;
         }
       }
       html += `</div></section>`;
     }
-    if (!units.length) html += `<div class="empty"><h3>Your desktop is already tidy</h3><p>No loose shortcuts found.</p></div>`;
+    if (!units.length) html += `<div class="empty"><h3>${te("Your desktop is already tidy", "سطح المكتب منظّم بالفعل")}</h3><p>${te("No loose shortcuts found.", "لا توجد اختصارات متناثرة.")}</p></div>`;
     body.innerHTML = html;
 
     const refresh = () => {
       const files = units.filter((u) => u.checked).reduce((n, u) => n + u.items.length, 0);
       const adds = units.filter((u) => u.checked && u.type !== "covered").length;
-      ov.querySelector("#im-sum").textContent = files ? `${files} shortcut${files === 1 ? "" : "s"} → ${adds} launcher entr${adds === 1 ? "y" : "ies"}` : "Nothing selected";
+      ov.querySelector("#im-sum").textContent = files
+        ? tr(`${files} shortcut${files === 1 ? "" : "s"} → ${adds} launcher entr${adds === 1 ? "y" : "ies"}`, `${cnt(files, "shortcut")} ← ${cnt(adds, "entry")} في المشغّل`)
+        : tr("Nothing selected", "لم يُحدد شيء");
       ov.querySelector("#im-go").disabled = files === 0;
     };
     body.onchange = (e) => {
@@ -1686,7 +1719,7 @@
     const batch = new Date().toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
     state.imp.batch = batch; state.imp.picked = units;
     const files = units.flatMap((u) => u.items.map((i) => i.file));
-    const go = $("#im-go"); if (go) { go.disabled = true; go.textContent = "Moving…"; }
+    const go = $("#im-go"); if (go) { go.disabled = true; go.textContent = tr("Moving…", "جارٍ النقل…"); }
     if (PREVIEW) {
       handlers.tidied({ batch, results: files.map((f) => ({ from: f, to: "C:\\Users\\Alice\\AppData\\Local\\Elauncher\\Shortcuts\\" + base(f), error: "" })) });
     } else send("tidy", { batch, files });
@@ -1730,7 +1763,7 @@
   function undoImport() {
     const batch = state.cfg.settings.lastImportBatch;
     if (!batch) return;
-    confirmModal("Undo the last import?", "Puts those shortcuts back on your desktop and removes their launcher entries.", "Undo import", () => {
+    confirmModal(tr("Undo the last import?", "التراجع عن آخر استيراد؟"), tr("Puts those shortcuts back on your desktop and removes their launcher entries.", "يعيد تلك الاختصارات إلى سطح المكتب ويزيل عناصرها من المشغّل."), tr("Undo import", "تراجع"), () => {
       if (PREVIEW) return handlers.undone({ batch, results: [] });
       send("undoImport", { batch });
     });
@@ -1752,7 +1785,7 @@
     const cur = state.cfg.settings.activeProfile || "";
     return `<div class="profbar" role="group" aria-label="${esc(tr("Focus profiles", "ملفات التركيز"))}">
       <span class="muted">${esc(tr("Focus", "التركيز"))}</span>
-      ${profs.map((p) => `<button type="button" class="pchip ${cur === p.id ? "on" : ""}" data-prof="${esc(p.id)}">${esc(p.name)}</button>`).join("")}
+      ${profs.map((p) => `<button type="button" class="pchip ${cur === p.id ? "on" : ""}" data-prof="${esc(p.id)}">${esc(loc(p.name))}</button>`).join("")}
       <button type="button" class="pchip add" data-prof="__manage" title="${esc(tr("Manage profiles & layouts", "إدارة الملفات والتخطيطات"))}" aria-label="${esc(tr("Manage profiles", "إدارة الملفات"))}">⚙</button>
     </div>`;
   }
@@ -1785,18 +1818,18 @@
     commit();
     state.animate = false;
     render();
-    toast(archived ? `Archived ${a.name}` : `Restored ${a.name}`);
+    toast(archived ? tr(`Archived ${a.name}`, `تمت أرشفة ${a.name}`) : tr(`Restored ${a.name}`, `تمت استعادة ${a.name}`));
   }
 
   function archiveStale() {
     const stale = staleEntries();
     if (!stale.length) return;
-    confirmModal(`Archive ${stale.length} unused entries?`, "Moves them to Archive without deleting anything.", "Archive all", () => {
+    confirmModal(tr(`Archive ${stale.length} unused entries?`, `أرشفة ${cnt(stale.length, "entry", true)} غير مستخدمة؟`), tr("Moves them to Archive without deleting anything.", "ينقلها إلى الأرشيف دون حذف أي شيء."), tr("Archive all", "أرشفة الكل"), () => {
       stale.forEach((a) => { a.archived = true; });
       commit();
       state.animate = true;
       render();
-      toast(`Archived ${stale.length} entries`);
+      toast(tr(`Archived ${stale.length} entries`, `تمت أرشفة ${cnt(stale.length, "entry", true)}`));
     });
   }
 
@@ -1804,13 +1837,13 @@
     const items = (d && d.items) || [];
     const entry = d && d.id ? byId(d.id) : null;
     openModal(`<div class="modal" style="width:min(540px,100%)">
-      <header><h2>${esc(entry ? `${entry.name} — recent files` : "Recent files")}</h2><button class="x" data-close>×</button></header>
+      <header><h2>${esc(entry ? tr(`${entry.name} — recent files`, `${entry.name} — الملفات الأخيرة`) : tr("Recent files", "الملفات الأخيرة"))}</h2><button class="x" data-close>×</button></header>
       <div class="content">
         ${items.length ? `<div class="pick" style="margin-top:0">${items.map((it, i) =>
           `<div class="pickrow" data-rec="${i}"><span class="pn">${esc(it.label)}</span><span class="pp">${esc(it.path)}</span></div>`
-        ).join("")}</div>` : '<div class="empty" style="padding:24px">No recent files found for this app.</div>'}
+        ).join("")}</div>` : `<div class="empty" style="padding:24px">${te("No recent files found for this app.", "لا توجد ملفات أخيرة لهذا التطبيق.")}</div>`}
       </div>
-      <footer><button class="btn" data-close>Close</button></footer>
+      <footer><button class="btn" data-close>${te("Close", "إغلاق")}</button></footer>
     </div>`, (ov) => {
       ov.querySelectorAll("[data-rec]").forEach((row) => {
         row.onclick = () => {
@@ -1877,7 +1910,7 @@
     state.cfg.settings.keymap[which === "captureHotkey" ? "global:capture" : "global:summon"] = chord;
     commit();
     renderStatus(); renderRail();
-    toast((which === "captureHotkey" ? "Capture hotkey set to " : "Hotkey set to ") + fmtHotkey(chord));
+    toast((which === "captureHotkey" ? tr("Capture hotkey set to ", "اختصار الالتقاط الآن: ") : tr("Hotkey set to ", "الاختصار الآن: ")) + fmtHotkey(chord));
     if (cb) cb(chord);
   }
 
@@ -1889,21 +1922,21 @@
     const a = byId(id); if (!a) return;
     const isGroup = a.kind === "group";
     const items = [
-      ["open", isGroup ? (a.mode === "all" ? "Start everything" : "Open menu") : "Open", "Enter"],
-      isRunning(a) && !isGroup ? ["focus", "Switch to window", "Ctrl+Enter"] : null,
-      !isGroup && a.kind === "app" ? ["admin", "Run as administrator", "Shift+Enter"] : null,
-      !isGroup && a.kind !== "url" ? ["loc", "Show in folder", ""] : null,
-      a.port && isRunning(a) ? ["stop", `Stop service (:${a.port})`, ""] : null,
+      ["open", isGroup ? (a.mode === "all" ? tr("Start everything", "تشغيل الكل") : tr("Open menu", "فتح القائمة")) : tr("Open", "فتح"), "Enter"],
+      isRunning(a) && !isGroup ? ["focus", tr("Switch to window", "الانتقال إلى النافذة"), "Ctrl+Enter"] : null,
+      !isGroup && a.kind === "app" ? ["admin", tr("Run as administrator", "تشغيل كمسؤول"), "Shift+Enter"] : null,
+      !isGroup && a.kind !== "url" ? ["loc", tr("Show in folder", "إظهار في المجلد"), ""] : null,
+      a.port && isRunning(a) ? ["stop", tr(`Stop service (:${a.port})`, `إيقاف الخدمة (المنفذ ${a.port})`), ""] : null,
       "sep",
-      ["pin", a.pinned ? "Unpin" : "Pin to Home & tray", ""],
-      ["edit", "Edit…", "F2"],
-      a.kind === "app" && !a.archived ? ["recents", "Recent files…", ""] : null,
-      !isGroup ? ["copy", "Copy path", ""] : null,
-      ["archive", a.archived ? "Restore from archive" : "Archive", ""],
-      a.kind === "app" ? ["blockUpdate", "Block updates", ""] : null,
-      a.kind === "app" ? ["uninstall", "Clean Uninstall…", ""] : null,
+      ["pin", a.pinned ? tr("Unpin", "إلغاء التثبيت") : tr("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام"), ""],
+      ["edit", tr("Edit…", "تعديل…"), "F2"],
+      a.kind === "app" && !a.archived ? ["recents", tr("Recent files…", "الملفات الأخيرة…"), ""] : null,
+      !isGroup ? ["copy", tr("Copy path", "نسخ المسار"), ""] : null,
+      ["archive", a.archived ? tr("Restore from archive", "استعادة من الأرشيف") : tr("Archive", "أرشفة"), ""],
+      a.kind === "app" ? ["blockUpdate", tr("Block updates", "حظر التحديثات"), ""] : null,
+      a.kind === "app" ? ["uninstall", tr("Clean Uninstall…", "إزالة شاملة…"), ""] : null,
       "sep",
-      ["remove", "Remove", ""],
+      ["remove", tr("Remove", "إزالة"), ""],
     ].filter(Boolean);
     const ctx = $("#ctx");
     ctx.innerHTML = items.map((it) => it === "sep" ? '<div class="csep"></div>'
@@ -1920,10 +1953,10 @@
         case "focus": launch(id, { focus: true }); break;
         case "admin": launch(id, { admin: true }); break;
         case "loc": send("openLocation", { id }); break;
-        case "stop": confirmModal("Stop this service?", `Ends whatever is listening on :${a.port} (and its child processes). It can be started again from here.`, "Stop", () => send("stopPort", { port: a.port })); break;
+        case "stop": confirmModal(tr("Stop this service?", "إيقاف هذه الخدمة؟"), tr(`Ends whatever is listening on :${a.port} (and its child processes). It can be started again from here.`, `ينهي ما يعمل على المنفذ ${a.port} مع عملياته الفرعية، ويمكنك تشغيله مجدداً من هنا.`), tr("Stop", "إيقاف"), () => send("stopPort", { port: a.port })); break;
         case "pin": togglePin(id); break;
         case "edit": openEditor(a); break;
-        case "copy": try { navigator.clipboard.writeText(a.path); toast("Path copied"); } catch (_) { toast("Couldn't copy", true); } break;
+        case "copy": try { navigator.clipboard.writeText(a.path); toast(tr("Path copied", "تم نسخ المسار")); } catch (_) { toast(tr("Couldn't copy", "تعذّر النسخ"), true); } break;
         case "remove": removeEntry(id); break;
         case "recents": PREVIEW ? toast("Preview — would list recent files") : send("recents", { id }); break;
         case "archive": archiveEntry(id, !a.archived); break;
@@ -1933,7 +1966,7 @@
           if (PREVIEW) toast(`Preview — would block updates for ${rule}`);
           else {
             mod("updater", "blocklistAdd", { rule });
-            toast(`Blocked future updates for ${rule}`);
+            toast(tr(`Blocked future updates for ${rule}`, `تم حظر تحديثات ${rule} القادمة`));
           }
           break;
         }
@@ -1970,7 +2003,7 @@
     const cur = catKey(cat);
     const ord = syncCategoryOrder();
     const pos = ord.indexOf(cat);
-    ctx.innerHTML = `<div class="catpick"><div class="cphead">${esc(cat)}</div><div class="cpgrid">` +
+    ctx.innerHTML = `<div class="catpick"><div class="cphead">${esc(loc(cat))}</div><div class="cpgrid">` +
       Object.keys(CAT_PALETTE).map((k) => `<span class="swatch ${cur === k ? "on" : ""}" data-k="${k}" title="${k}" style="background:rgb(${CAT_PALETTE[k]})"></span>`).join("") +
       `</div><div class="ci" data-k="">${esc(tr("Automatic colour", "لون تلقائي"))}</div></div>` +
       `<div class="csep"></div>` +
@@ -2122,7 +2155,7 @@
         return;
       }
       if (state.spot && state.spot.copyText) {
-        try { navigator.clipboard.writeText(state.spot.copyText); toast(`Copied ${state.spot.copyText}`); } catch (_) { }
+        try { navigator.clipboard.writeText(state.spot.copyText); toast(tr(`Copied ${state.spot.copyText}`, `تم نسخ ${state.spot.copyText}`)); } catch (_) { }
         return;
       }
       if (qt) return send("runRaw", { text: state.q });
@@ -2194,7 +2227,7 @@
       if (!hasFiles(e)) return;
       e.preventDefault();
       if (host && host.postMessageWithAdditionalObjects) host.postMessageWithAdditionalObjects({ type: "dropFiles" }, e.dataTransfer.files);
-      else toast("Dropping files needs the desktop app.", true);
+      else toast(tr("Dropping files needs the desktop app.", "إفلات الملفات يحتاج تطبيق سطح المكتب."), true);
     });
   }
 
@@ -2230,7 +2263,7 @@
       const ak = e.target.closest("[data-ask]");
       if (ak && state.ask) {
         const a = state.ask;
-        if (ak.dataset.ask === "copy") { try { navigator.clipboard.writeText(a.text); toast("Copied"); } catch (_) { toast("Couldn't copy", true); } }
+        if (ak.dataset.ask === "copy") { try { navigator.clipboard.writeText(a.text); toast(tr("Copied", "تم النسخ")); } catch (_) { toast(tr("Couldn't copy", "تعذّر النسخ"), true); } }
         else if (ak.dataset.ask === "save") { send("saveNote", { title: a.q.slice(0, 60), body: `## Question\n\n${a.q}\n\n## Answer (${a.backend})\n\n${a.text}`, source: "elauncher ask" }); }
         else if (ak.dataset.ask === "term") { send("continueInTerminal", { text: a.q, provider: a.backend }); }
         else if (ak.dataset.ask === "stop") { send("askStop"); }
@@ -2340,7 +2373,7 @@
     };
     $("#btnView").onclick = () => { const s = state.cfg.settings; s.view = s.view === "grid" ? "list" : "grid"; state.animate = true; commit(); render(); };
     $("#btnCompact").onclick = () => toggleCompact();
-    $("#btnKeep").onclick = () => { state.keepOpen = !state.keepOpen; send("keepOpen", { on: state.keepOpen }); renderStatus(); toast(state.keepOpen ? "Staying open until you hide it" : "Will hide when you click away"); };
+    $("#btnKeep").onclick = () => { state.keepOpen = !state.keepOpen; send("keepOpen", { on: state.keepOpen }); renderStatus(); toast(state.keepOpen ? tr("Staying open until you hide it", "ستبقى النافذة مفتوحة حتى تخفيها") : tr("Will hide when you click away", "ستختفي النافذة عند النقر خارجها")); };
     $("#btnDesk").onclick = () => { if (PREVIEW) { state.iconsVisible = !state.iconsVisible; renderStatus(); } else send("toggleDesktopIcons"); };
     $("#btnMin").onclick = () => send("minimize");
     $("#btnClose").onclick = (e) => send("closeRequest", e && e.shiftKey ? { action: "ask" } : {});
@@ -2399,7 +2432,7 @@
     if (!(c.settings.profiles || []).length) c.settings.profiles = seedProfiles();
     c.seedVersion = SEED_VERSION;
     commit();
-    if (fresh.length) setTimeout(() => toast(`New in your catalog: ${fresh.length} folders & workspaces`), 900);
+    if (fresh.length) setTimeout(() => toast(tr(`New in your catalog: ${fresh.length} folders & workspaces`, `أُضيف إلى الفهرس: ${cnt(fresh.length, "entry")}`)), 900);
   }
 
   const handlers = {
@@ -2410,8 +2443,8 @@
       if (box.hidden) return;
       const label = document.createElement("span");
       label.textContent = d.recoveryRequired
-        ? "Catalog could not be read. Automatic saves are paused. "
-        : "Changes are not saved. ";
+        ? tr("Catalog could not be read. Automatic saves are paused. ", "تعذّرت قراءة الفهرس، والحفظ التلقائي متوقف. ")
+        : tr("Changes are not saved. ", "التغييرات غير محفوظة. ");
       box.appendChild(label);
       box.title = d.error || "";
       const button = (text, action) => {
@@ -2419,10 +2452,10 @@
         b.textContent = text; b.onclick = action; box.appendChild(b);
       };
       if (d.recoveryRequired) {
-        if (d.backup) button("Restore last good backup", () => confirmModal("Restore catalog?", "The unreadable file will be preserved. Changes made in this recovery session will be replaced by the backup.", "Restore", () => send("recoverCatalog", { backup: true })));
-        button("Start a new catalog", () => confirmModal("Start a new catalog?", "The unreadable file will be preserved. This replaces the catalog with a fresh one.", "Start new", () => send("recoverCatalog", { backup: false })));
-      } else button("Retry save", () => send("retrySave"));
-      button("Open catalog folder", () => send("openConfigDir"));
+        if (d.backup) button(tr("Restore last good backup", "استعادة آخر نسخة سليمة"), () => confirmModal(tr("Restore catalog?", "استعادة الفهرس؟"), tr("The unreadable file will be preserved. Changes made in this recovery session will be replaced by the backup.", "سيُحتفظ بالملف التالف، وتحل النسخة الاحتياطية محل ما تغيّر في هذه الجلسة."), tr("Restore", "استعادة"), () => send("recoverCatalog", { backup: true })));
+        button(tr("Start a new catalog", "بدء فهرس جديد"), () => confirmModal(tr("Start a new catalog?", "بدء فهرس جديد؟"), tr("The unreadable file will be preserved. This replaces the catalog with a fresh one.", "سيُحتفظ بالملف التالف، ويحل محله فهرس جديد."), tr("Start new", "بدء جديد"), () => send("recoverCatalog", { backup: false })));
+      } else button(tr("Retry save", "إعادة محاولة الحفظ"), () => send("retrySave"));
+      button(tr("Open catalog folder", "فتح مجلد الفهرس"), () => send("openConfigDir"));
     },
     init(d) {
       state.cfg = normalizeCfg(d.config);
@@ -2478,7 +2511,7 @@
       if (d.stats) state.stats = d.stats;
       state.animate = false;
       render();
-      if (d.repaired && d.repaired.length) toast(`Re-linked ${d.repaired.length} moved app${d.repaired.length > 1 ? "s" : ""}: ${d.repaired.slice(0, 3).join(", ")}`);
+      if (d.repaired && d.repaired.length) toast(tr(`Re-linked ${d.repaired.length} moved app${d.repaired.length > 1 ? "s" : ""}: `, `أُعيد ربط ${cnt(d.repaired.length, "app", true)}: `) + d.repaired.slice(0, 3).join(tr(", ", "، ")));
     },
     running(ids) { state.running = new Set(ids || []); state.animate = false; render(); },
     launchResult(d) {
@@ -2487,7 +2520,7 @@
       if (d.ok) { if (d.usage) state.cfg.usage[d.id] = d.usage; return; }
       if (d.cancelled) return;
       if (el) el.classList.add("failed");
-      toast(d.error || "Couldn't launch that.", true);
+      toast(d.error || tr("Couldn't launch that.", "تعذّر التشغيل."), true);
       const a = byId(d.id); if (a && a.kind !== "group") { state.exists[a.id] = false; renderRail(); renderStatus(); }
     },
     picked(d) {
@@ -2500,8 +2533,8 @@
     newPrograms(list) {
       state.newProgs = list || [];
       if (state.newProgs.length) {
-        toast(`${state.newProgs.length} new program${state.newProgs.length > 1 ? "s" : ""} installed`, false,
-          { label: "Add…", fn: () => openAdd("", true) });
+        toast(tr(`${state.newProgs.length} new program${state.newProgs.length > 1 ? "s" : ""} installed`, `ثُبّت حديثاً: ${cnt(state.newProgs.length, "program")}`), false,
+          { label: tr("Add…", "إضافة…"), fn: () => openAdd("", true) });
       }
     },
     games(list) { state.games = list || []; if (state._drawGames && state.modal) state._drawGames(); },
@@ -2514,7 +2547,7 @@
     desktopIcons(d) {
       state.iconsVisible = !!d.visible;
       renderStatus();
-      toast(d.visible ? "Desktop icons are back" : "Desktop icons hidden");
+      toast(d.visible ? tr("Desktop icons are back", "عادت أيقونات سطح المكتب") : tr("Desktop icons hidden", "أُخفيت أيقونات سطح المكتب"));
       if (EL.views.wizard && EL.views.wizard.isActive()) EL.views.wizard.refresh();
     },
     openImport() { if (state.modal) closeModal(); openImport(); },
@@ -2528,7 +2561,8 @@
       const units = (state.imp && state.imp.picked) || [];
       const r = applyImport(d.batch, d.results || [], units);
       closeModal(); state.desk = null; state.animate = true; render();
-      toast(`Moved ${r.moved} shortcut${r.moved === 1 ? "" : "s"} · added ${r.added} to the launcher` + (r.failed ? ` · ${r.failed} couldn't move` : ""), r.failed > 0);
+      toast(tr(`Moved ${r.moved} shortcut${r.moved === 1 ? "" : "s"} · added ${r.added} to the launcher`, `تم نقل ${cnt(r.moved, "shortcut", true)} · أُضيف إلى المشغّل: ${r.added}`)
+        + (r.failed ? tr(` · ${r.failed} couldn't move`, ` · تعذّر نقل ${r.failed}`) : ""), r.failed > 0);
     },
     undone(d) {
       const b = d.batch;
@@ -2536,7 +2570,8 @@
       state.cfg.apps = state.cfg.apps.filter((a) => a.batch !== b);
       state.cfg.settings.lastImportBatch = "";
       commit(); state.desk = null; state.animate = true; render();
-      toast(`Put ${(d.results || []).filter((r) => !r.error).length} shortcuts back · removed ${before - state.cfg.apps.length} entries`);
+      const back = (d.results || []).filter((r) => !r.error).length, gone = before - state.cfg.apps.length;
+      toast(tr(`Put ${back} shortcuts back · removed ${gone} entries`, `أُعيد ${cnt(back, "shortcut")} · أُزيل ${cnt(gone, "entry")}`));
     },
     autoTidied(d) {
       // new shortcuts that appeared while we were watching → Inbox
@@ -2548,7 +2583,7 @@
         used.push(e.id); delete e._g; e.cat = "Inbox";
         state.cfg.apps.push(e); n++;
       }
-      if (n) { commit(); state.animate = false; render(); toast(`Tidied ${n} new desktop shortcut${n > 1 ? "s" : ""} into Inbox`); }
+      if (n) { commit(); state.animate = false; render(); toast(tr(`Tidied ${n} new desktop shortcut${n > 1 ? "s" : ""} into Inbox`, `تم نقل ${cnt(n, "shortcut", true)} من سطح المكتب إلى الوارد`)); }
     },
     dropped(list) {
       const cat = state.view.startsWith("cat:") ? state.view.slice(4) : "Other";
@@ -2560,7 +2595,7 @@
         });
         n++;
       }
-      if (n) { commit(); state.animate = false; render(); toast(`Added ${n} item${n > 1 ? "s" : ""} to ${cat}`); }
+      if (n) { commit(); state.animate = false; render(); toast(tr(`Added ${n} item${n > 1 ? "s" : ""} to ${cat}`, `تمت إضافة ${cnt(n, "entry", true)} إلى ${loc(cat)}`)); }
     },
     updateStatus(d) {
       state.update = d;
@@ -2610,7 +2645,7 @@
   function gamesToolsHtml() {
     const cur = state.cfg.settings.gamesSort || "last";
     const chip = (k, l) => `<button class="pchip small ${cur === k ? "on" : ""}" data-gs="${k}">${l}</button>`;
-    return `<span class="gsort">${chip("last", "Last played")}${chip("most", "Most played")}${chip("name", "A–Z")}</span><button class="btn small" data-act="addGames">+ Add games</button>`;
+    return `<span class="gsort">${chip("last", te("Last played", "آخر ما لُعب"))}${chip("most", te("Most played", "الأكثر لعباً"))}${chip("name", te("A–Z", "أبجدياً"))}</span><button class="btn small" data-act="addGames">${te("+ Add games", "+ إضافة ألعاب")}</button>`;
   }
 
   // ═════════════════════════════ roadmap features ═════════════════════════════
@@ -2624,11 +2659,11 @@
   });
 
   const PLACES = {
-    left: { x: 0, y: 0, w: 0.5, h: 1, label: "Left half" }, right: { x: 0.5, y: 0, w: 0.5, h: 1, label: "Right half" },
-    tl: { x: 0, y: 0, w: 0.5, h: 0.5, label: "Top left" }, tr: { x: 0.5, y: 0, w: 0.5, h: 0.5, label: "Top right" },
-    bl: { x: 0, y: 0.5, w: 0.5, h: 0.5, label: "Bottom left" }, br: { x: 0.5, y: 0.5, w: 0.5, h: 0.5, label: "Bottom right" },
-    center: { x: 0.15, y: 0.1, w: 0.7, h: 0.8, label: "Centered" }, full: { x: 0, y: 0, w: 1, h: 1, label: "Fill screen" },
-    max: { x: 0, y: 0, w: 1, h: 1, maximize: true, label: "Maximized" },
+    left: { x: 0, y: 0, w: 0.5, h: 1, label: "Left half", ar: "النصف الأيسر" }, right: { x: 0.5, y: 0, w: 0.5, h: 1, label: "Right half", ar: "النصف الأيمن" },
+    tl: { x: 0, y: 0, w: 0.5, h: 0.5, label: "Top left", ar: "أعلى اليسار" }, tr: { x: 0.5, y: 0, w: 0.5, h: 0.5, label: "Top right", ar: "أعلى اليمين" },
+    bl: { x: 0, y: 0.5, w: 0.5, h: 0.5, label: "Bottom left", ar: "أسفل اليسار" }, br: { x: 0.5, y: 0.5, w: 0.5, h: 0.5, label: "Bottom right", ar: "أسفل اليمين" },
+    center: { x: 0.15, y: 0.1, w: 0.7, h: 0.8, label: "Centered", ar: "في الوسط" }, full: { x: 0, y: 0, w: 1, h: 1, label: "Fill screen", ar: "ملء الشاشة" },
+    max: { x: 0, y: 0, w: 1, h: 1, maximize: true, label: "Maximized", ar: "مكبّرة" },
   };
   function placeKey(p) {
     if (!p) return "";
@@ -2640,13 +2675,13 @@
   }
   function placeOptions(p) {
     const cur = placeKey(p);
-    return '<option value="">don’t place</option>' +
-      Object.entries(PLACES).map(([k, v]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${esc(v.label)}</option>`).join("");
+    return `<option value="">${te("don’t place", "دون تحديد مكان")}</option>` +
+      Object.entries(PLACES).map(([k, v]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${te(v.label, v.ar)}</option>`).join("");
   }
   function monitorOptions(p) {
     const n = Math.max(1, state.monitors || 1), cur = p ? p.monitor || 0 : 0;
     let o = "";
-    for (let i = 0; i < n; i++) o += `<option value="${i}" ${cur === i ? "selected" : ""}>${i === 0 ? "Main screen" : "Screen " + (i + 1)}</option>`;
+    for (let i = 0; i < n; i++) o += `<option value="${i}" ${cur === i ? "selected" : ""}>${i === 0 ? te("Main screen", "الشاشة الرئيسية") : te(`Screen ${i + 1}`, `الشاشة ${i + 1}`)}</option>`;
     return o;
   }
   function placeFromRow(r) {
@@ -2679,16 +2714,17 @@
   const SYS_GLYPH = { Session: "⏻", Sound: "♪", "Clean up": "✦", Tools: "⚙", Radios: "◉", Settings: "☰", Power: "⚡", Layouts: "⊞" };
   function sysItems() {
     const baseActs = (state.sysActions || []).map((s) => {
-      let name = s.name;
-      if (s.id === "wifi" && state.radios.WiFi) name += " — " + state.radios.WiFi.toLowerCase();
-      if (s.id === "bluetooth" && state.radios.Bluetooth) name += " — " + state.radios.Bluetooth.toLowerCase();
-      return { id: "sys:" + s.id, name, note: s.note, cat: "Quick actions", group: s.group, kind: "action", virtual: "sys", confirm: s.confirm, glyph: SYS_GLYPH[s.group] || "•" };
+      let name = loc(s.name);
+      const radio = s.id === "wifi" ? state.radios.WiFi : s.id === "bluetooth" ? state.radios.Bluetooth : "";
+      if (radio) name += " — " + (radio === "On" ? tr("on", "يعمل") : radio === "Off" ? tr("off", "متوقف") : radio.toLowerCase());
+      return { id: "sys:" + s.id, name, note: loc(s.note), hay: isAr() ? s.name + " " + loc(s.group) : "", cat: "Quick actions", group: s.group, kind: "action", virtual: "sys", confirm: s.confirm, glyph: SYS_GLYPH[s.group] || "•" };
     });
     if (PREVIEW) {
       const lays = (state.cfg.settings.layouts || []).map((l) => ({
         id: "layout:" + l.id,
-        name: "Layout: " + l.name,
-        note: `Snap ${(l.items || []).length} window(s)`,
+        name: loc("Layout: " + l.name),
+        note: loc(`Snap ${(l.items || []).length} window(s)`),
+        hay: "",
         cat: "Quick actions",
         group: "Layouts",
         kind: "action",
@@ -2728,9 +2764,10 @@
       if (!g || !g.available) { el.textContent = ""; el.hidden = true; }
       else {
         el.hidden = false;
-        el.textContent = `GPU ${g.util}% · ${(g.memUsedMb / 1024).toFixed(1)}/${(g.memTotalMb / 1024).toFixed(0)} GB`;
+        el.textContent = tr(`GPU ${g.util}% · ${(g.memUsedMb / 1024).toFixed(1)}/${(g.memTotalMb / 1024).toFixed(0)} GB`,
+          `الرسومات ${g.util}% · ${(g.memUsedMb / 1024).toFixed(1)} من ${(g.memTotalMb / 1024).toFixed(0)} غ.ب`);
         el.classList.toggle("busy", !!g.busy);
-        el.title = (g.name || "GPU") + (g.tempC ? ` · ${g.tempC}°C` : "") + (g.hogs && g.hogs.length ? "\nBusy: " + g.hogs.join(", ") : "\nNothing heavy is using it");
+        el.title = (g.name || tr("GPU", "معالج الرسومات")) + (g.tempC ? ` · ${g.tempC}°C` : "") + (g.hogs && g.hogs.length ? tr("\nBusy: ", "\nيستخدمه: ") + g.hogs.join(", ") : tr("\nNothing heavy is using it", "\nلا يستخدمه برنامج ثقيل"));
       }
     }
     const svcChip = EL.views.services && EL.views.services.renderChip;
@@ -2743,7 +2780,7 @@
       if (u && u.available && u.latest) {
         appChip.hidden = false;
         appChip.textContent = tr(`Update v${u.latest}`, `تحديث v${u.latest}`);
-        appChip.title = u.notes ? `${u.notes}\n\nClick to install` : `Elauncher v${u.latest} available — click to install`;
+        appChip.title = (u.notes ? u.notes + "\n\n" : tr(`Elauncher v${u.latest} available — `, `يتوفر Elauncher v${u.latest} — `)) + tr("click to install", "انقر للتثبيت");
       } else {
         appChip.hidden = true;
         appChip.textContent = "";
@@ -2754,7 +2791,7 @@
       const n = EL.views.updates ? EL.views.updates.pendingCount() : 0;
       if (n > 0) {
         pkgChip.hidden = false;
-        pkgChip.textContent = tr(`${n} pkg update${n === 1 ? "" : "s"}`, `${n} تحديث حزم`);
+        pkgChip.textContent = tr(`${n} pkg update${n === 1 ? "" : "s"}`, `تحديثات الحزم: ${n}`);
         pkgChip.title = tr("Click to review available package updates", "انقر لمراجعة تحديثات الحزم المتوفرة");
       } else {
         pkgChip.hidden = true;
@@ -2764,14 +2801,19 @@
   }
 
   function gpuWarn(d) {
-    const who = d.hogs && d.hogs.length ? d.hogs.join(", ") : "something heavy";
+    const who = d.hogs && d.hogs.length ? d.hogs.join(", ") : tr("something heavy", "برنامج ثقيل");
+    const used = (d.memUsedMb / 1024).toFixed(1), total = (d.memTotalMb / 1024).toFixed(0);
     openModal(`<div class="modal" style="width:min(480px,100%)">
-      <header><h2>The GPU is busy</h2><button class="x" data-close>×</button></header>
+      <header><h2>${te("The GPU is busy", "معالج الرسومات مشغول")}</h2><button class="x" data-close>×</button></header>
       <div class="content">
-        <p style="margin:0 0 10px"><b>${esc(who)}</b> is using your graphics card (${d.util}% load, ${(d.memUsedMb / 1024).toFixed(1)} of ${(d.memTotalMb / 1024).toFixed(0)} GB).</p>
-        <p style="margin:0;color:var(--muted)">${esc(d.name)} needs the GPU too, so it will run <b>much</b> slower — an image that normally takes ~15 s can take minutes while a game is open.</p>
+        <p style="margin:0 0 10px">${isAr()
+          ? `يستخدم <b>${esc(who)}</b> بطاقة الرسومات (الحمل ${d.util}%، والذاكرة ${used} من ${total} غ.ب).`
+          : `<b>${esc(who)}</b> is using your graphics card (${d.util}% load, ${used} of ${total} GB).`}</p>
+        <p style="margin:0;color:var(--muted)">${isAr()
+          ? `يحتاج ${esc(d.name)} إلى معالج الرسومات أيضاً، لذا سيعمل <b>أبطأ بكثير</b> — فالصورة التي تستغرق عادةً نحو 15 ثانية قد تستغرق دقائق أثناء تشغيل لعبة.`
+          : `${esc(d.name)} needs the GPU too, so it will run <b>much</b> slower — an image that normally takes ~15 s can take minutes while a game is open.`}</p>
       </div>
-      <footer><button class="btn" data-close autofocus>Not now</button><button class="btn primary" id="gw-go">Start anyway</button></footer>
+      <footer><button class="btn" data-close autofocus>${te("Not now", "ليس الآن")}</button><button class="btn primary" id="gw-go">${te("Start anyway", "تشغيل رغم ذلك")}</button></footer>
     </div>`, (ov) => { ov.querySelector("#gw-go").onclick = () => { closeModal(); send("launch", { id: d.id, admin: false, force: true }); }; });
   }
 
@@ -2781,7 +2823,7 @@
     const a = (state.sysActions || []).find((x) => x.id === raw);
     if (!a) return;
     const go = () => { if (PREVIEW) toast("Preview — would run: " + a.name); else send("sysAction", { id: raw }); };
-    if (a.confirm) confirmModal(a.name + "?", a.note || "This changes your system.", "Do it", go); else go();
+    if (a.confirm) confirmModal(loc(a.name) + tr("?", "؟"), loc(a.note) || tr("This changes your system.", "هذا يغيّر إعدادات جهازك."), tr("Do it", "تنفيذ"), go); else go();
   }
 
   // ----- file search (Everything) -----
@@ -2817,7 +2859,7 @@
     if (!h) return;
     const path = h.dir.replace(/\\$/, "") + "\\" + h.name;
     const ctx = $("#ctx");
-    ctx.innerHTML = `<div class="ci" data-c="open">Open<kbd>Enter</kbd></div><div class="ci" data-c="reveal">Show in folder<kbd>Ctrl+Enter</kbd></div><div class="csep"></div><div class="ci" data-c="copy">Copy path</div>`;
+    ctx.innerHTML = `<div class="ci" data-c="open">${te("Open", "فتح")}<kbd>Enter</kbd></div><div class="ci" data-c="reveal">${te("Show in folder", "إظهار في المجلد")}<kbd>Ctrl+Enter</kbd></div><div class="csep"></div><div class="ci" data-c="copy">${te("Copy path", "نسخ المسار")}</div>`;
     ctx.hidden = false;
     const r = ctx.getBoundingClientRect();
     ctx.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + "px";
@@ -2826,7 +2868,7 @@
       const c = ev.target.closest(".ci"); if (!c) return; hideCtx();
       if (c.dataset.c === "open") openFileHit(id, false);
       else if (c.dataset.c === "reveal") openFileHit(id, true);
-      else { try { navigator.clipboard.writeText(path); toast("Path copied"); } catch (_) { toast("Couldn't copy", true); } }
+      else { try { navigator.clipboard.writeText(path); toast(tr("Path copied", "تم نسخ المسار")); } catch (_) { toast(tr("Couldn't copy", "تعذّر النسخ"), true); } }
     };
   }
 
@@ -2852,20 +2894,20 @@
 
   function askHtml() {
     const q = state.q.trim(), t = askText(q), backend = askBackendFor(q), a = state.ask;
-    const prov = askProviderInfo(backend);
-    const deep = deepAskProvider();
+    const prov = Object.assign({}, askProviderInfo(backend)), deep = Object.assign({}, deepAskProvider());
+    prov.name = loc(prov.name); deep.name = loc(deep.name);
     const showing = a && a.q === t && a.backend === backend;
     let body;
-    if (!t) body = '<p class="muted">Type your question after the <kbd>?</kbd> — <kbd>Enter</kbd> asks.</p>';
-    else if (!showing) body = `<p>${esc(t)}</p><p class="muted">Press <kbd>Enter</kbd> to ask ${esc(prov.name)}.</p>`;
-    else if (a.error) body = `<p>${esc(t)}</p><p class="err">${esc(a.error)}</p>`;
-    else body = `<p class="q">${esc(t)}</p><div class="answer ${a.done ? "" : "streaming"}">${a.text ? esc(a.text) : '<span class="muted">thinking…</span>'}</div>`;
+    if (!t) body = `<p class="muted">${isAr() ? "اكتب سؤالك بعد <kbd>?</kbd> ثم اضغط <kbd>Enter</kbd>." : "Type your question after the <kbd>?</kbd> — <kbd>Enter</kbd> asks."}</p>`;
+    else if (!showing) body = `<p>${esc(t)}</p><p class="muted">${isAr() ? `اضغط <kbd>Enter</kbd> لسؤال ${esc(prov.name)}.` : `Press <kbd>Enter</kbd> to ask ${esc(prov.name)}.`}</p>`;
+    else if (a.error) body = `<p>${esc(t)}</p><p class="err">${esc(loc(a.error))}</p>`;
+    else body = `<p class="q">${esc(t)}</p><div class="answer ${a.done ? "" : "streaming"}">${a.text ? esc(a.text) : `<span class="muted">${te("thinking…", "يفكّر…")}</span>`}</div>`;
     const acts = showing && a.text
-      ? `<div class="askacts"><button class="btn small" data-ask="copy">Copy</button><button class="btn small" data-ask="save">Save note</button>${prov.canTerminal ? '<button class="btn small" data-ask="term">Continue in a terminal</button>' : ""}${a.done ? "" : '<button class="btn small" data-ask="stop">Stop</button>'}</div>` : "";
+      ? `<div class="askacts"><button class="btn small" data-ask="copy">${te("Copy", "نسخ")}</button><button class="btn small" data-ask="save">${te("Save note", "حفظ كملاحظة")}</button>${prov.canTerminal ? `<button class="btn small" data-ask="term">${te("Continue in a terminal", "المتابعة في الطرفية")}</button>` : ""}${a.done ? "" : `<button class="btn small" data-ask="stop">${te("Stop", "إيقاف")}</button>`}</div>` : "";
     return `<div class="ask"><div class="askicon">?</div><div style="min-width:0;flex:1">
-      <div class="askhead"><b>Ask ${esc(prov.name)}</b>
+      <div class="askhead"><b>${te(`Ask ${prov.name}`, `اسأل ${prov.name}`)}</b>
         <span class="chip2 ${backend === "ollama" ? "ok" : "warn"}">${esc(prov.name)}</span>
-        ${deep.id !== backend ? `<small class="muted">?? for ${esc(deep.name)}</small>` : ""}</div>
+        ${deep.id !== backend ? `<small class="muted">${te(`?? for ${deep.name}`, `?? لسؤال ${deep.name}`)}</small>` : ""}</div>
       ${body}${acts}</div></div>`;
   }
 
@@ -2899,7 +2941,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.0.7"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.1.0"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -2990,12 +3032,12 @@
 
   function openCapture(prefill) {
     openModal(`<div class="modal" style="width:min(560px,100%)">
-      <header><h2>Quick capture</h2><button class="x" data-close>×</button></header>
+      <header><h2>${te("Quick capture", "التقاط ملاحظة سريعة")}</h2><button class="x" data-close>×</button></header>
       <div class="content">
-        <textarea id="cap-text" class="in" rows="7" placeholder="Write a quick note…" autofocus style="resize:vertical">${esc(prefill || "")}</textarea>
-        <p class="hint" style="margin:8px 0 0">${esc(state.cfg.settings.captureFolder || state.captureFolder || "Notes")} · <kbd>Enter</kbd> saves · <kbd>Shift+Enter</kbd> new line</p>
+        <textarea id="cap-text" class="in" rows="7" placeholder="${te("Write a quick note…", "اكتب ملاحظة سريعة…")}" autofocus style="resize:vertical">${esc(prefill || "")}</textarea>
+        <p class="hint" style="margin:8px 0 0">${esc(state.cfg.settings.captureFolder || state.captureFolder || tr("Notes", "الملاحظات"))} · <kbd>Enter</kbd> ${te("saves", "للحفظ")} · <kbd>Shift+Enter</kbd> ${te("new line", "لسطر جديد")}</p>
       </div>
-      <footer><button class="btn" data-close>Cancel</button><button class="btn primary" id="cap-save">Save note</button></footer>
+      <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn primary" id="cap-save">${te("Save note", "حفظ الملاحظة")}</button></footer>
     </div>`, (ov) => {
       const ta = ov.querySelector("#cap-text");
       const save = () => {
@@ -3174,11 +3216,11 @@
         state.ask.done = true;
         if (d.error) state.ask.error = d.error;
         if (d.text && !state.ask.text) state.ask.text = d.text;
-        if (d.cancelled) state.ask.text = state.ask.text || "(stopped)";
+        if (d.cancelled) state.ask.text = state.ask.text || tr("(stopped)", "(أُوقف)");
         state.animate = false; renderMain();
       },
       recents(d) { showRecents(d); },
-      noteSaved(d) { toast("Saved note: " + d.name); },
+      noteSaved(d) { toast(tr("Saved note: ", "تم حفظ الملاحظة: ") + d.name); },
       openCapture() { if (state.modal) closeModal(); openCapture(); },
       openFeedback(d) { if (state.modal) closeModal(); openFeedback(d); },
       captureHotkeyStatus(d) {
@@ -3188,13 +3230,15 @@
       imported(d) {
         const imp = d.config || {};
         openModal(`<div class="modal" style="width:min(480px,100%)">
-          <header><h2>Import “${esc(d.name || "catalog")}”</h2><button class="x" data-close>×</button></header>
-          <div class="content"><p style="margin:0">It has <b>${(imp.apps || []).length}</b> entries. <b>Merge</b> adds the ones you don't have. <b>Replace</b> swaps your whole catalog and settings for it (a backup is kept).</p></div>
-          <footer><button class="btn" data-close>Cancel</button><button class="btn" id="im-merge">Merge</button><button class="btn danger" id="im-repl">Replace</button></footer>
+          <header><h2>${te(`Import “${d.name || "catalog"}”`, `استيراد «${d.name || "الفهرس"}»`)}</h2><button class="x" data-close>×</button></header>
+          <div class="content"><p style="margin:0">${isAr()
+            ? `يحتوي على <b>${cnt((imp.apps || []).length, "entry", true)}</b>. <b>الدمج</b> يضيف ما ليس لديك، و<b>الاستبدال</b> يُحلّه محل فهرسك وإعداداتك كلها (مع الاحتفاظ بنسخة احتياطية).`
+            : `It has <b>${(imp.apps || []).length}</b> entries. <b>Merge</b> adds the ones you don't have. <b>Replace</b> swaps your whole catalog and settings for it (a backup is kept).`}</p></div>
+          <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn" id="im-merge">${te("Merge", "دمج")}</button><button class="btn danger" id="im-repl">${te("Replace", "استبدال")}</button></footer>
         </div>`, (ov) => {
-          ov.querySelector("#im-merge").onclick = () => { const n = mergeCatalog(imp); commit(); closeModal(); state.animate = true; render(); toast(`Merged ${n} new entries`); };
+          ov.querySelector("#im-merge").onclick = () => { const n = mergeCatalog(imp); commit(); closeModal(); state.animate = true; render(); toast(tr(`Merged ${n} new entries`, `تم دمج ${cnt(n, "entry", true)}`)); };
           ov.querySelector("#im-repl").onclick = () => {
-            state.cfg = normalizeCfg(imp); commit(); closeModal(); applyAccent(); state.animate = true; render(); toast("Catalog replaced");
+            state.cfg = normalizeCfg(imp); commit(); closeModal(); applyAccent(); state.animate = true; render(); toast(tr("Catalog replaced", "تم استبدال الفهرس"));
           };
         });
       },
@@ -3242,12 +3286,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.7", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.1.0", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.7", latest: "2.0.7", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.1.0", latest: "2.1.0", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

@@ -20,6 +20,7 @@ One hotkey (`Ctrl + Alt + L`), one search bar, clean desktop, unified package up
 Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, scattered update tools, and forced Windows Update reboots in one lightweight tray app:
 
 - **Spotlight-style launcher & Taskbar Mode (`Ctrl + Alt + L`)** — stays visible in the Windows taskbar while open and minimizes into the system tray (`^`) on Close (`×`) by default (configurable between **Minimize to tray**, **Ask**, **Minimize to taskbar**, or **Exit app**), plus optional click-away Spotlight mode, fuzzy & acronym search (`vsc` → VS Code), `Alt+1…9` quick-launch, **inline calculator & currency converter** (`100 usd to sar`, live cached rates + offline baseline), live running dots, real shell icons, automatic re-linking, and multi-window workspace snapping.
+- **Light in the tray** — pauses and hands its memory back to Windows a few seconds after hiding: about 23 MB of RAM after 10 minutes in our tests, down from 167 MB in 2.0.7, and the hotkey still opens it in about a tenth of a second. The memory Windows keeps reserved for it drops less, by about 13%. Method and raw numbers: [docs/memory.md](docs/memory.md).
 - **Clean Desktop & Undoable Tidy (`Ctrl + T`)** — moves desktop shortcuts safely into `%LOCALAPPDATA%\Elauncher\Shortcuts` (never deletes them), preserves icons/arguments/run-as-admin flags, groups related shortcuts into one card, and can hide desktop icons with one click.
 - **Unified Setup Updater + Startup Control** — scans `winget`, `choco`, `npm`, `pnpm`, `rustup`, `cargo`, `uv`, `pip`, `scoop`, and Windows Update from a single queue with live per-app progress, **Stop** cancel control, **Blocklist**, **Installer Auto-Launch Guard** (closes pop-ups opened by silent updaters), **Restart Guard**, batch/per-row **Retry / Admin / Interactive WinGet** buttons, and a Windows **Startup Apps** manager.
 - **Clean Uninstaller** — inspects Windows Startup hooks, launches user-installed uninstaller commands (with optional launch shortcut to Revo Uninstaller when installed), scans leftover folders/shortcuts/AppData/HKCU keys safely, backs up removed registry keys, and sends deleted files to the Windows Recycle Bin.
@@ -28,6 +29,7 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 - **Customizable Sidebar & Themes** — **Flat**, **Pills**, or **Minimal** rail styles, adjustable rail width (`156–260px`), drag-to-reorder categories, right-click rename/hide/color coding, 4 WCAG AA-verified presets (*Amber Terminal*, *Graphite*, *Paper*, *High Contrast*), custom accents, Mica/Acrylic/Solid backdrops, and full **English (LTR) / Arabic (RTL)** support with Western digits (`0–9`).
 - **Games Shelf & File Search** — Steam & Epic discovery with cover art and Steam playtime, GPU busy warnings before launching heavy AI tools during gaming, and instant Everything file search via bundled `es.exe` (`/` prefix or inline).
 - **AI Hub & Smart Catalog Organiser** — passive discovery of Ollama, LM Studio, custom OpenAI-compatible endpoints (DPAPI-encrypted keys), MCP & skill inventories, inline `?` / `??` Ask, and privacy-safe category organization (local paths and usernames stripped before any AI prompt).
+- **Kinlink tile & workspace builder** — if you use Kinlink, Home shows who is online and what is waiting for you. The setup wizard can also build an AI workspace folder with Kinlink's help, showing every file before it writes anything. Without Kinlink, neither gets in your way.
 - **SHA-256 Verified Auto-Updates** — checks [GitHub Releases](https://github.com/H4z305/Elauncher/releases) automatically on startup and every 6 hours, notifies in the status bar and tray, and verifies installer SHA-256 checksums before updating cleanly in place.
 - **Built-in Feedback & GitHub Star** — click **Feedback** (or type `feedback` / `bug`) anywhere in the footer, Settings, or tray menu to compose a report with safe system info that pre-fills a GitHub issue in one click, or click **★ Star** to support the repo.
 
@@ -45,7 +47,7 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 
 ## Install
 
-1. Download **`Elauncher-Setup-2.0.7.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
+1. Download **`Elauncher-Setup-2.1.0.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
 2. Run the per-user installer (no administrator privileges required, installs to `%LOCALAPPDATA%\Programs\Elauncher`, Start Menu shortcut only — keeps your desktop clean).
 3. Prerequisite: **.NET 10 Desktop Runtime (x64)** (the installer prompts if missing).
 
@@ -57,7 +59,7 @@ Every official release publishes checksums in **`SHA256SUMS.txt`** (and **`lates
 
 ```powershell
 # 1. Verify the downloaded installer before running
-(Get-FileHash "$env:USERPROFILE\Downloads\Elauncher-Setup-2.0.7.exe" -Algorithm SHA256).Hash
+(Get-FileHash "$env:USERPROFILE\Downloads\Elauncher-Setup-2.1.0.exe" -Algorithm SHA256).Hash
 
 # 2. Verify the installed official app binary + core assembly after install
 Get-FileHash "$env:LOCALAPPDATA\Programs\Elauncher\Elauncher.exe", "$env:LOCALAPPDATA\Programs\Elauncher\Elauncher.dll" -Algorithm SHA256 | Format-Table Path, Hash
@@ -120,8 +122,8 @@ Elauncher.exe --modules [--json]
 Requires **.NET 10 SDK**, **Node.js 20+**, and (for installer packaging) **Inno Setup 6**.
 
 ```powershell
-# Run the full 8-stage verification gate (Release build, universal privacy guard,
-# WCAG contrast audit, 70+ xUnit tests, isolated fresh/migration checks, Playwright CDP UI smoke)
+# Run the full 9-stage verification gate (Release build, universal privacy guard,
+# WCAG contrast audit, 70+ xUnit tests, isolated fresh/migration checks, Playwright CDP UI smoke, memory budget)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-v2.ps1
 
 # Build dist\Elauncher.exe only

@@ -234,7 +234,7 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.7")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.1.0")}</span>
           <div class="settings-nav-links">
             <button type="button" class="btn small" id="set-nav-fb">${esc(t("Feedback", "ملاحظات"))}</button>
             <button type="button" class="btn small" id="set-nav-star">${esc(t("★ Star", "★ نجمة"))}</button>
@@ -382,7 +382,7 @@
         <div class="accent-custom">
           <div class="swatches">
             ${Object.entries(accents).map(([k, hex]) =>
-              `<button type="button" class="swatch ${!th.accentHex && s.accent === k ? "on" : ""}" data-set-acc="${esc(k)}" aria-label="${esc(k)}" title="${esc(k)}" style="background:${hex}"></button>`
+              `<button type="button" class="swatch ${!th.accentHex && s.accent === k ? "on" : ""}" data-set-acc="${esc(k)}" aria-label="${esc(EL.loc(k))}" title="${esc(EL.loc(k))}" style="background:${hex}"></button>`
             ).join("")}
           </div>
           <input type="color" id="set-acc-picker" value="${esc(resolved.accentHex)}" aria-label="${esc(t("Custom accent color picker", "منتقي اللون المميز"))}">
@@ -418,10 +418,10 @@
         ${cats.map((c) => {
           const cur = s.catColors[c] || "";
           return `<div class="cat-pal-row">
-            <span>${esc(c)}</span>
+            <span>${esc(EL.loc(c))}</span>
             <div class="swatches">
               ${Object.entries(CAT_PALETTE).map(([pk, rgb]) =>
-                `<button type="button" class="swatch ${cur === pk ? "on" : ""}" data-set-catpal="${esc(c)}" data-set-catcol="${esc(pk)}" aria-label="${esc(c + " " + pk)}" style="background:rgb(${rgb})"></button>`
+                `<button type="button" class="swatch ${cur === pk ? "on" : ""}" data-set-catpal="${esc(c)}" data-set-catcol="${esc(pk)}" aria-label="${esc(EL.loc(c) + " " + EL.loc(pk))}" style="background:rgb(${rgb})"></button>`
               ).join("")}
               <button type="button" class="btn small" data-set-catpal="${esc(c)}" data-set-catcol="">${esc(t("Auto", "تلقائي"))}</button>
             </div>
@@ -502,7 +502,7 @@
             const dotSt = EL.catStyle ? EL.catStyle(c) : "";
             return `<div class="rail-cat-row ${isHidden ? "is-hidden" : ""}" style="${dotSt}">
               <span class="cdot"></span>
-              <span class="rail-cat-name">${esc(c)}</span>
+              <span class="rail-cat-name">${esc(EL.loc(c))}</span>
               <span class="rail-cat-cnt">${fmtNum(cnt)}</span>
               <button type="button" class="btn small" data-rail-cat-mv="${esc(c)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} aria-label="${esc(t("Move up", "لأعلى"))}">↑</button>
               <button type="button" class="btn small" data-rail-cat-mv="${esc(c)}" data-dir="1" ${idx === orderedCats.length - 1 ? "disabled" : ""} aria-label="${esc(t("Move down", "لأسفل"))}">↓</button>
@@ -573,7 +573,7 @@
     if (s.layouts.length) {
       html += `<div class="setgroup">${esc(t("Saved window layout hotkeys", "اختصارات تخطيطات النوافذ المحفوظة"))}</div>`;
       for (const lay of s.layouts) {
-        html += row("layout:" + lay.id, lay.name, t(`${fmtNum((lay.items || []).length)} window(s)`, `${fmtNum((lay.items || []).length)} نافذة`), true);
+        html += row("layout:" + lay.id, lay.name, t(`${fmtNum((lay.items || []).length)} window(s)`, `${EL.arCount((lay.items || []).length, "window", true)}`), true);
       }
     } else {
       html += `<div class="hint">${esc(t("Create Saved Window Layouts in Backup & Profiles to assign global snap hotkeys to them.", "أنشئ تخطيطات نوافذ في النسخ والملفات لتعيين اختصارات عامة لها."))}</div>`;
@@ -598,7 +598,7 @@
         ${sw("autoTidy", s.autoTidy, "lbl-at")}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Desktop icons", "أيقونات سطح المكتب"))}</b><small>${esc(t("Hide every desktop icon for a clean desktop.", "إخفاء جميع أيقونات سطح المكتب."))}</small></div>
         <button type="button" class="btn" id="set-icons">${esc(EL.state.iconsVisible ? t("Hide icons", "إخفاء الأيقونات") : t("Show icons", "إظهار الأيقونات"))}</button></div>
-      <div class="set"><div class="lbl"><b>${esc(t("Desktop shortcuts right now", "اختصارات سطح المكتب الحالية"))}</b><small>${esc(t(`${fmtNum(EL.state.deskCount || 0)} loose shortcut(s) found.`, `تم العثور على ${fmtNum(EL.state.deskCount || 0)} اختصار.`))}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Desktop shortcuts right now", "اختصارات سطح المكتب الحالية"))}</b><small>${esc(t(`${fmtNum(EL.state.deskCount || 0)} loose shortcut(s) found.`, `تم العثور على ${EL.arCount(EL.state.deskCount || 0, "shortcut", true)}.`))}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn primary" id="set-tidy-now">${esc(t("Tidy desktop…", "تنظيم سطح المكتب…"))}</button>
           ${s.lastImportBatch ? `<button type="button" class="btn danger" id="set-undo-import">${esc(t("Undo last", "تراجع"))}</button>` : ""}
@@ -643,7 +643,7 @@
     return `${healthHtml}
       <div class="set"><div class="lbl"><b>${esc(t("Quick ? / ?? defaults", "افتراضيات ? و ??"))}</b><small>${esc(t("? asks your default backend; ?? asks your deep backend.", "? يسأل المزود الافتراضي؛ ?? يسأل المزود المتقدم."))}</small></div>
         <div class="seg">
-          ${askList.map((p) => `<button type="button" data-set-ask="${esc(p.id)}" class="${(aiCfg.defaultAsk || s.askBackend || "ollama") === p.id ? "on" : ""}">${esc(p.name)}</button>`).join("")}
+          ${askList.map((p) => `<button type="button" data-set-ask="${esc(p.id)}" class="${(aiCfg.defaultAsk || s.askBackend || "ollama") === p.id ? "on" : ""}">${esc(EL.loc(p.name))}</button>`).join("")}
         </div></div>
       <div class="settings-embedded-ai">${aiViewHtml}</div>`;
   }
@@ -666,7 +666,7 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.7")}</b><small id="up-status">${esc(upLine)}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.1.0")}</b><small id="up-status">${esc(upLine)}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
           <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>
@@ -713,9 +713,9 @@
 
       <div class="setgroup">${esc(t("Windows Update Shield", "درع تحديث Windows"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Shield status", "حالة الدرع"))}</b>
-        <small>${esc(wuStatus ? `${wuStatus.classification} · ${wuStatus.editionId || ""}` : t("Inspect Windows Update policies, lock manual-only mode, or run Windows Update.", "فحص سياسات تحديث Windows أو القفل اليدوي."))}</small></div>
+        <small>${esc(wuStatus ? `${EL.loc(wuStatus.classification)} · ${wuStatus.editionId || ""}` : t("Inspect Windows Update policies, lock manual-only mode, or run Windows Update.", "فحص سياسات تحديث Windows أو القفل اليدوي."))}</small></div>
         <button type="button" class="btn primary" id="set-wushield">${esc(t("Manage WU Shield…", "إدارة درع WU…"))}</button></div>
-      ${wuStatus ? `<div class="hint">${esc(wuStatus.evidenceLine || "")}</div>` : ""}
+      ${wuStatus ? `<div class="hint">${esc(EL.loc(wuStatus.evidenceLine || ""))}</div>` : ""}
     `;
   }
 
@@ -736,7 +736,7 @@
         const note = m.id === "kinlink" && EL.views.kinlink ? EL.views.kinlink.moduleNote() : "";
         const dotCls = note ? "off" : m.state === "ok" ? "up" : m.state === "degraded" ? "warn" : "off";
         return `<div class="set">
-          <div class="lbl"><b><span class="fdot ${dotCls}"></span> ${esc(m.name)}</b><small>${esc(note || m.error || m.state)}</small></div>
+          <div class="lbl"><b><span class="fdot ${dotCls}"></span> ${esc(EL.loc(m.name))}</b><small>${esc(note || m.error || EL.loc(m.state))}</small></div>
           ${m.optional
             ? `<button type="button" class="switch ${m.enabled ? "on" : ""}" data-set-mod="${esc(m.id)}" role="switch" aria-checked="${!!m.enabled}"></button>`
             : `<span class="chip dim">${esc(t("core", "أساسي"))}</span>`}
@@ -849,7 +849,7 @@
           const active = s.activeProfile === p.id;
           return `<div class="improw">
             <div class="meta" style="min-width:0;flex:1">
-              <div class="nm">${esc(p.name)} ${active ? `<span class="chip ok">${esc(t("active", "نشط"))}</span>` : ""}
+              <div class="nm">${esc(EL.loc(p.name))} ${active ? `<span class="chip ok">${esc(t("active", "نشط"))}</span>` : ""}
                 ${p.theme && p.theme.preset ? `<span class="chip dim">${esc(p.theme.preset)}</span>` : ""}
                 ${p.layout ? `<span class="chip dim">${esc(t("layout: ", "تخطيط: ") + p.layout)}</span>` : ""}</div>
               <div class="nt">${fmtNum((p.pins || []).length)} ${esc(t("pins", "مثبّت"))} · ${fmtNum((p.hideCats || []).length)} ${esc(t("hidden", "مخفي"))}</div>
@@ -939,7 +939,7 @@
             <option value="">${esc(t("Keep current", "الاحتفاظ بالحالي"))}</option>
             <option value="mica" ${th.backdrop === "mica" ? "selected" : ""}>Mica</option>
             <option value="acrylic" ${th.backdrop === "acrylic" ? "selected" : ""}>Acrylic</option>
-            <option value="solid" ${th.backdrop === "solid" ? "selected" : ""}>Solid</option>
+            <option value="solid" ${th.backdrop === "solid" ? "selected" : ""}>${esc(t("Solid", "صلب"))}</option>
           </select></label>
       </div>
       <div class="row2">
@@ -958,7 +958,7 @@
       <div class="f"><span>${esc(t("PINNED APPS", "التطبيقات المثبتة"))}</span>
         <div class="checks tall">${apps.map((a) => `<label class="chk"><input type="checkbox" class="pe-pin" value="${esc(a.id)}" ${(prof.pins || []).includes(a.id) ? "checked" : ""}> ${esc(a.name)}</label>`).join("")}</div></div>
       <div class="f"><span>${esc(t("HIDDEN CATEGORIES", "الفئات المخفية"))}</span>
-        <div class="checks">${cats.map((c) => `<label class="chk"><input type="checkbox" class="pe-hide" value="${esc(c)}" ${(prof.hideCats || []).includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("")}</div></div>
+        <div class="checks">${cats.map((c) => `<label class="chk"><input type="checkbox" class="pe-hide" value="${esc(c)}" ${(prof.hideCats || []).includes(c) ? "checked" : ""}> ${esc(EL.loc(c))}</label>`).join("")}</div></div>
       <div style="display:flex;gap:8px;justify-content:flex-end">
         <button type="button" class="btn small" id="pe-cancel">${esc(t("Close", "إغلاق"))}</button>
         <button type="button" class="btn small primary" id="pe-save">${esc(t("Save profile", "حفظ الملف"))}</button>
@@ -996,7 +996,7 @@
             <b>${esc(name)}</b>
             <div class="in-sub">${esc(author)}</div>
           </div>
-          <span class="chip dim">${esc(note)}</span>
+          <span class="chip dim">${esc(EL.loc(note))}</span>
         </div>`).join("")}
       </div>
     `;
@@ -1656,7 +1656,7 @@
     setState.editingLayoutId = id;
     EL.commit();
     EL.render();
-    EL.toast(t(`Captured ${fmtNum(items.length)} open window(s)`, `تم التقاط ${fmtNum(items.length)} نافذة مفتوحة`));
+    EL.toast(t(`Captured ${fmtNum(items.length)} open window(s)`, `تم التقاط ${EL.arCount(items.length, "window", true)} مفتوحة`));
   }
 
   function onMessage(type, d) {

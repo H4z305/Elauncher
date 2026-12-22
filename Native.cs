@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -122,18 +124,35 @@ internal static class Native
         {
             int round = 2;                  // DWMWCP_ROUND
             DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
-            int dark = 1;                   // DWMWA_USE_IMMERSIVE_DARK_MODE
-            DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
             int border = 0x002F2622;        // DWMWA_BORDER_COLOR, COLORREF 0x00BBGGRR  (#22262f)
             DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(int));
         }
         catch { /* older Windows: fine, square corners */ }
     }
 
+    /// <summary>DWMWA_USE_IMMERSIVE_DARK_MODE: decides whether the title bar and backdrop are dark or light.</summary>
+    public static void SetDarkMode(IntPtr hwnd, bool dark)
+    {
+        int on = dark ? 1 : 0;
+        try { DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)); } catch { }
+    }
+
     /// <summary>DWMWA_SYSTEMBACKDROP_TYPE: 1 = none, 2 = Mica, 3 = Acrylic.</summary>
     public static void SetBackdrop(IntPtr hwnd, int type)
     {
         try { DwmSetWindowAttribute(hwnd, 38, ref type, sizeof(int)); } catch { }
+    }
+
+    [DllImport("psapi.dll")] private static extern bool EmptyWorkingSet(IntPtr process);
+
+    /// <summary>Gives RAM these processes hold but are not using back to Windows. A page is read back when it is next needed.</summary>
+    public static void TrimMemory(IEnumerable<int> pids)
+    {
+        foreach (var pid in pids)
+        {
+            try { using var p = Process.GetProcessById(pid); EmptyWorkingSet(p.Handle); }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
+        }
     }
 
     // ---- real shell icons (the same ones Explorer shows), via IShellItemImageFactory ----

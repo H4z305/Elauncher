@@ -137,7 +137,7 @@
         }
         if (!data.error) {
           EL.toast(changed
-            ? t(`Categorised ${fmtNum(changed)} uncategorised app(s)`, `تم تصنيف ${fmtNum(changed)} تطبيق`)
+            ? t(`Categorised ${fmtNum(changed)} uncategorised app(s)`, `تم تصنيف ${EL.arCount(changed, "app", true)}`)
             : t("No additional categories changed", "لا توجد تغييرات تصنيف إضافية"));
         }
       } else if (!data.error) {
@@ -153,7 +153,7 @@
         EL.state.cfg = norm;
         EL.state.ownerPins = Object.fromEntries((norm.apps || []).map((a) => [a.id, !!a.pinned]));
       }
-      EL.toast(t(`Added ${fmtNum(data.added)} program(s) to launcher`, `تمت إضافة ${fmtNum(data.added)} برنامج إلى المشغّل`));
+      EL.toast(t(`Added ${fmtNum(data.added)} program(s) to launcher`, `تمت إضافة ${EL.arCount(data.added, "program", true)} إلى المشغّل`));
       scanState.selectedKeys.clear();
       startScan({ keepSelection: true, withWinget: false });
       EL.render();
@@ -197,13 +197,13 @@
       <input class="in sc-search" id="sc-q" type="search" value="${esc(scanState.q)}" placeholder="${esc(t("Filter discovered programs, CLI tools, Winget IDs…", "تصفية البرامج والأدوات المكتشفة…"))}">
       <select class="in sc-select" id="sc-src" aria-label="${esc(t("Filter by source", "تصفية حسب المصدر"))}">
         <option value="all" ${scanState.filterSrc === "all" ? "selected" : ""}>${esc(t("All sources", "كل المصادر"))}</option>
-        <option value="startmenu" ${scanState.filterSrc === "startmenu" ? "selected" : ""}>Start Menu</option>
-        <option value="registry" ${scanState.filterSrc === "registry" ? "selected" : ""}>Registry</option>
-        <option value="appx" ${scanState.filterSrc === "appx" ? "selected" : ""}>Microsoft Store</option>
-        <option value="cli" ${scanState.filterSrc === "cli" ? "selected" : ""}>CLI / PATH</option>
-        <option value="games" ${scanState.filterSrc === "games" ? "selected" : ""}>Games</option>
+        <option value="startmenu" ${scanState.filterSrc === "startmenu" ? "selected" : ""}>${esc(t("Start Menu", "قائمة ابدأ"))}</option>
+        <option value="registry" ${scanState.filterSrc === "registry" ? "selected" : ""}>${esc(t("Registry", "السجل"))}</option>
+        <option value="appx" ${scanState.filterSrc === "appx" ? "selected" : ""}>${esc(t("Microsoft Store", "متجر Microsoft"))}</option>
+        <option value="cli" ${scanState.filterSrc === "cli" ? "selected" : ""}>${esc(t("CLI / PATH", "سطر الأوامر / PATH"))}</option>
+        <option value="games" ${scanState.filterSrc === "games" ? "selected" : ""}>${esc(t("Games", "الألعاب"))}</option>
         <option value="winget" ${scanState.filterSrc === "winget" ? "selected" : ""}>Winget</option>
-        <option value="repos" ${scanState.filterSrc === "repos" ? "selected" : ""}>Repos</option>
+        <option value="repos" ${scanState.filterSrc === "repos" ? "selected" : ""}>${esc(t("Repos", "المستودعات"))}</option>
       </select>
       <button class="btn small" type="button" id="sc-add-root">${esc(t("+ Dev folder…", "+ مجلد مشاريع…"))}</button>
       ${!isWizard ? `<button class="btn small" type="button" id="sc-startup-open">${esc(t("Startup apps…", "تطبيقات بدء التشغيل…"))}</button>` : ""}
@@ -222,7 +222,7 @@
     html += `<div class="sc-cats">
       <button type="button" class="pchip small ${scanState.filterCat === "all" ? "on" : ""}" data-sc-cat="all">${esc(t("All", "الكل"))} (${fmtNum(addableCount)})</button>
       ${cats.map(([c, count]) =>
-        `<button type="button" class="pchip small ${scanState.filterCat === c ? "on" : ""}" data-sc-cat="${esc(c)}">${esc(c)} (${fmtNum(count)})</button>`
+        `<button type="button" class="pchip small ${scanState.filterCat === c ? "on" : ""}" data-sc-cat="${esc(c)}">${esc(EL.loc(c))} (${fmtNum(count)})</button>`
       ).join("")}
       <label class="chk sc-toggle-cat"><input type="checkbox" id="sc-show-in" ${scanState.showInCatalog ? "checked" : ""}> ${esc(t("Show already added", "إظهار المضافة مسبقاً"))}</label>
     </div>`;
@@ -252,7 +252,7 @@
       for (const it of rows.slice(0, 250)) {
         const checked = scanState.selectedKeys.has(it.key);
         const disabled = it.inCatalog;
-        const srcs = (it.sources || []).map((s) => `<span class="chip dim">${esc(s)}</span>`).join("");
+        const srcs = (it.sources || []).map((s) => `<span class="chip dim">${esc(EL.loc(s))}</span>`).join("");
         const wg = it.wingetId ? `<span class="chip">${esc(it.wingetId)}</span>` : "";
         const recent = it.recentStartMenu ? `<span class="chip ok">${esc(t("recent", "حديث"))}</span>` : "";
         const addedChip = it.inCatalog ? `<span class="chip">${esc(t("in launcher", "مضاف"))}</span>` : "";
@@ -260,7 +260,7 @@
           <label>
             <input type="checkbox" data-sc-key="${esc(it.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
             <span class="in-name">${esc(it.name)}</span>
-            <span class="chip dim">${esc(it.suggestedCat)}</span>
+            <span class="chip dim">${esc(EL.loc(it.suggestedCat))}</span>
             ${recent}${addedChip}${srcs}${wg}
           </label>
           <div class="up-row-acts">
@@ -517,18 +517,18 @@
     if (!items.length) return;
     const rules = items.map(cleanBlockRule).filter(Boolean);
     if (EL.PREVIEW) {
-      EL.toast(t(`Preview — would block updates for ${fmtNum(rules.length)} app(s)`, `معاينة — سيتم حظر ${fmtNum(rules.length)} تطبيق`));
+      EL.toast(t(`Preview — would block updates for ${fmtNum(rules.length)} app(s)`, `معاينة — سيتم حظر ${EL.arCount(rules.length, "app", true)}`));
       return;
     }
     EL.mod("updater", "blocklistAddMany", { rules });
-    EL.toast(t(`Blocked updates for ${fmtNum(rules.length)} selected app(s)`, `تم حظر تحديثات ${fmtNum(rules.length)} تطبيق`));
+    EL.toast(t(`Blocked updates for ${fmtNum(rules.length)} selected app(s)`, `تم حظر تحديثات ${EL.arCount(rules.length, "app", true)}`));
   }
 
   function addSelectedToCatalog() {
     const items = getSelectedItems().filter((it) => !it.inCatalog);
     if (!items.length) return;
     if (EL.PREVIEW) {
-      EL.toast(t(`Preview — would add ${fmtNum(items.length)} program(s)`, `معاينة — سيتم إضافة ${fmtNum(items.length)} برنامج`));
+      EL.toast(t(`Preview — would add ${fmtNum(items.length)} program(s)`, `معاينة — سيتم إضافة ${EL.arCount(items.length, "program", true)}`));
       scanState.selectedKeys.clear();
       notifyOrRender();
       return;

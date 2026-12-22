@@ -70,25 +70,25 @@
 
     chip.hidden = false;
     if (s.reboot && (s.reboot.rebootRequired || s.reboot.cbsRebootPending)) {
-      chip.textContent = "⟳ WU Reboot";
+      chip.textContent = t("⟳ WU Reboot", "⟳ التحديث: إعادة تشغيل");
       chip.className = "chip2 warn";
     } else if (s.revertedByWindows) {
-      chip.textContent = "⚠ WU Reverted";
+      chip.textContent = t("⚠ WU Reverted", "⚠ التحديث: تراجع Windows");
       chip.className = "chip2 bad";
     } else if (s.mode === "manual") {
-      chip.textContent = "🛡 WU Manual";
+      chip.textContent = t("🛡 WU Manual", "🛡 التحديث: يدوي");
       chip.className = "chip2 ok";
     } else if (s.mode === "disable") {
-      chip.textContent = "⛔ WU Disabled";
+      chip.textContent = t("⛔ WU Disabled", "⛔ التحديث: معطّل");
       chip.className = "chip2 warn";
     } else if (s.mode === "default") {
-      chip.textContent = "⚠ WU Auto";
+      chip.textContent = t("⚠ WU Auto", "⚠ التحديث: تلقائي");
       chip.className = "chip2 warn";
     } else {
-      chip.textContent = "🛡 WU Custom";
+      chip.textContent = t("🛡 WU Custom", "🛡 التحديث: مخصص");
       chip.className = "chip2 ok";
     }
-    chip.title = `${s.classification} — ${t("click to manage Windows Update Shield", "انقر لإدارة درع تحديث Windows")}`;
+    chip.title = `${EL.loc(s.classification)} — ${t("click to manage Windows Update Shield", "انقر لإدارة درع تحديث Windows")}`;
   }
 
   function renderModalBody() {
@@ -102,18 +102,18 @@
     html += `<div class="wu-head-card">
       <div>
         <div class="wu-mode-row">
-          <span class="chip2 ${tone}">${esc(s.classification)}</span>
+          <span class="chip2 ${tone}">${esc(EL.loc(s.classification))}</span>
           <span class="chip">${esc(s.productName || "Windows")} ${esc(s.displayVersion || "")} (${esc(s.editionId || "?")})</span>
           ${s.reboot && (s.reboot.rebootRequired || s.reboot.cbsRebootPending) ? `<span class="chip warn">${esc(t("Restart required", "إعادة التشغيل مطلوبة"))}</span>` : ""}
           ${s.reboot && s.reboot.pendingFileRename ? `<span class="chip dim">${esc(t("Pending file rename", "إعادة تسمية ملفات معلقة"))}</span>` : ""}
         </div>
-        <div class="hint" style="margin:6px 0 0">${esc(s.evidenceLine || "")}</div>
+        <div class="hint" style="margin:6px 0 0">${esc(EL.loc(s.evidenceLine || ""))}</div>
       </div>
       <button type="button" class="btn small" id="wu-refresh" ${wuState.loading || wuState.busy ? "disabled" : ""}>${esc(t("Refresh", "تحديث"))}</button>
     </div>`;
 
     if (s.isHomeEdition && s.editionNote) {
-      html += `<div class="wu-note">${esc(s.editionNote)}</div>`;
+      html += `<div class="wu-note">${esc(EL.loc(s.editionNote))}</div>`;
     }
 
     if (s.revertedByWindows) {
@@ -154,7 +154,7 @@
 
     html += `<div class="setgroup">${esc(t("Services", "الخدمات"))}</div>
     <div class="wiz-chips">
-      ${(s.services || []).map((sv) => `<span class="chip ${sv.status === "Running" ? "ok" : sv.startType === "Disabled" ? "warn" : ""}">${esc(sv.name)}: ${esc(sv.status)} (${esc(sv.startType)})</span>`).join("")}
+      ${(s.services || []).map((sv) => `<span class="chip ${sv.status === "Running" ? "ok" : sv.startType === "Disabled" ? "warn" : ""}">${esc(sv.name)}: ${esc(EL.loc(sv.status))} (${esc(EL.loc(sv.startType))})</span>`).join("")}
     </div>`;
 
     html += `<div class="setgroup">${esc(t(`Policy inventory (${fmtNum((s.policies || []).length)})`, `جرد السياسات (${fmtNum((s.policies || []).length)})`))}</div>
@@ -163,7 +163,7 @@
         <div style="min-width:0">
           <span class="in-name">${esc(p.name)}</span> = <code>${esc(p.value)}</code>
           <span class="chip ${p.ownedByLauncher ? "ok" : "dim"}">${esc(p.ownedByLauncher ? t("launcher-owned", "مملوك للمشغّل") : t("external", "خارجي"))}</span>
-          <div class="hint" style="margin:2px 0 0;font-size:.74rem">${esc(p.description)}</div>
+          <div class="hint" style="margin:2px 0 0;font-size:.74rem">${esc(EL.loc(p.description))}</div>
         </div>
       </div>`).join("") : `<div class="improw"><span class="muted">${esc(t("No Windows Update policy keys present.", "لا توجد مفاتيح سياسات مسجلة."))}</span></div>`}
     </div>`;
@@ -313,7 +313,7 @@
 
     if (data.event === "defenderDone") {
       wuState.busy = false;
-      EL.toast(data.message || "Defender signature update finished.", !data.ok);
+      EL.toast(data.message || t("Defender signature update finished.", "انتهى تحديث تواقيع Defender."), !data.ok);
       rerenderModalIfOpen();
       return;
     }

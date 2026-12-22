@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private readonly DispatcherTimer _pkgScanTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer _restartGuardTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _restTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private int _lastDeskCount = -1;
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -72,7 +73,11 @@ public partial class MainWindow : Window
         _runTimer.Tick += (_, _) => PollRunning();
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveCatalog(); };
         _deskTimer.Tick += async (_, _) => { _deskTimer.Stop(); await OnDesktopChanged(); };
+        _restTimer.Tick += async (_, _) => await RestAsync();
     }
+
+    /// <summary>Text for native windows and the tray. The page translates its own, and what we send it, in ui/ar.js.</summary>
+    private string L(string en, string ar) => _cfg.Settings?.Language == "ar" ? ar : en;
 
     private string BrandName
     {
@@ -237,6 +242,7 @@ public partial class MainWindow : Window
 
     public void Summon()
     {
+        _restTimer.Stop();
         bool wasPreloading = _preloading;
         if (_preloading) { _preloading = false; ShowActivated = true; }
         bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
@@ -271,6 +277,34 @@ public partial class MainWindow : Window
         _hiddenAt = DateTime.UtcNow;
         Post("hidden", new { });
         ScheduleSave();
+        RestSoon();
+    }
+
+    // ================================================================== resting in the tray
+
+    private void RestSoon() { _restTimer.Stop(); _restTimer.Start(); }
+
+    /// <summary>
+    /// Pauses the page and hands our memory back to Windows once the launcher has been hidden and quiet for a few
+    /// seconds. Everything stays loaded, so the hotkey stays instant. Showing the window resumes the page,
+    /// and so does any message for it (see <see cref="Post"/>), because the page does real work with some of them.
+    /// </summary>
+    private async Task RestAsync()
+    {
+        _restTimer.Stop();
+        if (IsVisible || _quitting || Browser.CoreWebView2 is not { } core) return;
+        try
+        {
+            await core.TrySuspendAsync();
+            await Task.Delay(1000);                                    // the paused page tidies up after itself first
+            if ((IsVisible || _restTimer.IsEnabled) && core.IsSuspended) core.Resume();   // shown, or a message arrived, meanwhile
+            if (IsVisible || _quitting || _restTimer.IsEnabled) return;
+
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            // This environment has its own data folder, so these processes are all ours.
+            Native.TrimMemory(core.Environment.GetProcessInfos().Select(p => p.ProcessId).Append(Environment.ProcessId));
+        }
+        catch (Exception ex) { Log.Error("rest", ex); }
     }
 
     private void HandleCloseRequest(string? forcedAction = null)
@@ -446,6 +480,11 @@ public partial class MainWindow : Window
             if (!_uiReady && type != "init") return;
             var core = Browser.CoreWebView2;
             if (core is null) return;
+            if (!IsVisible && _uiReady)
+            {
+                if (core.IsSuspended) core.Resume();
+                RestSoon();
+            }
             core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, data }, WireJson));
         }
         catch (Exception ex) { Log.Error("post " + type, ex); }
@@ -701,9 +740,11 @@ public partial class MainWindow : Window
             Hide();
             ShowActivated = true;
             Left = 100; Top = 100;
+            RestSoon();
         }
 
         await RefreshIconsAndRepair();
+        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);   // loading leaves over 10 MB of garbage
         if (!_devtools)
         {
             _ = Task.Run(async () =>
@@ -812,9 +853,8 @@ public partial class MainWindow : Window
         _cfg.Apps = incoming.Apps ?? new();
         // Usage is host-owned; an older browser snapshot must not erase a recent launch.
 
-        bool backdropChanged = !string.Equals(old.Backdrop, ns.Backdrop, StringComparison.OrdinalIgnoreCase);
         ns.LastUpdateCheck = old.LastUpdateCheck;
-        if (backdropChanged) ApplyBackdrop();
+        ApplyBackdrop();
         if (hotkeyChanged) { ApplyHotkey(); Post("hotkeyStatus", new { status = _hotkeyStatus }); }
         if (captureChanged) { ApplyCaptureHotkey(); Post("captureHotkeyStatus", new { status = _captureStatus }); }
         ApplyLayoutHotkeys();
@@ -1063,8 +1103,8 @@ public partial class MainWindow : Window
         {
             var dlg = new OpenFileDialog
             {
-                Title = $"Add to {BrandName}",
-                Filter = "Programs & shortcuts|*.exe;*.lnk;*.bat;*.cmd|All files|*.*",
+                Title = L($"Add to {BrandName}", $"إضافة إلى {BrandName}"),
+                Filter = L("Programs & shortcuts|*.exe;*.lnk;*.bat;*.cmd|All files|*.*", "البرامج والاختصارات|*.exe;*.lnk;*.bat;*.cmd|كل الملفات|*.*"),
                 CheckFileExists = true,
                 DereferenceLinks = false,
             };
@@ -1088,7 +1128,7 @@ public partial class MainWindow : Window
         _modal = true;
         try
         {
-            using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = "Pick a folder to pin", UseDescriptionForTitle = true };
+            using var dlg = new System.Windows.Forms.FolderBrowserDialog { Description = L("Pick a folder to pin", "اختر مجلداً لتثبيته"), UseDescriptionForTitle = true };
             if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
             Post("picked", new { path = dlg.SelectedPath, args = "", name = Path.GetFileName(dlg.SelectedPath.TrimEnd('\\')), kind = "folder" });
         }
@@ -1102,7 +1142,7 @@ public partial class MainWindow : Window
         {
             using var dlg = new System.Windows.Forms.FolderBrowserDialog
             {
-                Description = string.IsNullOrWhiteSpace(title) ? "Choose a folder" : title,
+                Description = string.IsNullOrWhiteSpace(title) ? L("Choose a folder", "اختر مجلداً") : title,
                 UseDescriptionForTitle = true,
             };
             if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
@@ -1224,7 +1264,7 @@ public partial class MainWindow : Window
         }
         else if (!IsVisible && _tray is not null)
         {
-            ShowTrayBalloon("New shortcut on your desktop", "Click to tidy it into the launcher.", "import");
+            ShowTrayBalloon(L("New shortcut on your desktop", "اختصار جديد على سطح المكتب"), L("Click to tidy it into the launcher.", "انقر لنقله إلى المشغّل."), "import");
         }
         else Post("toast", new { kind = "info", text = "New shortcut on the desktop. Settings → Tidy desktop moves it in." });
     }
@@ -1268,7 +1308,7 @@ public partial class MainWindow : Window
         try
         {
             using var dlg = new System.Windows.Forms.FolderBrowserDialog
-            { Description = "Where should tidied shortcuts live?", UseDescriptionForTitle = true, SelectedPath = _cfg.Settings.TidyFolder };
+            { Description = L("Where should tidied shortcuts live?", "أين تُحفظ الاختصارات المنظّمة؟"), UseDescriptionForTitle = true, SelectedPath = _cfg.Settings.TidyFolder };
             if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
             _cfg.Settings.TidyFolder = dlg.SelectedPath;
             ScheduleSave();
@@ -1358,8 +1398,8 @@ public partial class MainWindow : Window
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Import a service pack",
-                Filter = "Service packs|*.pack.json;*.json|All files|*.*",
+                Title = L("Import a service pack", "استيراد حزمة خدمات"),
+                Filter = L("Service packs|*.pack.json;*.json|All files|*.*", "حزم الخدمات|*.pack.json;*.json|كل الملفات|*.*"),
                 CheckFileExists = true,
             };
             if (dlg.ShowDialog(this) != true) return;
@@ -1579,7 +1619,6 @@ public partial class MainWindow : Window
         {
             if (p.Theme is not null)
             {
-                var oldBd = _cfg.Settings.Backdrop;
                 _cfg.Settings.Theme ??= new ThemeSettings();
                 if (!string.IsNullOrWhiteSpace(p.Theme.Preset)) _cfg.Settings.Theme.Preset = p.Theme.Preset;
                 if (p.Theme.AccentHex is not null) _cfg.Settings.Theme.AccentHex = p.Theme.AccentHex;
@@ -1589,7 +1628,7 @@ public partial class MainWindow : Window
                     _cfg.Settings.Backdrop = p.Theme.Backdrop;
                 }
                 if (!string.IsNullOrWhiteSpace(p.Theme.Density)) _cfg.Settings.Theme.Density = p.Theme.Density;
-                if (!string.Equals(oldBd, _cfg.Settings.Backdrop, StringComparison.OrdinalIgnoreCase)) ApplyBackdrop();
+                ApplyBackdrop();
                 ScheduleSave();
                 Post("settingsChanged", _cfg.Settings);
             }
@@ -1645,8 +1684,8 @@ public partial class MainWindow : Window
         {
             var dlg = new SaveFileDialog
             {
-                Title = "Export settings & profile bundle",
-                Filter = "Elauncher profile|*.elprofile.json",
+                Title = L("Export settings & profile bundle", "تصدير الإعدادات والملف الشخصي"),
+                Filter = L("Elauncher profile|*.elprofile.json", "ملف Elauncher الشخصي|*.elprofile.json"),
                 FileName = "elauncher-profile-" + DateTime.Now.ToString("yyyyMMdd") + ".elprofile.json",
             };
             if (dlg.ShowDialog(this) != true) return;
@@ -1664,18 +1703,17 @@ public partial class MainWindow : Window
         {
             var dlg = new OpenFileDialog
             {
-                Title = "Import settings & profile bundle",
-                Filter = "Elauncher profile|*.elprofile.json|JSON files|*.json",
+                Title = L("Import settings & profile bundle", "استيراد الإعدادات والملف الشخصي"),
+                Filter = L("Elauncher profile|*.elprofile.json|JSON files|*.json", "ملف Elauncher الشخصي|*.elprofile.json|ملفات JSON|*.json"),
                 CheckFileExists = true,
             };
             if (dlg.ShowDialog(this) != true) return;
-            var oldBd = _cfg.Settings.Backdrop;
             var oldHk = _cfg.Settings.Hotkey;
             var oldCap = _cfg.Settings.CaptureHotkey;
             var oldAuto = _cfg.Settings.StartWithWindows;
 
             ProfileBundle.ImportJson(_cfg, File.ReadAllText(dlg.FileName));
-            if (!string.Equals(oldBd, _cfg.Settings.Backdrop, StringComparison.OrdinalIgnoreCase)) ApplyBackdrop();
+            ApplyBackdrop();
             if (!string.Equals(oldHk, _cfg.Settings.Hotkey, StringComparison.OrdinalIgnoreCase)) ApplyHotkey();
             if (!string.Equals(oldCap, _cfg.Settings.CaptureHotkey, StringComparison.OrdinalIgnoreCase)) ApplyCaptureHotkey();
             ApplyLayoutHotkeys();
@@ -1735,7 +1773,7 @@ public partial class MainWindow : Window
         {
             var dlg = new SaveFileDialog
             {
-                Title = "Export your launcher catalog", Filter = "Launcher catalog|*.json",
+                Title = L("Export your launcher catalog", "تصدير فهرس المشغّل"), Filter = L("Launcher catalog|*.json", "فهرس المشغّل|*.json"),
                 FileName = "elauncher-catalog-" + DateTime.Now.ToString("yyyyMMdd") + ".json",
             };
             if (dlg.ShowDialog(this) != true) return;
@@ -1752,7 +1790,7 @@ public partial class MainWindow : Window
         _modal = true;
         try
         {
-            var dlg = new OpenFileDialog { Title = "Import a launcher catalog", Filter = "Launcher catalog|*.json|All files|*.*", CheckFileExists = true };
+            var dlg = new OpenFileDialog { Title = L("Import a launcher catalog", "استيراد فهرس للمشغّل"), Filter = L("Launcher catalog|*.json|All files|*.*", "فهرس المشغّل|*.json|كل الملفات|*.*"), CheckFileExists = true };
             if (dlg.ShowDialog(this) != true) return;
             var imported = JsonSerializer.Deserialize<Config>(File.ReadAllText(dlg.FileName), Store.Json);
             if (imported is null || imported.Apps is null) { Post("toast", new { kind = "err", text = "That file isn't a launcher catalog." }); return; }
@@ -1796,22 +1834,30 @@ public partial class MainWindow : Window
 
     // ================================================================== backdrop, exit, updates
 
-    /// <summary>Mica / Acrylic need a transparent window + web view; "solid" restores the opaque charcoal.</summary>
+    private (string Mode, bool Light)? _backdrop;
+
+    /// <summary>Mica / Acrylic need a transparent window + web view; "solid" restores the opaque background.
+    /// Follows the theme: a light page over a dark backdrop looks grey.</summary>
     private void ApplyBackdrop()
     {
         var mode = _cfg.Settings.Backdrop;
+        bool light = _cfg.Settings.Theme?.Preset == "paper";           // the only light preset in ui/themes.js
+        if (_backdrop == (mode, light)) return;
+        _backdrop = (mode, light);
         bool glass = mode is "mica" or "acrylic";
-        var solid = System.Windows.Media.Color.FromRgb(10, 11, 13);
+        var solid = light ? System.Drawing.Color.FromArgb(244, 241, 234) : System.Drawing.Color.FromArgb(10, 11, 13);
+        var solidWpf = System.Windows.Media.Color.FromRgb(solid.R, solid.G, solid.B);
         try
         {
+            Native.SetDarkMode(_hwnd, !light);
             Native.SetBackdrop(_hwnd, mode == "mica" ? 2 : mode == "acrylic" ? 3 : 1);
             var chrome = WindowChrome.GetWindowChrome(this);
             if (chrome is not null) chrome.GlassFrameThickness = glass ? new Thickness(-1) : new Thickness(0);
-            Background = glass ? System.Windows.Media.Brushes.Transparent : new System.Windows.Media.SolidColorBrush(solid);
+            Background = glass ? System.Windows.Media.Brushes.Transparent : new System.Windows.Media.SolidColorBrush(solidWpf);
             var src = HwndSource.FromHwnd(_hwnd);
             if (src?.CompositionTarget is not null)
-                src.CompositionTarget.BackgroundColor = glass ? System.Windows.Media.Colors.Transparent : solid;
-            Browser.DefaultBackgroundColor = glass ? System.Drawing.Color.Transparent : System.Drawing.Color.FromArgb(10, 11, 13);
+                src.CompositionTarget.BackgroundColor = glass ? System.Windows.Media.Colors.Transparent : solidWpf;
+            Browser.DefaultBackgroundColor = glass ? System.Drawing.Color.Transparent : solid;
         }
         catch (Exception ex) { Log.Error("backdrop", ex); }
     }
@@ -1823,7 +1869,7 @@ public partial class MainWindow : Window
         {
             if (snap.IsBlocking)
             {
-                Native.ShutdownBlockReasonCreate(_hwnd, "Waiting for you to choose whether to restart after updating programs.");
+                Native.ShutdownBlockReasonCreate(_hwnd, L("Waiting for you to choose whether to restart after updating programs.", "بانتظار قرارك بشأن إعادة التشغيل بعد تحديث البرامج."));
                 if (!_restartGuardTimer.IsEnabled) _restartGuardTimer.Start();
             }
             else
@@ -1842,8 +1888,8 @@ public partial class MainWindow : Window
         {
             Summon();
             ShowTrayBalloon(
-                $"{BrandName}: blocked automatic restart",
-                "An updater tried to restart your PC. Open Updates to choose Restart now or Keep working.",
+                L($"{BrandName}: blocked automatic restart", $"{BrandName}: مُنعت إعادة تشغيل تلقائية"),
+                L("An updater tried to restart your PC. Open Updates to choose Restart now or Keep working.", "حاول أحد المحدّثات إعادة تشغيل جهازك. افتح التحديثات لتختار إعادة التشغيل الآن أو متابعة العمل."),
                 "pkgUpdates");
         }
         Post("openView", new { view = "updates", scan = false });
@@ -1893,7 +1939,7 @@ public partial class MainWindow : Window
             {
                 Log.Info($"update available: {info!.Version}");
                 if (!IsVisible)
-                    ShowTrayBalloon($"{BrandName} v{info.Version} available", "Click to open Settings and install the verified update.", "appUpdate");
+                    ShowTrayBalloon(L($"{BrandName} v{info.Version} available", $"يتوفر {BrandName} v{info.Version}"), L("Click to open Settings and install the verified update.", "انقر لفتح الإعدادات وتثبيت التحديث الموثّق."), "appUpdate");
             }
         }
         catch (Exception ex) { Log.Error("update check", ex); }
@@ -1915,8 +1961,8 @@ public partial class MainWindow : Window
             if (pending > 0 && !IsVisible)
             {
                 ShowTrayBalloon(
-                    $"{pending} PC update{(pending == 1 ? "" : "s")} available",
-                    "Click to review and apply in Updates.",
+                    L($"{pending} PC update{(pending == 1 ? "" : "s")} available", $"تحديثات متوفرة لجهازك: {pending}"),
+                    L("Click to review and apply in Updates.", "انقر لمراجعتها وتثبيتها من التحديثات."),
                     "pkgUpdates");
             }
         }
@@ -1944,7 +1990,7 @@ public partial class MainWindow : Window
         _modal = true;
         try
         {
-            var dlg = new OpenFileDialog { Title = "Choose the update feed (latest.json)", Filter = "Update feed|*.json|All files|*.*", CheckFileExists = true };
+            var dlg = new OpenFileDialog { Title = L("Choose the update feed (latest.json)", "اختر مصدر التحديث (latest.json)"), Filter = L("Update feed|*.json|All files|*.*", "مصدر التحديث|*.json|كل الملفات|*.*"), CheckFileExists = true };
             if (dlg.ShowDialog(this) != true) return;
             _cfg.Settings.UpdateFeed = dlg.FileName;
             ScheduleSave();
@@ -2092,7 +2138,8 @@ public partial class MainWindow : Window
     private void RebuildTrayMenu(System.Windows.Forms.ContextMenuStrip menu)
     {
         menu.Items.Clear();
-        var open = new System.Windows.Forms.ToolStripMenuItem($"Open {BrandName}   " + _cfg.Settings.Hotkey.Replace("Key", ""))
+        menu.RightToLeft = _cfg.Settings.Language == "ar" ? System.Windows.Forms.RightToLeft.Yes : System.Windows.Forms.RightToLeft.No;
+        var open = new System.Windows.Forms.ToolStripMenuItem(L($"Open {BrandName}   ", $"فتح {BrandName}   ") + _cfg.Settings.Hotkey.Replace("Key", ""))
         {
             Font = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold),
         };
@@ -2100,7 +2147,7 @@ public partial class MainWindow : Window
         menu.Items.Add(open);
         if (_pendingUpdate is { } pu)
         {
-            var inst = new System.Windows.Forms.ToolStripMenuItem($"Install {BrandName} v{pu.Version}…");
+            var inst = new System.Windows.Forms.ToolStripMenuItem(L($"Install {BrandName} v{pu.Version}…", $"تثبيت {BrandName} v{pu.Version}…"));
             inst.Click += (_, _) => _ = InstallUpdate();
             menu.Items.Add(inst);
         }
@@ -2121,7 +2168,7 @@ public partial class MainWindow : Window
         var layouts = (_cfg.Settings.Layouts ?? []).Where(l => !string.IsNullOrWhiteSpace(l.Id) && !string.IsNullOrWhiteSpace(l.Name)).ToList();
         if (layouts.Count > 0)
         {
-            var layMenu = new System.Windows.Forms.ToolStripMenuItem("Snap window layout");
+            var layMenu = new System.Windows.Forms.ToolStripMenuItem(L("Snap window layout", "ترتيب النوافذ"));
             foreach (var lay in layouts)
             {
                 var lid = lay.Id;
@@ -2132,23 +2179,23 @@ public partial class MainWindow : Window
             menu.Items.Add(layMenu);
         }
 
-        var icons = new System.Windows.Forms.ToolStripMenuItem(Desktop.IconsVisible() ? "Hide desktop icons" : "Show desktop icons");
+        var icons = new System.Windows.Forms.ToolStripMenuItem(Desktop.IconsVisible() ? L("Hide desktop icons", "إخفاء أيقونات سطح المكتب") : L("Show desktop icons", "إظهار أيقونات سطح المكتب"));
         icons.Click += (_, _) => ToggleDesktopIcons();
         menu.Items.Add(icons);
-        var tidy = new System.Windows.Forms.ToolStripMenuItem("Tidy desktop…");
+        var tidy = new System.Windows.Forms.ToolStripMenuItem(L("Tidy desktop…", "تنظيم سطح المكتب…"));
         tidy.Click += (_, _) => { Summon(); Post("openImport", new { }); };
         menu.Items.Add(tidy);
         var pkgPending = _modules.Get<Modules.Updater.SetupUpdater>("updater")?.LastPendingCount ?? 0;
         var checkUpdates = new System.Windows.Forms.ToolStripMenuItem(
-            pkgPending > 0 ? $"Check for updates ({pkgPending} pending)…" : "Check for updates…");
+            pkgPending > 0 ? L($"Check for updates ({pkgPending} pending)…", $"البحث عن تحديثات ({pkgPending} معلّقة)…") : L("Check for updates…", "البحث عن تحديثات…"));
         checkUpdates.Click += (_, _) => { Summon(); Post("openView", new { view = "updates", scan = true }); };
         menu.Items.Add(checkUpdates);
-        var wuShield = new System.Windows.Forms.ToolStripMenuItem("Windows Update Shield");
+        var wuShield = new System.Windows.Forms.ToolStripMenuItem(L("Windows Update Shield", "درع تحديث Windows"));
         wuShield.Click += (_, _) => { Summon(); Post("openWuShield", new { }); };
         menu.Items.Add(wuShield);
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
 
-        var auto = new System.Windows.Forms.ToolStripMenuItem("Start with Windows") { Checked = _cfg.Settings.StartWithWindows };
+        var auto = new System.Windows.Forms.ToolStripMenuItem(L("Start with Windows", "التشغيل مع Windows")) { Checked = _cfg.Settings.StartWithWindows };
         auto.Click += (_, _) =>
         {
             _cfg.Settings.StartWithWindows = !_cfg.Settings.StartWithWindows;
@@ -2158,19 +2205,19 @@ public partial class MainWindow : Window
         };
         menu.Items.Add(auto);
 
-        var cfgDir = new System.Windows.Forms.ToolStripMenuItem("Open config folder");
+        var cfgDir = new System.Windows.Forms.ToolStripMenuItem(L("Open config folder", "فتح مجلد الإعدادات"));
         cfgDir.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Store.Dir}\"") { UseShellExecute = true });
         menu.Items.Add(cfgDir);
 
-        var feedbackItem = new System.Windows.Forms.ToolStripMenuItem("Send feedback…");
+        var feedbackItem = new System.Windows.Forms.ToolStripMenuItem(L("Send feedback…", "إرسال ملاحظات…"));
         feedbackItem.Click += (_, _) => { Summon(); Post("openFeedback", new { }); };
         menu.Items.Add(feedbackItem);
 
-        var starItem = new System.Windows.Forms.ToolStripMenuItem("★ Star on GitHub");
+        var starItem = new System.Windows.Forms.ToolStripMenuItem(L("★ Star on GitHub", "★ نجمة على GitHub"));
         starItem.Click += (_, _) => OpenExternalUrl(GithubLinks.RepoUrl);
         menu.Items.Add(starItem);
 
-        var quit = new System.Windows.Forms.ToolStripMenuItem("Quit");
+        var quit = new System.Windows.Forms.ToolStripMenuItem(L("Quit", "إنهاء"));
         quit.Click += (_, _) => Quit();
         menu.Items.Add(quit);
     }

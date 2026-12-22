@@ -327,7 +327,7 @@
       return `<div class="wiz-section">
         <div class="set"><div class="lbl"><b>${esc(t("Tidy folder", "مجلد التنظيم"))}</b><small>${esc(s.tidyFolder || "%LOCALAPPDATA%\\Elauncher\\Shortcuts")}</small></div>
           <button type="button" class="btn" id="wiz-pick-tidy">${esc(t("Change…", "تغيير…"))}</button></div>
-        <div class="set"><div class="lbl"><b>${esc(t("Watch desktop for new shortcuts", "مراقبة الاختصارات الجديدة على سطح المكتب"))}</b><small>${esc(t(`${fmtNum(deskCount)} shortcut(s) currently on your desktop.`, `يوجد حالياً ${fmtNum(deskCount)} اختصار على سطح المكتب.`))}</small></div>
+        <div class="set"><div class="lbl"><b>${esc(t("Watch desktop for new shortcuts", "مراقبة الاختصارات الجديدة على سطح المكتب"))}</b><small>${esc(t(`${fmtNum(deskCount)} shortcut(s) currently on your desktop.`, `يوجد حالياً ${EL.arCount(deskCount, "shortcut")} على سطح المكتب.`))}</small></div>
           <button type="button" class="switch ${s.watchDesktop ? "on" : ""}" data-wiz-sw="watchDesktop" role="switch" aria-checked="${!!s.watchDesktop}"></button></div>
         <div class="set"><div class="lbl"><b>${esc(t("Auto-tidy new shortcuts", "تنظيم الاختصارات الجديدة تلقائياً"))}</b><small>${esc(t("Moves installer shortcuts into Inbox automatically (always undoable).", "ينقل اختصارات المثبّتات إلى الوارد تلقائياً (قابل للتراجع دائماً)."))}</small></div>
           <button type="button" class="switch ${s.autoTidy ? "on" : ""}" data-wiz-sw="autoTidy" role="switch" aria-checked="${!!s.autoTidy}"></button></div>
@@ -351,7 +351,7 @@
             const on = upd.sources && upd.sources[m.id] !== undefined ? !!upd.sources[m.id] : m.detected;
             return `<label class="wiz-pill ${m.detected ? "det" : ""}">
               <input type="checkbox" data-wiz-pkg="${esc(m.id)}" ${on ? "checked" : ""} ${m.detected ? "" : "disabled"}>
-              <span>${esc(m.name)}</span>
+              <span>${esc(EL.loc(m.name))}</span>
               <small>${esc(m.detected ? t("detected", "مكتشف") : t("not found", "غير موجود"))}</small>
             </label>`;
           }).join("")}
@@ -375,7 +375,7 @@
         ${mods.map((m) => {
           const desc = MODULE_DESCS[m.id] || { en: m.state, ar: m.state };
           return `<div class="set">
-            <div class="lbl"><b>${esc(m.name)}</b><small>${esc(t(desc.en, desc.ar))} ${m.id === "kinlink" && EL.views.kinlink ? esc(EL.views.kinlink.moduleNote()) : ""}</small></div>
+            <div class="lbl"><b>${esc(EL.loc(m.name))}</b><small>${esc(t(desc.en, desc.ar))} ${m.id === "kinlink" && EL.views.kinlink ? esc(EL.views.kinlink.moduleNote()) : ""}</small></div>
             <button type="button" class="switch ${m.enabled ? "on" : ""}" data-wiz-mod="${esc(m.id)}" role="switch" aria-checked="${!!m.enabled}"></button>
           </div>`;
         }).join("")}
@@ -420,7 +420,7 @@
       html += `<div class="set"><div class="lbl"><b>${esc(t("Default Ask AI provider", "المزود الافتراضي لـ Ask AI"))}</b><small>${esc(t(`${fmtNum(detectedClis.length)} CLI(s) found on PATH.`, `تم العثور على ${fmtNum(detectedClis.length)} أداة في PATH.`))}</small></div>
         <select class="in" id="wiz-ask-def" style="width:auto;min-width:180px">
           ${(EL.state.askProviders || [{ id: "ollama", name: "Local (Ollama)" }]).map((p) =>
-            `<option value="${esc(p.id)}" ${(s.askBackend || "ollama") === p.id ? "selected" : ""}>${esc(p.name)}</option>`
+            `<option value="${esc(p.id)}" ${(s.askBackend || "ollama") === p.id ? "selected" : ""}>${esc(EL.loc(p.name))}</option>`
           ).join("")}
         </select></div>`;
     }

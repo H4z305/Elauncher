@@ -144,6 +144,23 @@ async function assertArabicUi(page, label) {
   }
 }
 
+// Lists English left in the Arabic UI. Skips what is data, not text: names, notes, paths, IDs, keys and code.
+const DATA = "kbd,code,pre,script,style,datalist,bdi,#wordmark,.railfoot,.nm,.nt,.pn,.pp,.gn,.gl,.in-name,.in-sub,.fb-diag,#gpuChip,.sc-row,.up-row,.wiz-pill,.up-ver,[data-set-lang]";
+const NAMES = /\b(?:Elauncher|Kinlink|Windows|Microsoft|WebView2|GitHub|Steam|Epic|TcNo|Ollama|LM Studio|OpenAI|Claude Code|Codex|Gemini|Antigravity|Defender|DPAPI|[Ww]in[Gg]et|Chocolatey|Scoop|Cargo|Astral|[Tt]opgrade(?:-rs)?|Everything|onedrive|python|p?npm|pip|Windows Update|Win|Mica|Acrylic|Markdown|Wi-Fi|Bluetooth|Home|Pro|Enterprise|Core|EditionID|WindowsUpdateClient|wuauserv|UsoSvc|WaaSMedicSvc|SHA-256|GPU|CPU|CLIs?|MCP|API|HTTP|URL|UAC|RTL|PATH|JSON|Ctrl|Alt|Shift|Enter|Esc|Space|Comma|Click)\b|\S*[\\/%@:]\S*|\S+\.\w+|-\w+/g;
+async function leftoverEnglish(page) {
+  return page.evaluate(([skip, names]) => {
+    const re = new RegExp(names, "g"), found = new Set();
+    const check = (text) => { if (/[A-Za-z]{3,}/.test(String(text || "").replace(re, " "))) found.add(text.trim().slice(0, 120)); };
+    const shown = (el) => el && el.offsetParent !== null && !el.closest(skip);
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (shown(walk.currentNode.parentElement)) check(walk.currentNode.data);
+    for (const attr of ["title", "aria-label", "placeholder"]) {
+      for (const el of document.querySelectorAll(`[${attr}]`)) if (shown(el) && !el.closest(".card,.poster,input")) check(el.getAttribute(attr));
+    }
+    return [...found];
+  }, [DATA, NAMES.source]);
+}
+
 async function assertLayoutHealthy(page, label) {
   const info = await page.evaluate(() => {
     const overflowX = document.documentElement.scrollWidth - window.innerWidth;
@@ -204,6 +221,27 @@ async function setLook(page, preset, language) {
     window.EL.views.wizard.applyDirectionAndTheme();
     window.EL.render();
   }, [preset, language]);
+}
+
+// The window's Mica backdrop is not part of the page, so a page screenshot of our see-through theme comes out
+// see-through as well. For the capture only, paint the plain colour Windows uses for that backdrop behind the page.
+const BACKDROP = `html.glass { background: #202020 !important; } html.glass[data-scheme="light"] { background: #f3f3f3 !important; }`;
+
+// Saves a screenshot and fails if any pixel is not fully opaque: a viewer would show its own background through it.
+async function saveScreenshot(page, take, options) {
+  const png = await take({ ...options, style: BACKDROP });
+  const alpha = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    canvas.drawImage(image, 0, 0);
+    const { data } = canvas.getImageData(0, 0, image.width, image.height);
+    let lowest = 255;
+    for (let i = 3; i < data.length; i += 4) if (data[i] < lowest) lowest = data[i];
+    return lowest;
+  }, png.toString("base64"));
+  if (alpha < 255) throw new Error(`${path.basename(options.path)} is see-through (lowest alpha ${alpha})`);
+  return png;
 }
 
 // Walks the workspace builder: questions, "other" text, pipeline layout, plan, apply, health, undo.
@@ -316,6 +354,9 @@ async function main() {
       }
     }
     page = await findLauncherPage(browser);
+
+    const take = page.screenshot.bind(page);
+    page.screenshot = (options) => saveScreenshot(page, take, options);
 
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -603,11 +644,69 @@ async function main() {
     await page.screenshot({ path: path.join(opts.outDir, "ar-settings.png") });
     shots.push("ar-settings.png");
 
+    // 3b. No English left behind, on every view, menu and dialog that shows our own text
+    const click = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const english = [];
+    const noEnglish = async (label) => {
+      await page.waitForTimeout(250);
+      for (const text of await leftoverEnglish(page)) english.push(`[${label}] ${text}`);
+    };
+    for (const tab of await page.$$eval("[data-set-tab]", (b) => b.map((x) => x.dataset.setTab))) {
+      await click(`#set-tab-${tab}`);
+      if (tab !== "credits") await noEnglish(`settings-${tab}`);
+    }
+    await click("#set-back");
+    for (const view of ["home", "all", "games", "actions", "organize", "scanner", "updates"]) {
+      await click(`#rail .tab[data-view="${view}"]`);
+      if (view === "actions") await page.waitForSelector("#main .card", { timeout: 15000 });
+      await noEnglish(view);
+    }
+    await page.evaluate(() => window.EL.views.wushield.openModal());
+    await page.waitForSelector("#wu-modal-content .wu-body", { timeout: 15000 });
+    await noEnglish("wushield");
+    await page.evaluate(() => window.EL.closeModal());
+    await click('#rail .tab[data-view="all"]');
+    await page.evaluate(() => document.querySelector("#main .card").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 300, clientY: 300 })));
+    await noEnglish("app-menu");
+    await click('#ctx [data-c="edit"]');
+    await noEnglish("editor");
+    await page.selectOption("#ed-kind", "group");
+    await click("#ed-additem");
+    await noEnglish("editor-group");
+    await page.evaluate(() => window.EL.closeModal());
+    for (const [label, open] of [["add", () => document.querySelector("#btnAdd").click()], ["import", () => window.EL.openImport()], ["feedback", () => window.EL.openFeedback()]]) {
+      await page.evaluate(open);
+      await noEnglish(label);
+      await page.evaluate(() => window.EL.closeModal());
+    }
+    if (english.length) throw new Error(`English left in the Arabic UI:\n  ${[...new Set(english)].join("\n  ")}`);
+
     if (consoleErrors.length > 0 || pageErrors.length > 0) {
       throw new Error(
         `Console/page errors detected:\nconsole: ${JSON.stringify(consoleErrors)}\npage: ${JSON.stringify(pageErrors)}`
       );
     }
+
+    // 4. Hidden in the tray the page pauses, yet a change from outside still reaches it, and it comes back on Home.
+    await page.evaluate(() => {
+      let last = Date.now();
+      window.__gap = 0;   // the longest silence of a timer that is otherwise only slowed to once a second while hidden
+      setInterval(() => { window.__gap = Math.max(window.__gap, Date.now() - last); last = Date.now(); }, 100);
+      window.EL.send("hide", {});
+    });
+    await browser.close();   // disconnects only; a connected debugger keeps the page awake
+    page = null;
+    await new Promise((r) => setTimeout(r, 12000));
+    const launcher = (args) => spawnSync(opts.exe, args, { env: { ...process.env, ELAUNCHER_DATA: tempDataDir }, encoding: "utf8", timeout: 15000 });
+    const pin = launcher(["--pin", "wiztree"]);
+    if (pin.status !== 0) throw new Error(`--pin failed while hidden: ${pin.stdout}${pin.stderr}`);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    page = await findLauncherPage(browser);
+    const rested = await page.waitForFunction(() => window.EL.state.cfg.apps.find((a) => a.id === "wiztree").pinned && window.__gap, null, { timeout: 10000 });
+    const gap = await rested.jsonValue();
+    if (gap < 3000) throw new Error(`The page kept running in the tray (longest pause ${gap} ms)`);
+    launcher([]);
+    await page.waitForFunction(() => document.visibilityState === "visible" && window.EL.state.view === "home", null, { timeout: 10000 });
 
     // Ask the launcher to quit cleanly via its bridge, then close CDP.
     const pid = child.pid;
@@ -643,7 +742,7 @@ async function main() {
     if (browser) await browser.close().catch(() => {});
     if (child && child.exitCode === null) killPidTree(child.pid);
     try {
-      fs.rmSync(tempDataDir, { recursive: true, force: true });
+      fs.rmSync(tempDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     } catch {}
   }
 }

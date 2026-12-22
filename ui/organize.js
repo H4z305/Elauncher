@@ -93,7 +93,7 @@
       <div class="org-toolbar">
         <button type="button" class="btn" id="org-run-rules" ${orgState.analyzing ? "disabled" : ""}>${esc(t("Analyse with Rules", "تحليل بالقواعد"))}</button>
         <select class="in sc-select" id="org-prov" aria-label="${esc(t("AI provider", "مزود الذكاء"))}">
-          ${askList.map((p) => `<option value="${esc(p.id)}" ${activeProvId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+          ${askList.map((p) => `<option value="${esc(p.id)}" ${activeProvId === p.id ? "selected" : ""}>${esc(EL.loc(p.name))}</option>`).join("")}
         </select>
         <button type="button" class="btn primary" id="org-run-ai" ${orgState.analyzing ? "disabled" : ""}>${esc(orgState.analyzing ? t("Analysing…", "جارٍ التحليل…") : t("Analyse with AI", "تحليل بالذكاء"))}</button>
         ${plan && plan.usedAi ? `<span class="chip ok">${esc((usedProvObj && usedProvObj.name) || plan.aiProviderId || "AI")}</span>` : ""}
@@ -162,7 +162,7 @@
               <label>
                 <input type="checkbox" data-org-grp="${idx}" ${on ? "checked" : ""}>
                 <span class="in-name">▦ ${esc(g.name)}</span>
-                <span class="chip dim">${esc(g.cat)}</span>
+                <span class="chip dim">${esc(EL.loc(g.cat))}</span>
               </label>
               <span class="in-sub">${esc((g.memberNames || []).join(" · "))}</span>
             </div>`;
@@ -329,7 +329,7 @@
       orgState.plan = null;
       EL.toast(t(
         `Organised ${fmtNum(data.updatedApps)} app(s), ${fmtNum(data.createdGroups)} group(s), ${fmtNum(data.tidiedShortcuts)} shortcut(s)`,
-        `تم تنظيم ${fmtNum(data.updatedApps)} تطبيق و ${fmtNum(data.createdGroups)} مجموعة و ${fmtNum(data.tidiedShortcuts)} اختصار`
+        `تم تنظيم ${EL.arCount(data.updatedApps, "app", true)} و ${fmtNum(data.createdGroups)} مجموعة و ${EL.arCount(data.tidiedShortcuts, "shortcut", true)}`
       ));
       if (EL.state.view === "organize") EL.render();
       return;

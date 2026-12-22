@@ -110,7 +110,7 @@
           <div class="ico"><span class="fdot ${p.status === "ok" ? "up" : "off"}"></span></div>
           <div class="meta">
             <div class="nm">${esc(p.name)}</div>
-            <div class="nt">${esc(p.target)}${p.id === "ollama-http" && snap.ollamaAvailable ? ` · ${fmtNum((snap.ollamaModels || []).length)} ${esc(t("model(s)", "نموذج"))}` : ""}${p.version ? ` · v${esc(p.version)}` : ""}</div>
+            <div class="nt">${esc(p.target)}${p.id === "ollama-http" && snap.ollamaAvailable ? ` · ${esc(t(`${fmtNum((snap.ollamaModels || []).length)} model(s)`, EL.arCount((snap.ollamaModels || []).length, "model")))}` : ""}${p.version ? ` · v${esc(p.version)}` : ""}</div>
           </div>
           <div class="badge fa">
             ${p.id === "ollama-http" && snap.ollamaAvailable ? `<button type="button" class="btn small" data-ai-ver="ollama-http" ${aiState.checkingId === "ollama-http" ? "disabled" : ""}>${esc(p.version ? t("Recheck", "إعادة فحص") : t("Check version", "فحص الإصدار"))}</button>` : ""}
@@ -129,12 +129,12 @@
         <div class="row2">
           <label class="f"><span>${esc(t("DEFAULT ASK (?)", "الافتراضي لـ (?)"))}</span>
             <select class="in" id="ai-def-ask">
-              ${askList.map((p) => `<option value="${esc(p.id)}" ${(aiCfg.defaultAsk || s.askBackend || "ollama") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+              ${askList.map((p) => `<option value="${esc(p.id)}" ${(aiCfg.defaultAsk || s.askBackend || "ollama") === p.id ? "selected" : ""}>${esc(EL.loc(p.name))}</option>`).join("")}
             </select></label>
           <label class="f"><span>${esc(t("DEEP ASK (??)", "المتقدم لـ (??)"))}</span>
             <select class="in" id="ai-deep-ask">
               <option value="">${esc(t("Auto (pack / secondary)", "تلقائي"))}</option>
-              ${askList.map((p) => `<option value="${esc(p.id)}" ${(aiCfg.deepAsk || "") === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+              ${askList.map((p) => `<option value="${esc(p.id)}" ${(aiCfg.deepAsk || "") === p.id ? "selected" : ""}>${esc(EL.loc(p.name))}</option>`).join("")}
             </select></label>
         </div>
         <div class="row2">

@@ -123,6 +123,9 @@ public partial class App : Application
             return;
         }
 
+        // WPF only draws the empty window behind the page, so a graphics device of its own is wasted memory.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         bool tray = e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         bool dev = e.Args.Contains("--devtools", StringComparer.OrdinalIgnoreCase);
 

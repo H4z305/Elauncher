@@ -284,7 +284,7 @@
       ? (sum.activeRow
           ? t(`Updating ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} of ${fmtNum(sum.total)} — ${sum.activeRow.name}`,
               `جارٍ التحديث ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} من ${fmtNum(sum.total)} — ${sum.activeRow.name}`)
-          : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${fmtNum(sum.total)} برنامج…`))
+          : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${EL.arCount(sum.total, "program", true)}…`))
       : t(`Progress summary: ${fmtNum(sum.done)}/${fmtNum(sum.total)} updated`, `ملخص التقدم: تم تحديث ${fmtNum(sum.done)}/${fmtNum(sum.total)}`);
 
     return `<div class="up-trk-card" id="up-tracker-card">
@@ -309,7 +309,7 @@
               <div class="up-trk-info">
                 <b>${esc(r.name)}</b>
                 <span class="chip dim">${esc(r.source)}</span>
-                <span class="up-ver">${esc(r.current)} → <b>${esc(r.available)}</b></span>
+                <span class="up-ver">${esc(EL.loc(r.current))} → <b>${esc(r.available)}</b></span>
               </div>
               <div class="up-trk-right">
                 <span class="up-trk-detail" data-trk-detail>${esc(r.detail || "")}</span>
@@ -334,7 +334,7 @@
         ? (sum.activeRow
             ? t(`Updating ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} of ${fmtNum(sum.total)} — ${sum.activeRow.name}`,
                 `جارٍ التحديث ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} من ${fmtNum(sum.total)} — ${sum.activeRow.name}`)
-            : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${fmtNum(sum.total)} برنامج…`))
+            : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${EL.arCount(sum.total, "program", true)}…`))
         : t(`Progress summary: ${fmtNum(sum.done)}/${fmtNum(sum.total)} updated`, `ملخص التقدم: تم تحديث ${fmtNum(sum.done)}/${fmtNum(sum.total)}`);
     }
     if (ovCounts) ovCounts.textContent = `${fmtNum(sum.pct)}% · ✓ ${fmtNum(sum.done)}${sum.failed ? ` · ✗ ${fmtNum(sum.failed)}` : ""}`;
@@ -458,7 +458,7 @@
               <input type="checkbox" data-ms-rule="${esc(r.rule)}" ${r.blocked ? "checked" : ""}>
               <span class="in-name">${esc(r.name)}</span>
               <span class="chip dim">${esc(r.rule)}</span>
-              ${r.available ? `<span class="up-ver">${esc(r.current)} → <b>${esc(r.available)}</b></span>` : `<span class="chip dim">${esc(r.source)}</span>`}
+              ${r.available ? `<span class="up-ver">${esc(EL.loc(r.current))} → <b>${esc(r.available)}</b></span>` : `<span class="chip dim">${esc(r.source)}</span>`}
               ${r.blocked ? `<span class="chip warn">${esc(t("blocked", "محظور"))}</span>` : ""}
             </label>
           </div>`).join("")}
@@ -571,7 +571,7 @@
           `تم منع ${fmtNum(blocked)} محاولة إعادة تشغيل من المثبت. لن يُعاد تشغيل الجهاز دون موافقتك.`)
       : applySummary
         ? t(`Updated ${fmtNum(okCount)} package(s)${failCount ? ` (${fmtNum(failCount)} failed)` : ""}. Do you want to restart your PC now or keep working?`,
-            `تم تحديث ${fmtNum(okCount)} حزمة${failCount ? ` (${fmtNum(failCount)} فشل)` : ""}. هل تريد إعادة تشغيل الجهاز الآن أم المتابعة؟`)
+            `تم تحديث ${EL.arCount(okCount, "package", true)}${failCount ? ` (${fmtNum(failCount)} فشل)` : ""}. هل تريد إعادة تشغيل الجهاز الآن أم المتابعة؟`)
         : t("An updater requested a system restart. Do you want to restart now or keep working?",
             "طلب أحد البرامج إعادة تشغيل النظام. هل تريد إعادة التشغيل الآن أم المتابعة؟");
 
@@ -632,7 +632,7 @@
         <b>${esc(t("Setup Updater", "محدّث النظام"))}</b>
         <span>${esc(t(`${fmtNum(eligible.length)} pending`, `${fmtNum(eligible.length)} متاح للتحديث`))}</span>
         <button type="button" class="btn small" id="up-startup-open">${esc(t("Startup apps…", "تطبيقات بدء التشغيل…"))}</button>
-        <button type="button" class="btn small" id="up-wu-open">${esc(wuStatus ? `🛡 ${wuStatus.classification}` : t("WU Shield", "درع تحديث Windows"))}</button>
+        <button type="button" class="btn small" id="up-wu-open">${esc(wuStatus ? `🛡 ${EL.loc(wuStatus.classification)}` : t("WU Shield", "درع تحديث Windows"))}</button>
         <button type="button" class="btn small" id="up-rescan" ${upState.loading || upState.applying ? "disabled" : ""}>${esc(upState.loading ? t("Scanning…", "جارٍ الفحص…") : t("Scan updates", "فحص التحديثات"))}</button>
       </div>`;
 
@@ -642,7 +642,7 @@
         <select class="in sc-select" id="up-src" aria-label="${esc(t("Filter by source", "تصفية حسب المصدر"))}">
           <option value="all" ${upState.filterSrc === "all" ? "selected" : ""}>${esc(t("All sources", "كل المصادر"))}</option>
           ${upState.sources.filter((s) => s.detected && s.enabled).map((s) =>
-            `<option value="${esc(s.id)}" ${upState.filterSrc === s.id ? "selected" : ""}>${esc(s.name)}</option>`
+            `<option value="${esc(s.id)}" ${upState.filterSrc === s.id ? "selected" : ""}>${esc(EL.loc(s.name))}</option>`
           ).join("")}
         </select>
         <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-only-ms" ${upState.onlyMicrosoft ? "checked" : ""}> ${esc(t(`Microsoft only (${fmtNum(msCount)})`, `مايكروسوفت فقط (${fmtNum(msCount)})`))}</label>
@@ -651,9 +651,9 @@
 
     if (upState.sources.length) {
       html += `<div class="up-sources">${upState.sources.map((s) =>
-        `<label class="wiz-pill ${s.detected ? "det" : ""}" title="${esc(s.detected ? s.name : t("Not installed on PATH", "غير مثبت"))}">
+        `<label class="wiz-pill ${s.detected ? "det" : ""}" title="${esc(s.detected ? EL.loc(s.name) : t("Not installed on PATH", "غير مثبت"))}">
           <input type="checkbox" data-up-src-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""} ${!s.detected || upState.applying ? "disabled" : ""}>
-          <span>${esc(s.name)}</span>
+          <span>${esc(EL.loc(s.name))}</span>
           ${!s.detected ? `<small>${esc(t("absent", "غير موجود"))}</small>` : ""}
         </label>`
       ).join("")}</div>`;
@@ -706,7 +706,7 @@
       for (const [src, list] of grouped.entries()) {
         const srcMeta = upState.sources.find((s) => s.id === src);
         html += `<div class="up-group">
-          <div class="up-ghead"><b>${esc(srcMeta ? srcMeta.name : src)}</b><span>${fmtNum(list.length)}</span></div>
+          <div class="up-ghead"><b>${esc(EL.loc(srcMeta ? srcMeta.name : src))}</b><span>${fmtNum(list.length)}</span></div>
           <div class="implist">`;
 
         for (const it of list) {
@@ -715,7 +715,7 @@
           const disabled = it.excluded || it.held || upState.applying;
           const flags = (it.flags || []).map((f) => {
             const cls = f === "app-running" || f === "reboot-likely" || f === "dev-runtime" ? "warn" : "";
-            return `<span class="chip ${cls}">${esc(f)}</span>`;
+            return `<span class="chip ${cls}">${esc(EL.loc(f))}</span>`;
           }).join("");
           const adminChip = it.needsAdmin ? `<span class="chip">UAC</span>` : "";
           const holdChip = it.held ? `<span class="chip warn">${esc(t(`held v${it.heldMajor}`, `مثبت v${it.heldMajor}`))}</span>` : "";
@@ -733,7 +733,7 @@
               <input type="checkbox" data-up-key="${esc(k)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
               <span class="in-name">${esc(it.name)}</span>
               <span class="chip dim">${esc(it.id)}</span>
-              <span class="up-ver">${esc(it.current)} → <b>${esc(it.available)}</b></span>
+              <span class="up-ver">${esc(EL.loc(it.current))} → <b>${esc(it.available)}</b></span>
               ${msChip}${adminChip}${flags}${holdChip}${exclChip}${failChip}
             </label>
             <div class="up-row-acts">
@@ -1258,7 +1258,7 @@
         EL.toast(t(`Updates stopped (${fmtNum(data.okCount || 0)} updated)${closedNote}`, `تم إيقاف التحديثات (${fmtNum(data.okCount || 0)} محدّث)${closedNote}`), true);
       } else {
         EL.toast((data.ok
-          ? t(`Updated ${fmtNum(data.okCount || 0)} package(s)`, `تم تحديث ${fmtNum(data.okCount || 0)} حزمة`)
+          ? t(`Updated ${fmtNum(data.okCount || 0)} package(s)`, `تم تحديث ${EL.arCount(data.okCount || 0, "package", true)}`)
           : t(`Finished with ${fmtNum(data.failCount || 0)} failure(s)`, `انتهى مع ${fmtNum(data.failCount || 0)} فشل`)) + closedNote, !data.ok);
       }
       EL.render();

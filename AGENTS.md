@@ -6,12 +6,13 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 
 ---
 
-## Quick Status (`v2.0.7`)
+## Quick Status (`v2.1.0`)
 
 - **Target framework:** `net10.0-windows10.0.19041.0` (`UseWPF`, x64/portable per-user install under `%LOCALAPPDATA%\Programs\Elauncher\`)
 - **App data:** `%APPDATA%\Elauncher\` (`config.json` v2 schema, DPAPI `secrets.bin`, `backups\`, `logs\`, `packs\`, `wushield\`, `organise-undo.json`; overrideable via `ELAUNCHER_DATA`)
 - **Local state:** `%LOCALAPPDATA%\Elauncher\` (`Shortcuts\`, `Notes\`, `jobs\`, `icons\`, `webview\`)
-- **Latest shipped features through `v2.0.7`:**
+- **Latest shipped features through `v2.1.0`:**
+  - Resting in the tray (`docs/memory.md`), complete Arabic UI (`ui/ar.js`), theme-aware window backdrop, live Kinlink tile, and a working workspace builder. Release notes: `docs/releases/2.1.0.md`
   - Taskbar-visible main window + minimize-to-tray default + contextual Spotlight pin (`hideOnBlur` mode)
   - Inline calculator & currency converter (`Core\CurrencyRates.cs`)
   - Setup Updater (`winget`, `choco`, `npm`, `pnpm`, `rustup`, `cargo`, `uv`, `pip`, `scoop`, `Windows Update`) + Startup Apps manager + Installer Auto-Launch Guard + RestartGuard (`Core\RestartGuard.cs`) + `onedrive`/`python` default blocklist
@@ -51,11 +52,13 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 ### `ui/`
 Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
 - `app.js` (core state, WebView2 bridge, grid/list/spotlight, context menus, feedback modal)
+- `ar.js` (Arabic for built-in names and host messages via `EL.loc`, and counted nouns via `EL.arCount`; other text sits inline as `tr("…", "…")` / `t("…", "…")`)
 - `themes.js`, `settings.js`, `scanner.js`, `uninstall.js`, `updates.js`, `wushield.js`, `organize.js`, `ai.js`, `apps.js`, `services.js`, `wizard.js`, `kinlink.js`, `style.css`
 
 ### `tests/` & `tools/`
 - `tests/EmilyLauncher.Tests/` — 160+ xUnit tests (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
-- `tools/verify-v2.ps1` — canonical 8-stage release & CI gate
+- `tools/verify-v2.ps1` — canonical 9-stage release & CI gate
+- `tools/measure-memory.ps1` — RAM, reserved memory, CPU and hotkey time of an isolated copy; `-Gate` is stage 9. Results and what was tried: `docs/memory.md`
 - `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes). It talks to `tests/fixtures/kl-stub.mjs`, never to an installed Kinlink; `--engine <kl.exe>` runs the workspace builder part against a real engine
 - `tools/contrast-check.mjs` — checks all 64 theme text/background color pairs against WCAG AA (`>= 4.5:1`)
 - `tools/check-universal.ps1` — enforces zero personal paths, emails, IPs, or blocked patterns across core code, UI, and docs
@@ -74,6 +77,8 @@ Do not weaken any of these:
 6. **Non-Blocking Saves:** `MainWindow` UI updates can come from background threads; mutate/save config cleanly via Dispatcher / `SaveCatalog`.
 7. **Live State Safety:** Isolated tests and CDP smoke scripts MUST override `ELAUNCHER_DATA` to a temporary directory — never mutate `%APPDATA%\Elauncher\config.json` or `secrets.bin` during verification.
 
+8. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden.
+
 ---
 
 ## Standard Development, Build & Release Workflow
@@ -82,7 +87,7 @@ Do not weaken any of these:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-v2.ps1
 ```
-This runs all 8 gates:
+This runs all 9 gates:
 1. `dotnet build -c Release` (`0` warnings, `0` errors)
 2. `tools\check-universal.ps1` (`0` personal references)
 3. `node --check ui\*.js` + `node tools\contrast-check.mjs` (WCAG AA)
@@ -90,13 +95,14 @@ This runs all 8 gates:
 5. `.\build.ps1 -NoShortcut`
 6. Isolated fresh-profile CLI checks (`--selftest`, `--modules`, `--scan`, `--updates`, `--wu-status`, `--ai`, `--elevated` injection gate)
 7. Isolated config migration & pack parity checks
-8. Playwright CDP UI smoke (`tools\cdp-smoke.mjs`, `0` console/page errors, live config SHA-256 unchanged)
+8. Playwright CDP UI smoke (`tools\cdp-smoke.mjs`, `0` console/page errors, no English left in the Arabic UI, no see-through screenshots, live config SHA-256 unchanged)
+9. Memory budget (`tools\measure-memory.ps1 -Gate`: open, in the tray, and the time to come back)
 
 ### 2. Bump version & package installer
 Update version strings together before packaging:
 - `EmilyLauncher.csproj` (`<Version>`, `<AssemblyVersion>`, `<FileVersion>`)
 - `installer\Elauncher.iss` (`AppVersion`, `AppNumericVersion`)
-- `Updater.cs`, `README.md`, `ROADMAP.md`
+- `Updater.cs`, `README.md`, `ROADMAP.md`, `docs/releases/X.Y.Z.md` (new file)
 - `ui\app.js` and `ui\settings.js` (fallback & preview version strings)
 
 Then package:
@@ -106,7 +112,7 @@ Then package:
 This builds `dist\Elauncher.exe`, compiles `releases\Elauncher-Setup-X.Y.Z.exe` via Inno Setup 6, and writes `releases\latest.json` plus `releases\SHA256SUMS.txt`.
 
 ### 3. Publish GitHub Release
-- Write release notes to a temp file and pass `--notes-file` to `gh release create` (never inline PowerShell multi-line double-quoted strings).
+- Copy `docs/releases/X.Y.Z.md` to a temp file, add the checksums, and pass it as `--notes-file` to `gh release create` (never inline PowerShell multi-line double-quoted strings).
 - Include the exact `SHA-256` checksums from `releases\SHA256SUMS.txt` in the release notes and upload **all three** release assets:
   - `releases\Elauncher-Setup-X.Y.Z.exe`
   - `releases\latest.json`
