@@ -2540,9 +2540,15 @@
     },
     updateStatus(d) {
       state.update = d;
-      const line = document.querySelector("#up-status"); if (line) line.textContent = updateLine();
+      const line = document.querySelector("#up-status");
+      if (line) {
+        line.textContent = !d ? tr("Not checked yet this session.", "لم يتم الفحص بعد في هذه الجلسة.")
+          : d.error ? tr("Check failed: ", "فشل الفحص: ") + d.error
+          : d.available ? tr(`v${d.latest} is available`, `يتوفر الإصدار ${d.latest}`)
+          : tr(`Up to date (${d.checkedAt || ""})`, `محدّث (${d.checkedAt || ""})`);
+      }
       const btn = document.querySelector("#up-install");
-      if (btn) { btn.hidden = !d.available; btn.textContent = "Install " + d.latest; }
+      if (btn) { btn.hidden = !d.available; btn.textContent = tr("Install ", "تثبيت ") + d.latest; }
       renderChips();
       if (d.available && !d.manual) {
         toast(tr(`Elauncher v${d.latest} is ready`, `يتوفر الإصدار v${d.latest}`), false, { label: tr("Install", "تثبيت"), fn: () => send("installUpdate") });
@@ -2869,7 +2875,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.0.4"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.0.5"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -3188,7 +3194,7 @@
   if (!window.EL.settings) window.EL.settings = {};
   Object.assign(window.EL, {
     PREVIEW, state, send, mod, $, esc, toast, openModal, closeModal, confirmModal, render,
-    applyAccent, fmtHotkey, commit, openImport, undoImport, activateProfile, resetCatalog, openSettings,
+    applyAccent, fmtHotkey, commit, normalizeCfg, openImport, undoImport, activateProfile, resetCatalog, openSettings,
     openFeedback, openRepoUrl, starRepo, GITHUB_REPO_URL, GITHUB_ISSUES_URL, GITHUB_RELEASES_URL,
     catOrder, catStyle, defaultRail, ensureRail, RAIL_OPTIONAL_TABS, moveCategory, renameCategory, openRenameCategory,
     toggleRailCategory, resetRail,
@@ -3208,12 +3214,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.4", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.5", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.4", latest: "2.0.4", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.0.5", latest: "2.0.5", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

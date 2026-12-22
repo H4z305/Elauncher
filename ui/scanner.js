@@ -133,11 +133,15 @@
     }
 
     if (data.event === "added") {
-      if (data.config) EL.state.cfg = data.config;
+      if (data.config) {
+        const norm = EL.normalizeCfg ? EL.normalizeCfg(data.config) : data.config;
+        EL.state.cfg = norm;
+        EL.state.ownerPins = Object.fromEntries((norm.apps || []).map((a) => [a.id, !!a.pinned]));
+      }
       EL.toast(t(`Added ${fmtNum(data.added)} program(s) to launcher`, `تمت إضافة ${fmtNum(data.added)} برنامج إلى المشغّل`));
       scanState.selectedKeys.clear();
-      // Mark newly added items as inCatalog
       startScan({ keepSelection: true, withWinget: false });
+      EL.render();
     }
   }
 

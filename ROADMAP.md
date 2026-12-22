@@ -1,6 +1,6 @@
 # Elauncher Roadmap
 
-Current release: **v2.0.4** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
+Current release: **v2.0.5** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
 
 ## Shipped in v2
 

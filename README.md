@@ -45,7 +45,7 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 
 ## Install
 
-1. Download **`Elauncher-Setup-2.0.4.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
+1. Download **`Elauncher-Setup-2.0.5.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
 2. Run the per-user installer (no administrator privileges required, installs to `%LOCALAPPDATA%\Programs\Elauncher`, Start Menu shortcut only — keeps your desktop clean).
 3. Prerequisite: **.NET 10 Desktop Runtime (x64)** (the installer prompts if missing).
 

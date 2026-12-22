@@ -94,8 +94,7 @@ internal sealed class CliPathSource : IProgramSource
     {
         return Task.Run<IReadOnlyList<ProgramRecord>>(() =>
         {
-            var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? "";
-            var dirs = pathEnv.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var dirs = Catalog.GetEffectivePathDirs();
             var seenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var list = new List<ProgramRecord>();

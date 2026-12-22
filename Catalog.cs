@@ -37,9 +37,78 @@ internal static class Catalog
         return false;
     }
 
-    public static string? OnPath(string file)
+    public static IReadOnlyList<string> GetEffectivePathDirs(
+        string? processPath = null,
+        string? userPath = null,
+        string? machinePath = null,
+        string? userProfile = null,
+        string? appData = null,
+        string? localAppData = null)
     {
-        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var dirs = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddChunk(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var expanded = Expand(part.Trim('"')).Trim();
+                if (expanded.Length == 0) continue;
+                try
+                {
+                    var full = Path.GetFullPath(expanded);
+                    if (seen.Add(full)) dirs.Add(full);
+                }
+                catch
+                {
+                    if (seen.Add(expanded)) dirs.Add(expanded);
+                }
+            }
+        }
+
+        // Read process PATH plus full User/Machine registry PATH (Windows Explorer truncates >4 KB PATH
+        // and lags behind post-logon edits) and standard user CLI install directories.
+        AddChunk(processPath ?? Environment.GetEnvironmentVariable("PATH"));
+        AddChunk(userPath ?? SafeGetEnvVar("PATH", EnvironmentVariableTarget.User));
+        AddChunk(machinePath ?? SafeGetEnvVar("PATH", EnvironmentVariableTarget.Machine));
+
+        var home = userProfile ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var roaming = appData ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var local = localAppData ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        foreach (var extra in new[]
+        {
+            string.IsNullOrWhiteSpace(home) ? "" : Path.Combine(home, ".local", "bin"),
+            string.IsNullOrWhiteSpace(roaming) ? "" : Path.Combine(roaming, "npm"),
+            string.IsNullOrWhiteSpace(local) ? "" : Path.Combine(local, "pnpm"),
+            string.IsNullOrWhiteSpace(home) ? "" : Path.Combine(home, ".cargo", "bin"),
+            string.IsNullOrWhiteSpace(local) ? "" : Path.Combine(local, "Programs", "Ollama"),
+            string.IsNullOrWhiteSpace(local) ? "" : Path.Combine(local, "Microsoft", "WinGet", "Links"),
+            string.IsNullOrWhiteSpace(local) ? "" : Path.Combine(local, "Programs", "orca", "resources", "bin"),
+            string.IsNullOrWhiteSpace(local) ? "" : Path.Combine(local, "agy", "bin"),
+        })
+        {
+            if (string.IsNullOrWhiteSpace(extra)) continue;
+            try
+            {
+                var full = Path.GetFullPath(extra);
+                if (Directory.Exists(full) && seen.Add(full)) dirs.Add(full);
+            }
+            catch { }
+        }
+
+        return dirs;
+    }
+
+    private static string? SafeGetEnvVar(string name, EnvironmentVariableTarget target)
+    {
+        try { return Environment.GetEnvironmentVariable(name, target); }
+        catch { return null; }
+    }
+
+    public static string? OnPath(string file, IEnumerable<string>? dirsOverride = null)
+    {
+        var dirs = dirsOverride ?? GetEffectivePathDirs();
         var exts = Path.HasExtension(file)
             ? new[] { "" }
             : new[] { ".exe", ".cmd", ".bat", ".com", "" };

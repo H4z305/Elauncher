@@ -234,7 +234,7 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.4")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.5")}</span>
           <div class="settings-nav-links">
             <button type="button" class="btn small" id="set-nav-fb">${esc(t("Feedback", "ملاحظات"))}</button>
             <button type="button" class="btn small" id="set-nav-star">${esc(t("★ Star", "★ نجمة"))}</button>
@@ -664,7 +664,7 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.4")}</b><small id="up-status">${esc(upLine)}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.5")}</b><small id="up-status">${esc(upLine)}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
           <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>

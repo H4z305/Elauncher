@@ -824,6 +824,8 @@ public partial class MainWindow : Window
 
     private bool SaveCatalog()
     {
+        if (Dispatcher.CheckAccess()) _saveTimer.Stop();
+        else if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(() => _saveTimer.Stop()));
         var ok = Store.Save(_cfg);
         PublishPersistence();
         return ok;
@@ -831,6 +833,12 @@ public partial class MainWindow : Window
 
     private void ScheduleSave()
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(new Action(ScheduleSave));
+            return;
+        }
         Store.MarkDirty();
         PublishPersistence();
         _saveTimer.Stop(); _saveTimer.Start();
@@ -1376,23 +1384,31 @@ public partial class MainWindow : Window
         var res = await _modules.Route(module, verb, args);
         if (module == "services" && verb is "approvePack" or "togglePack" or "removePack")
         {
+            SaveCatalog();
             SyncBrandUi();
             PostInitMeta();
             if (verb == "approvePack") Post("meta", new { config = _cfg });
         }
         else if (module == "scanner" && (verb == "addSelected" || verb == "uninstallClean"))
         {
+            SaveCatalog();
             Post("meta", new { config = _cfg });
             _ = RefreshIconsAndRepair();
         }
-        else if (module == "updater" && verb == "apply")
+        else if (module == "updater" && verb is "apply" or "blocklistAdd" or "blocklistRemove" or "blocklistAddMany" or "setSource" or "setCadence" or "setPreventAutoRestart" or "setPreventAutoLaunch")
         {
-            Post("meta", new { config = _cfg });
-            _ = ReportDesktop();
+            SaveCatalog();
+            if (verb == "apply")
+            {
+                Post("meta", new { config = _cfg });
+                _ = ReportDesktop();
+            }
         }
         else if (module == "ai")
         {
-            if (verb is "saveEndpoint" or "removeEndpoint" or "setDefaults")
+            if (verb is "saveEndpoint" or "removeEndpoint" or "setDefaults" or "applyOrganize" or "undoOrganize")
+                SaveCatalog();
+            if (verb is "status" or "detect" or "checkVersion" or "saveEndpoint" or "removeEndpoint" or "setDefaults")
                 PostInitMeta();
             if (verb is "applyOrganize" or "undoOrganize")
             {
