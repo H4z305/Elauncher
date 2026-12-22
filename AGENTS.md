@@ -45,7 +45,8 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 - `Ai/` — `AiHub.cs`, `Organizer.cs`, `Providers\` (`Cli`, `Ollama`, `OpenAiCompatible`, `Pack`)
 - `WuShield/` — `WuShield.cs` (edition-aware Windows Update policies + snapshots + `.reg` revert)
 - `Services/` — `ServicesModule.cs` (runs pack-defined local services)
-- `Onboard/`, `Kinlink/`
+- `Onboard/` — runs `kl onboard` for the setup wizard's workspace builder; the questions come from the engine, `ui/wizard.js` only holds the labels
+- `Kinlink/` — read-only Home tile. `KinlinkTile.cs` is the only reader of `kl tile` v1 output (typed, bounded, allowlisted). `kinlink.exe --open` is passed only for an allowlisted screen and only after `tile` has answered; approvals and searches stay in Kinlink's window
 
 ### `ui/`
 Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
@@ -55,7 +56,7 @@ Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
 ### `tests/` & `tools/`
 - `tests/EmilyLauncher.Tests/` — 160+ xUnit tests (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
 - `tools/verify-v2.ps1` — canonical 8-stage release & CI gate
-- `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes)
+- `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes). It talks to `tests/fixtures/kl-stub.mjs`, never to an installed Kinlink; `--engine <kl.exe>` runs the workspace builder part against a real engine
 - `tools/contrast-check.mjs` — checks all 64 theme text/background color pairs against WCAG AA (`>= 4.5:1`)
 - `tools/check-universal.ps1` — enforces zero personal paths, emails, IPs, or blocked patterns across core code, UI, and docs
 

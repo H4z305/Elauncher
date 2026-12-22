@@ -137,6 +137,13 @@ internal sealed class ModuleHost
                 cfg.Settings.Modules[e.Module.Id] = ms;
                 changed = true;
             }
+            // 2.0.7 and older saved Kinlink as off whenever they missed its profile folder, so that "off" was
+            // rarely a choice. Turn it on once; from then on the switch is the user's.
+            if (e.Module is KinlinkModule && ms.Values.TryAdd("autoOn", "1"))
+            {
+                ms.Enabled = true;
+                changed = true;
+            }
             if (!e.Module.Optional && !ms.Enabled)
             {
                 ms.Enabled = true;

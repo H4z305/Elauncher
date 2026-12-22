@@ -36,7 +36,18 @@ internal static class Paths
     public static string OrganizeUndoPath => Path.Combine(DataDir, "organise-undo.json");
 
     public static string KinlinkHome =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kinlink");
+        KinlinkHomeIn(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kinlink"));
+
+    /// <summary>
+    /// The profile Kinlink's window uses: its root once an identity lives there, else "desktop-profile".
+    /// The first run creates the identity, so ask every time. The file is never read.
+    /// </summary>
+    internal static string KinlinkHomeIn(string root) =>
+        File.Exists(Path.Combine(root, "identity.key")) ? root : Path.Combine(root, "desktop-profile");
+
+    /// <summary>Kinlink's per-user installer puts kl.exe here, beside kinlink.exe.</summary>
+    public static string KinlinkCli => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Kinlink", "kl.exe");
 
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
 

@@ -632,9 +632,11 @@
         <button type="button" class="btn" id="set-ai-health" ${setState.healthLoading || !wsRoot ? "disabled" : ""}>${esc(setState.healthLoading ? t("Checking…", "جارٍ الفحص…") : t("Check health", "فحص الصحة"))}</button>
         <button type="button" class="btn" id="set-ai-hub">${esc(t("Open AI Hub", "فتح مركز الذكاء"))}</button>
       </div></div>`;
-    if (setState.healthError) healthHtml += `<div class="sc-error">${esc(setState.healthError)}</div>`;
+    if (setState.healthError) healthHtml += `<div class="sc-error">${esc(EL.views.wizard.engineError(setState.healthError))}</div>`;
     if (setState.healthResult) {
-      healthHtml += `<pre class="up-console">${esc(JSON.stringify(setState.healthResult, null, 2))}</pre>`;
+      healthHtml += EL.views.wizard.healthHtml(setState.healthResult);
+      if (EL.views.wizard.canAutoFix(setState.healthResult))
+        healthHtml += `<div class="wiz-ob-actions"><button type="button" class="btn primary" id="set-ai-health-fix" ${setState.healthLoading ? "disabled" : ""}>${esc(t("Fix what's safe", "إصلاح ما هو آمن"))}</button></div>`;
     }
 
     const aiViewHtml = EL.views.ai ? EL.views.ai.render() : "";
@@ -731,9 +733,10 @@
 
       <div class="setgroup">${esc(t("Built-in modules", "الوحدات المدمجة"))}</div>
       ${mods.map((m) => {
-        const dotCls = m.state === "ok" ? "up" : m.state === "degraded" ? "warn" : "off";
+        const note = m.id === "kinlink" && EL.views.kinlink ? EL.views.kinlink.moduleNote() : "";
+        const dotCls = note ? "off" : m.state === "ok" ? "up" : m.state === "degraded" ? "warn" : "off";
         return `<div class="set">
-          <div class="lbl"><b><span class="fdot ${dotCls}"></span> ${esc(m.name)}</b><small>${esc(m.error || m.state)}</small></div>
+          <div class="lbl"><b><span class="fdot ${dotCls}"></span> ${esc(m.name)}</b><small>${esc(note || m.error || m.state)}</small></div>
           ${m.optional
             ? `<button type="button" class="switch ${m.enabled ? "on" : ""}" data-set-mod="${esc(m.id)}" role="switch" aria-checked="${!!m.enabled}"></button>`
             : `<span class="chip dim">${esc(t("core", "أساسي"))}</span>`}
@@ -1335,17 +1338,20 @@
     });
     const aiHubBtn = mainEl.querySelector("#set-ai-hub");
     if (aiHubBtn) aiHubBtn.onclick = () => { EL.state.view = "ai"; EL.render(); };
-    const aiHealthBtn = mainEl.querySelector("#set-ai-health");
-    if (aiHealthBtn) aiHealthBtn.onclick = () => {
+    const checkHealth = (fix) => {
       setState.healthLoading = true;
       setState.healthError = "";
       EL.render();
       if (EL.PREVIEW) {
-        setTimeout(() => { setState.healthLoading = false; setState.healthResult = { ok: true, checks: [] }; EL.render(); }, 100);
+        setTimeout(() => { setState.healthLoading = false; setState.healthResult = { score: 100, issues: [] }; EL.render(); }, 100);
         return;
       }
-      EL.mod("onboard", "health", { path: s.ai.workspaceRoot || "" });
+      EL.mod("onboard", "health", { path: s.ai.workspaceRoot || "", fix });
     };
+    const aiHealthBtn = mainEl.querySelector("#set-ai-health");
+    if (aiHealthBtn) aiHealthBtn.onclick = () => checkHealth(false);
+    const aiFixBtn = mainEl.querySelector("#set-ai-health-fix");
+    if (aiFixBtn) aiFixBtn.onclick = () => checkHealth(true);
 
     // Updates
     const upChk = mainEl.querySelector("#up-check");

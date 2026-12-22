@@ -102,6 +102,12 @@ internal sealed class OnboardModule : ILauncherModule
                     if (!args.TryGetProperty("plan", out var planEl))
                         return new { error = "Missing plan payload." };
                     using var doc = await client.RollbackAsync(planEl.GetRawText(), ct).ConfigureAwait(false);
+                    if (_ctx.Config().Settings.Ai is { } ai)
+                    {
+                        ai.WorkspaceRoot = "";
+                        ai.LastPlanId = "";
+                        _ctx.Save();
+                    }
                     return new { @event = "rolledBack", payload = doc.RootElement.Clone() };
                 }
 

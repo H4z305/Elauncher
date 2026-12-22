@@ -14,10 +14,12 @@ function parseArgs(argv) {
     exe: path.join(rootDir, "dist", "Elauncher.exe"),
     outDir: path.join(rootDir, "tests", "artifacts"),
     port: 9333,
+    engine: "",   // optional: a real kl.exe for the workspace builder part (it only runs `kl onboard`)
   };
   for (let i = 2; i < argv.length; i++) {
     if (argv[i] === "--exe" && argv[i + 1]) out.exe = path.resolve(argv[++i]);
     else if (argv[i] === "--out" && argv[i + 1]) out.outDir = path.resolve(argv[++i]);
+    else if (argv[i] === "--engine" && argv[i + 1]) out.engine = path.resolve(argv[++i]);
     else if (argv[i] === "--port" && argv[i + 1]) out.port = Number(argv[++i]) || 9333;
   }
   return out;
@@ -156,6 +158,92 @@ async function assertLayoutHealthy(page, label) {
   }
 }
 
+// A pretend Kinlink inside the temp data folder. Its home and cliPath overrides keep the launcher away from
+// any real profile or daemon on this PC.
+function installStubKinlink(dataDir, engine) {
+  const home = path.join(dataDir, "kinlink-home");
+  const bin = path.join(dataDir, "kinlink-bin");
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(home, "pipe"), "stub");
+  const cli = path.join(bin, "kl.cmd");
+  fs.writeFileSync(cli, `@node "${path.join(rootDir, "tests", "fixtures", "kl-stub.mjs")}" %*\r\n`);
+  fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({
+    version: 2,
+    apps: [],
+    settings: { onboardCliPath: engine, modules: { kinlink: { enabled: false, values: { home, cliPath: cli } } } },
+  }));
+  return {
+    cli,
+    reply: (value) => fs.writeFileSync(path.join(home, "stub.json"), JSON.stringify(value)),
+    calls: () => (fs.existsSync(path.join(home, "calls.log")) ? fs.readFileSync(path.join(home, "calls.log"), "utf8").trim().split("\n") : []),
+  };
+}
+
+const TILE_FULL = {
+  v: 1, sharing: true, availability: "available", back: null,
+  friendsOnline: [{ alias: "beta" }, { alias: "نورة" }], friendsTotal: 3,
+  pending: { count: 3, items: [{ kind: "approval", screen: "decisions" }, { kind: "approval", screen: "decisions" }, { kind: "pairing", screen: "friends" }] },
+  projects: { active: 2, batonMine: 1 }, update: "0.7.1",
+};
+const KINLINK_STATES = {
+  full: { tile: TILE_FULL },
+  basic: { tile: { v: 1, sharing: false, availability: "busy", back: "14:30", pending: { count: 2 } } },
+  closed: { error: "The system cannot find the file specified. (os error 2)" },
+  error: { error: "All pipe instances are busy. (os error 231)" },
+};
+
+async function setLook(page, preset, language) {
+  await page.evaluate(([p, l]) => {
+    const s = window.EL.state.cfg.settings;
+    s.theme = s.theme || {};
+    s.theme.preset = p;
+    s.accent = "amber";
+    s.language = l;
+    window.EL.themes.applyTheme(s);
+    window.EL.views.wizard.applyDirectionAndTheme();
+    window.EL.render();
+  }, [preset, language]);
+}
+
+// Walks the workspace builder: questions, "other" text, pipeline layout, plan, apply, health, undo.
+async function runWorkspaceBuilder(page, root, shoot) {
+  await page.click('[data-wiz-step="5"]');
+  await page.click("#wiz-ob-load", { timeout: 15000 });
+  await page.waitForSelector("#wiz-ob-plan", { timeout: 15000 });
+
+  await page.click('[data-ob-q="work"][data-ob-c="other"]');
+  await page.click('[data-ob-q="layout"][data-ob-c="pipeline"]');
+  await page.click('[data-ob-q="budget"][data-ob-c="strict"]');
+  await page.click("#wiz-ob-plan");
+  await page.waitForSelector(".wiz-q-err");
+  const missing = await page.$$eval(".wiz-q-err", (n) => n.length);
+  if (missing !== 2) throw new Error(`Workspace builder should flag the folder and the empty text, flagged ${missing}`);
+  await shoot("wizard-workspace-questions");
+
+  await page.fill("#wiz-ob-root", root);
+  await page.fill('[data-ob-text="workText"]', "Garden plans");
+  await page.click("#wiz-ob-plan");
+  await page.waitForSelector("#wiz-ob-apply", { timeout: 15000 });
+  if ((await page.$$eval(".ob-stages li", (n) => n.length)) < 4) throw new Error("Plan preview shows no pipeline stages");
+  if (fs.existsSync(root)) throw new Error("Preview wrote to the workspace folder");
+  await shoot("wizard-workspace-plan");
+
+  await page.click("#wiz-ob-apply");
+  await page.waitForSelector("#wiz-ob-undo", { timeout: 20000 });
+  if (!fs.existsSync(path.join(root, "AGENTS.md"))) throw new Error("Apply created no AGENTS.md");
+  fs.rmSync(path.join(root, "memory"), { recursive: true, force: true });
+  await page.click("#wiz-ob-health");
+  await page.waitForSelector("#wiz-ob-fix", { timeout: 15000 });
+  await shoot("wizard-workspace-health");
+  await page.click("#wiz-ob-fix");
+  await page.waitForFunction(() => /100/.test((document.querySelector(".ob-health b") || {}).textContent || ""), null, { timeout: 15000 });
+
+  await page.click("#wiz-ob-undo");
+  await page.waitForFunction(() => !document.querySelector("#wiz-ob-undo") && document.querySelector("#wiz-ob-outcome .wiz-card-info"), null, { timeout: 15000 });
+  if (fs.existsSync(path.join(root, "AGENTS.md"))) throw new Error("Undo left AGENTS.md behind");
+}
+
 function killPidTree(pid) {
   if (!pid) return;
   try {
@@ -195,12 +283,16 @@ async function main() {
   const port = await findAvailablePort(opts.port);
   const tempDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "el-cdp-"));
 
+  const kinlink = installStubKinlink(tempDataDir, opts.engine);
+  kinlink.reply(KINLINK_STATES.full);
+
   const consoleErrors = [];
   const pageErrors = [];
   const shots = [];
 
   let child = null;
   let browser = null;
+  let page = null;
 
   try {
     child = spawn(opts.exe, ["--devtools"], {
@@ -223,7 +315,7 @@ async function main() {
         await new Promise((r) => setTimeout(r, 400));
       }
     }
-    const page = await findLauncherPage(browser);
+    page = await findLauncherPage(browser);
 
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -265,6 +357,24 @@ async function main() {
     await page.screenshot({ path: wizArPath });
     shots.push("wizard-ar.png");
 
+    // 1b. Workspace builder, Arabic first and then English
+    const shootWizard = (lang) => async (name) => {
+      await page.waitForTimeout(200);
+      if (lang === "ar") await assertArabicUi(page, name);
+      else await assertLayoutHealthy(page, name);
+      await page.screenshot({ path: path.join(opts.outDir, `${name}-${lang}.png`) });
+      shots.push(`${name}-${lang}.png`);
+    };
+    const wsBase = fs.realpathSync.native(tempDataDir);
+    await runWorkspaceBuilder(page, path.join(wsBase, "workspace-ar"), shootWizard("ar"));
+    await page.click('[data-wiz-step="0"]');
+    await page.click('[data-wiz-lang="en"]');
+    await page.evaluate(() => window.EL.views.wizard.open());
+    await page.click('[data-wiz-step="5"]');
+    await page.waitForSelector("#wiz-ob-plan", { timeout: 15000 });
+    await shootWizard("en")("wizard-workspace-answers");
+    await page.click('[data-wiz-step="0"]');
+
     // Switch back to English and finish/skip wizard into main UI
     await page.click('[data-wiz-lang="en"]');
     await page.waitForTimeout(150);
@@ -274,6 +384,58 @@ async function main() {
       return Boolean(h && h.hidden === true);
     }, null, { timeout: 10000 });
     await page.waitForSelector("#rail .tab", { timeout: 10000 });
+
+    // 1c. Kinlink tile: it must appear on Home by itself, then hold up in every state, language and scheme.
+    await page.waitForSelector('.kl-tile[data-kl-state="full"]', { timeout: 30000 });
+    for (const [preset, scheme] of [["amber-terminal", "dark"], ["paper", "light"]]) {
+      for (const lang of ["en", "ar"]) {
+        await setLook(page, preset, lang);
+        for (const [state, reply] of Object.entries(KINLINK_STATES)) {
+          kinlink.reply(reply);
+          await page.waitForFunction((want) => {
+            const tile = document.querySelector(".kl-tile");
+            if (tile && tile.dataset.klState === want) return true;
+            window.EL.mod("kinlink", "status", {});
+            return false;
+          }, state, { timeout: 15000, polling: 300 });
+          await page.waitForTimeout(150);
+          const label = `kinlink-${state}-${lang}-${scheme}`;
+          if (lang === "ar") await assertArabicUi(page, label);
+          else await assertLayoutHealthy(page, label);
+          await page.screenshot({ path: path.join(opts.outDir, `${label}.png`) });
+          shots.push(`${label}.png`);
+        }
+      }
+    }
+    await setLook(page, "amber-terminal", "en");
+    const klCalls = new Set(kinlink.calls());
+    if ([...klCalls].some((c) => c !== "tile")) throw new Error(`Kinlink that answers tile v1 was asked for more: ${[...klCalls]}`);
+
+    // Not installed: no tile, one quiet line in Settings. (Skipped where a real Kinlink would take over.)
+    if (!fs.existsSync(path.join(process.env.LOCALAPPDATA || "", "Programs", "Kinlink", "kl.exe"))) {
+      fs.renameSync(kinlink.cli, kinlink.cli + ".off");
+      await page.evaluate(() => window.EL.mod("kinlink", "status", {}));
+      await page.waitForFunction(() => !document.querySelector(".kl-tile"), null, { timeout: 15000 });
+      for (const [preset, scheme, lang] of [["amber-terminal", "dark", "en"], ["paper", "light", "ar"]]) {
+        await setLook(page, preset, lang);
+        await page.click('#rail .tab[data-view="settings"]');
+        await page.click("#set-tab-modules");
+        await page.waitForTimeout(300);
+        const text = await page.evaluate(() => {
+          const row = document.querySelector('[data-set-mod="kinlink"]').closest(".set");
+          row.scrollIntoView({ block: "center" });
+          return row.innerText;
+        });
+        if (!/not installed|غير مثبّت/.test(text)) throw new Error(`Settings does not say Kinlink is missing: ${text}`);
+        const label = `kinlink-absent-${lang}-${scheme}`;
+        await page.screenshot({ path: path.join(opts.outDir, `${label}.png`) });
+        shots.push(`${label}.png`);
+        await page.click("#set-back");
+      }
+      fs.renameSync(kinlink.cli + ".off", kinlink.cli);
+      await setLook(page, "amber-terminal", "en");
+    }
+    kinlink.reply(KINLINK_STATES.full);
 
     // Verify sidebar button styling reset (no browser default borders or grey button fills)
     const railCssCheck = await page.evaluate(() => {
@@ -474,6 +636,9 @@ async function main() {
     };
     fs.writeFileSync(path.join(opts.outDir, "cdp-report.json"), JSON.stringify(report, null, 2));
     console.log(`OK: CDP smoke passed (${shots.length} screenshots, 0 console/page errors, cleanExit=${exitedCleanly}).`);
+  } catch (err) {
+    if (page) await page.screenshot({ path: path.join(opts.outDir, "failure.png"), timeout: 5000 }).catch(() => {});
+    throw err;
   } finally {
     if (browser) await browser.close().catch(() => {});
     if (child && child.exitCode === null) killPidTree(child.pid);

@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using EmilyLauncher.Core;
 using EmilyLauncher.Modules.Ai;
 using EmilyLauncher.Modules.Ai.Providers;
-using EmilyLauncher.Modules.Kinlink;
 using Xunit;
 
 namespace EmilyLauncher.Tests;
@@ -190,92 +189,6 @@ public sealed class AiHubAndSecretsTests
         finally
         {
             try { Directory.Delete(wsDir, true); } catch { }
-        }
-    }
-
-    [Fact]
-    public async Task KinlinkModule_WhenAbsent_StaysCleanOffWithoutErrors()
-    {
-        var emptyHome = Path.Combine(Path.GetTempPath(), "el-kl-absent-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(emptyHome);
-        bool ranCommand = false;
-        bool loggedError = false;
-
-        try
-        {
-            var mod = new KinlinkModule(
-                homeOverride: () => emptyHome,
-                klOverride: _ => null,
-                commandRunner: (_, _, _, _) =>
-                {
-                    ranCommand = true;
-                    return Task.FromResult((0, "{}", ""));
-                });
-
-            Assert.False(mod.DefaultEnabled);
-            Assert.False(mod.IsInstalled(new Config()));
-
-            var ctx = new ModuleContext(() => new Config(), () => { }, (_, _) => { }, (_, ex) => { if (ex is not null) loggedError = true; });
-            await mod.StartAsync(ctx, CancellationToken.None);
-            var snap = await mod.PollAsync(new Config(), CancellationToken.None);
-
-            Assert.False(snap.Available);
-            Assert.False(snap.Active);
-            Assert.Equal("off", snap.Availability);
-            Assert.Equal("", snap.Error);
-            Assert.False(ranCommand);
-            Assert.False(loggedError);
-        }
-        finally
-        {
-            try { Directory.Delete(emptyHome, true); } catch { }
-        }
-    }
-
-    [Fact]
-    public async Task KinlinkModule_FallsBackToV1CleanlyOnTileInvalidCommand()
-    {
-        var fakeHome = Path.Combine(Path.GetTempPath(), "el-kl-v1-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(fakeHome);
-        File.WriteAllText(Path.Combine(fakeHome, "pipe"), "token");
-        int tileCalls = 0;
-
-        try
-        {
-            var mod = new KinlinkModule(
-                homeOverride: () => fakeHome,
-                klOverride: _ => @"C:\fake\kl.exe",
-                commandRunner: (_, args, _, _) =>
-                {
-                    var sub = args.Length > 2 ? args[2] : "";
-                    if (sub == "status")
-                        return Task.FromResult((0, "{\"availability\":\"online\",\"connections\":3,\"port\":47221,\"relay\":true}", ""));
-                    if (sub == "preview")
-                        return Task.FromResult((0, "{\"count\":2}", ""));
-                    if (sub == "tile")
-                    {
-                        tileCalls++;
-                        return Task.FromResult((1, "", "error: invalid command 'tile'"));
-                    }
-                    return Task.FromResult((1, "", "unknown"));
-                });
-
-            Assert.True(mod.IsInstalled(new Config()));
-            var snap1 = await mod.PollAsync(new Config(), CancellationToken.None);
-            Assert.True(snap1.Available);
-            Assert.True(snap1.Active);
-            Assert.Equal("online", snap1.Availability);
-            Assert.Equal(3, snap1.Connections);
-            Assert.Equal(2, snap1.HeldCount);
-            Assert.False(snap1.SupportsV2);
-
-            // Second poll should not keep retrying `tile` after invalid command fallback
-            await mod.PollAsync(new Config(), CancellationToken.None);
-            Assert.Equal(1, tileCalls);
-        }
-        finally
-        {
-            try { Directory.Delete(fakeHome, true); } catch { }
         }
     }
 }

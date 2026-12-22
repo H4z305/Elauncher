@@ -1,0 +1,257 @@
+{
+ "branches": {
+  "new": "guided",
+  "pipeline": "stages",
+  "power": "independent-review",
+  "scan": "explicit-consent",
+  "strict": "dailyLimit"
+ },
+ "dailyLimit": "positive daily token ceiling, required for strict",
+ "experienceDefaults": {
+  "new": {
+   "guidance": "step-by-step",
+   "skills": [
+    "example"
+   ]
+  },
+  "power": {
+   "guidance": "concise",
+   "skills": [
+    "example",
+    "review"
+   ]
+  },
+  "some": {
+   "guidance": "tradeoffs",
+   "skills": [
+    "example",
+    "review"
+   ]
+  }
+ },
+ "questions": [
+  {
+   "ar": "ما لغتك؟",
+   "choices": [
+    "en",
+    "ar"
+   ],
+   "en": "Which language?",
+   "id": "language",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "ما المساعدات التي تستخدمها؟ اختر المساعدة للبدء.",
+   "choices": [
+    "claude",
+    "codex",
+    "orca",
+    "gemini",
+    "copilot",
+    "local",
+    "mcp",
+    "help"
+   ],
+   "en": "Which assistants do you use? Select help for a guided start.",
+   "id": "ais",
+   "multiple": true,
+   "required": true
+  },
+  {
+   "ar": "ما نظام التشغيل؟",
+   "choices": [
+    "windows",
+    "macos",
+    "linux"
+   ],
+   "en": "Which operating system?",
+   "id": "os",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "ما أنواع العمل التي تقوم بها؟ اختر كل ما ينطبق.",
+   "choices": [
+    "coding",
+    "study",
+    "research",
+    "writing",
+    "design",
+    "content",
+    "business",
+    "data",
+    "teaching",
+    "other"
+   ],
+   "en": "What kinds of work do you do? Pick all that apply.",
+   "id": "work",
+   "multiple": true,
+   "required": true
+  },
+  {
+   "ar": "ما مستوى خبرتك بالذكاء الاصطناعي؟",
+   "choices": [
+    "new",
+    "some",
+    "power"
+   ],
+   "en": "How familiar are you with AI?",
+   "id": "experience",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "أكد الاشتراكات يدويا. وجود الأداة لا يثبت الاشتراك.",
+   "choices": [
+    "none",
+    "unknown",
+    "claude",
+    "codex",
+    "openai",
+    "google",
+    "github",
+    "orca",
+    "api",
+    "local"
+   ],
+   "en": "Confirm plans manually. Installed tools do not establish billing.",
+   "id": "subscriptions",
+   "multiple": true,
+   "required": true
+  },
+  {
+   "ar": "كيف تريد إدارة الاستهلاك؟",
+   "choices": [
+    "strict",
+    "balanced",
+    "unlimited"
+   ],
+   "en": "How should usage be managed?",
+   "id": "budget",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "أين تسمح بمعالجة العمل؟",
+   "choices": [
+    "local",
+    "approved"
+   ],
+   "en": "Where may work be processed?",
+   "id": "privacy",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "أين تريد استلام التنبيهات؟",
+   "choices": [
+    "inbox",
+    "desktop",
+    "telegram",
+    "ntfy"
+   ],
+   "en": "Where should notices arrive?",
+   "id": "notification",
+   "multiple": false,
+   "required": true
+  },
+  {
+   "ar": "هل تريد الإبقاء على المساحة أو معاينة التغييرات أو إنشاء مساحة؟",
+   "choices": [
+    "keep",
+    "preview",
+    "create"
+   ],
+   "default": "create",
+   "en": "Keep your workspace, preview changes or create one?",
+   "id": "workspace",
+   "multiple": false,
+   "required": false
+  },
+  {
+   "ar": "أي تخطيط لمساحة العمل؟",
+   "choices": [
+    "projects",
+    "pipeline",
+    "both"
+   ],
+   "default": "projects",
+   "en": "Which workspace layout?",
+   "id": "layout",
+   "multiple": false,
+   "required": false
+  },
+  {
+   "ar": "هل تريد معاينة أسماء الأدوات المحلية ومؤشرات المشاريع؟",
+   "choices": [
+    "skip",
+    "opt-in"
+   ],
+   "default": "skip",
+   "en": "Preview local tool names and markers?",
+   "id": "scan",
+   "multiple": false,
+   "required": false
+  },
+  {
+   "ar": "تجاوز الاقتران أم مراجعة دعوة منفصلة؟",
+   "choices": [
+    "skip",
+    "invite"
+   ],
+   "default": "skip",
+   "en": "Skip pairing or review a separate invitation?",
+   "id": "connect",
+   "multiple": false,
+   "required": false
+  },
+  {
+   "ar": "راجع خطة الملفات قبل التأكيد.",
+   "choices": [
+    "preview"
+   ],
+   "default": "preview",
+   "en": "Review the file plan before confirming.",
+   "id": "review",
+   "multiple": false,
+   "required": false
+  }
+ ],
+ "root": "absolute local workspace path",
+ "schemaVersion": 2,
+ "subscriptions": "manual",
+ "templateVersion": 2,
+ "texts": [
+  {
+   "ar": "صف العمل الآخر بكلمات قليلة",
+   "en": "Describe the other work in a few words",
+   "id": "workText",
+   "max": 120,
+   "when": {
+    "id": "work",
+    "value": "other"
+   }
+  },
+  {
+   "ar": "أي عميل MCP؟",
+   "en": "Which MCP client?",
+   "id": "aiText",
+   "max": 60,
+   "when": {
+    "id": "ais",
+    "value": "mcp"
+   }
+  },
+  {
+   "ar": "أي مفاتيح API أو اشتراكات أخرى؟",
+   "en": "Which other API keys or plans?",
+   "id": "planText",
+   "max": 60,
+   "when": {
+    "id": "subscriptions",
+    "value": "api"
+   }
+  }
+ ]
+}

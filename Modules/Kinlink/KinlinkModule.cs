@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -11,335 +10,285 @@ using EmilyLauncher.Core;
 
 namespace EmilyLauncher.Modules.Kinlink;
 
+/// <summary>
+/// What Home shows. State: "absent" (not installed), "closed" (installed, not running), "basic" (status and
+/// count), "full" (the owner shares names with Elauncher) or "error" ("timeout" or "failed" in Error).
+/// SupportsV2 means `tile` v1 has answered: Kinlink can then navigate with --open and sharing can be turned on.
+/// </summary>
 public sealed record KinlinkStatusSnapshot(
-    bool Available,
-    bool Active,
-    string Availability,
-    int Connections,
-    int HeldCount,
-    int Port,
-    bool Relay,
-    bool SupportsV2,
-    IReadOnlyList<object> FriendsOnline,
-    IReadOnlyList<object> PendingApprovals,
-    string KlPath,
-    string Error);
+    string State,
+    string Availability = "unknown",
+    string Back = "",
+    int Connections = 0,
+    int HeldCount = 0,
+    bool SupportsV2 = false,
+    IReadOnlyList<KinlinkPendingItem>? PendingItems = null,
+    IReadOnlyList<string>? FriendsOnline = null,
+    int FriendsTotal = 0,
+    int ProjectsActive = 0,
+    int BatonMine = 0,
+    string Update = "",
+    string Error = "")
+{
+    public bool Available => State != "absent";
+    public bool Active => State is "basic" or "full";
+}
 
 internal sealed class KinlinkModule : ILauncherModule
 {
     public string Id => "kinlink";
     public string Name => "Kinlink";
     public bool Optional => true;
-    public bool DefaultEnabled => IsInstalled(null);
+
+    /// <summary>On by default: the tile stays hidden until Kinlink is installed, so a later install just shows up.</summary>
+    public bool DefaultEnabled => true;
 
     public delegate Task<(int ExitCode, string Stdout, string Stderr)> CommandRunner(
         string exe, string[] args, int timeoutMs, CancellationToken ct);
 
+    private const int CommandTimeoutMs = 3000;
+
+    /// <summary>A restart between two polls leaves no trace, so an old answer is also re-checked after this long.</summary>
+    internal static readonly TimeSpan RedetectAfter = TimeSpan.FromMinutes(5);
+
     private readonly Func<string>? _homeOverride;
     private readonly Func<Config?, string?>? _klOverride;
     private readonly CommandRunner _run;
+    private readonly Action<ProcessStartInfo> _launch;
+    private readonly TimeProvider _clock;
 
+    private readonly object _gate = new();
+    private Task<KinlinkStatusSnapshot>? _inFlight;
     private ModuleContext? _ctx;
-    private bool? _v2Supported;
-    private KinlinkStatusSnapshot? _last;
+
+    // What `tile` last proved about one exact kl.exe. Cleared when that file changes or Kinlink is seen closed.
+    private string _tileStamp = "";
+    private bool? _tileSupported;
+    private DateTimeOffset _tileCheckedAt;
 
     public KinlinkModule(
         Func<string>? homeOverride = null,
         Func<Config?, string?>? klOverride = null,
-        CommandRunner? commandRunner = null)
+        CommandRunner? commandRunner = null,
+        Action<ProcessStartInfo>? launch = null,
+        TimeProvider? clock = null)
     {
         _homeOverride = homeOverride;
         _klOverride = klOverride;
         _run = commandRunner ?? DefaultRunAsync;
+        _launch = launch ?? (psi => Process.Start(psi)?.Dispose());
+        _clock = clock ?? TimeProvider.System;
     }
 
-    public bool IsInstalled(Config? cfg)
-    {
-        var home = ResolveHome(cfg);
-        var pipePath = Path.Combine(home, "pipe");
-        bool hasPipe = File.Exists(pipePath) || Directory.Exists(pipePath);
-        if (!hasPipe) return false;
-        return ResolveKlExe(cfg) is not null;
-    }
+    public bool IsInstalled(Config? cfg) => ResolveKlExe(cfg) is not null;
 
     public string ResolveHome(Config? cfg)
     {
         if (_homeOverride is not null) return _homeOverride();
-        if (cfg?.Settings.Modules is { } mods &&
-            mods.TryGetValue(Id, out var ms) &&
-            ms.Values.TryGetValue("home", out var customHome) &&
-            !string.IsNullOrWhiteSpace(customHome))
-        {
-            return Environment.ExpandEnvironmentVariables(customHome.Trim());
-        }
-        return Paths.KinlinkHome;
+        var custom = Setting(cfg?.Settings, "home");
+        return custom.Length > 0 ? custom : Paths.KinlinkHome;
     }
 
     public string? ResolveKlExe(Config? cfg)
     {
         if (_klOverride is not null) return _klOverride(cfg);
 
-        if (cfg?.Settings.Modules is { } mods &&
-            mods.TryGetValue(Id, out var ms) &&
-            ms.Values.TryGetValue("cliPath", out var overridePath) &&
-            !string.IsNullOrWhiteSpace(overridePath))
-        {
-            var expanded = Environment.ExpandEnvironmentVariables(overridePath.Trim());
-            if (File.Exists(expanded)) return expanded;
-        }
+        var custom = CliPathOverride(cfg?.Settings);
+        if (custom is not null) return custom;
+        if (File.Exists(Paths.KinlinkCli)) return Paths.KinlinkCli;
 
-        var localPrograms = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs", "Kinlink", "kl.exe");
-        if (File.Exists(localPrograms)) return localPrograms;
-
-        return Catalog.OnPath("kl");
+        // "kl" is a short name other tools use too: from PATH it counts only next to Kinlink's own window.
+        var onPath = Catalog.OnPath("kl");
+        return onPath is not null && GuiBeside(onPath) is not null ? onPath : null;
     }
 
-    public string? ResolveGuiExe()
+    public string? ResolveGuiExe(Config? cfg)
     {
-        var localPrograms = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs", "Kinlink", "kinlink.exe");
-        if (File.Exists(localPrograms)) return localPrograms;
-        return Catalog.OnPath("kinlink");
+        var kl = ResolveKlExe(cfg);
+        if (kl is not null && GuiBeside(kl) is { } beside) return beside;
+        return GuiBeside(Paths.KinlinkCli);
     }
+
+    /// <summary>The `cliPath` module setting, when it points at a real file.</summary>
+    internal static string? CliPathOverride(Settings? settings)
+    {
+        var path = Setting(settings, "cliPath");
+        return path.Length > 0 && File.Exists(path) ? path : null;
+    }
+
+    private static string? GuiBeside(string kl)
+    {
+        var gui = Path.Combine(Path.GetDirectoryName(kl) ?? "", "kinlink.exe");
+        return File.Exists(gui) ? gui : null;
+    }
+
+    private static string Setting(Settings? settings, string key) =>
+        settings?.Modules is { } mods && mods.TryGetValue("kinlink", out var ms) &&
+        ms.Values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? Environment.ExpandEnvironmentVariables(value.Trim())
+            : "";
 
     public Task StartAsync(ModuleContext ctx, CancellationToken ct)
     {
         _ctx = ctx;
-        _v2Supported = null;
-        _last = null;
+        Forget();
         return Task.CompletedTask;
     }
 
-    public Task StopAsync()
-    {
-        _last = null;
-        return Task.CompletedTask;
-    }
+    public Task StopAsync() => Task.CompletedTask;
 
     public async Task<object?> HandleAsync(string verb, JsonElement args, CancellationToken ct)
     {
-        string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
         var cfg = _ctx?.Config();
-
         switch (verb)
         {
             case "status":
-            case "poll":
-            {
-                var snap = await PollAsync(cfg, ct).ConfigureAwait(false);
-                return new { @event = "status", snapshot = snap };
-            }
+                return new { @event = "status", snapshot = await PollAsync(cfg, ct) };
+
+            // A file check for Settings: starts no process.
+            case "installed":
+                return new { @event = "installed", installed = await Task.Run(() => IsInstalled(cfg), ct) };
 
             case "open":
             {
-                var screen = S("screen");
-                var (ok, err) = OpenKinlink(screen);
-                return new { @event = "opened", ok, error = err };
-            }
-
-            case "circleSearch":
-            {
-                var q = S("q").Trim();
-                var kl = ResolveKlExe(cfg);
-                if (kl is null || !IsInstalled(cfg))
-                    return new { @event = "circleSearch", ok = false, items = Array.Empty<object>() };
-                if (_v2Supported == false)
-                    return new { @event = "circleSearch", ok = false, v2Required = true, items = Array.Empty<object>() };
-
-                var home = ResolveHome(cfg);
-                var (code, stdout, stderr) = await _run(kl, ["--home", home, "circle-search", q], 3000, ct).ConfigureAwait(false);
-                if (IsInvalidCommand(code, stdout, stderr))
-                {
-                    _v2Supported = false;
-                    return new { @event = "circleSearch", ok = false, v2Required = true, items = Array.Empty<object>() };
-                }
-
-                var items = ParseArrayJson(stdout);
-                return new { @event = "circleSearch", ok = code == 0, items };
+                var screen = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("screen", out var s) &&
+                             s.ValueKind == JsonValueKind.String ? s.GetString() ?? "" : "";
+                return new { @event = "opened", ok = Open(cfg, screen) };
             }
         }
-
         return new { error = $"Unknown kinlink verb '{verb}'." };
     }
 
-    public async Task<KinlinkStatusSnapshot> PollAsync(Config? cfg, CancellationToken ct = default)
+    /// <summary>Callers that arrive during a poll share it, so two polls never overlap.</summary>
+    public Task<KinlinkStatusSnapshot> PollAsync(Config? cfg, CancellationToken ct = default)
     {
-        if (!IsInstalled(cfg))
+        lock (_gate)
         {
-            _last = new KinlinkStatusSnapshot(
-                Available: false,
-                Active: false,
-                Availability: "off",
-                Connections: 0,
-                HeldCount: 0,
-                Port: 0,
-                Relay: false,
-                SupportsV2: false,
-                FriendsOnline: Array.Empty<object>(),
-                PendingApprovals: Array.Empty<object>(),
-                KlPath: "",
-                Error: "");
-            return _last;
+            if (_inFlight is { IsCompleted: false }) return _inFlight;
+            return _inFlight = Task.Run(() => PollCoreAsync(cfg, ct), ct);
         }
-
-        var kl = ResolveKlExe(cfg)!;
-        var home = ResolveHome(cfg);
-
-        var statusTask = _run(kl, ["--home", home, "status"], 3000, ct);
-        var previewTask = _run(kl, ["--home", home, "preview"], 3000, ct);
-        await Task.WhenAll(statusTask, previewTask).ConfigureAwait(false);
-
-        var (stCode, stOut, stErr) = await statusTask.ConfigureAwait(false);
-        var (pvCode, pvOut, _) = await previewTask.ConfigureAwait(false);
-
-        string availability = "unknown";
-        int connections = 0;
-        int port = 0;
-        bool relay = false;
-        bool active = stCode == 0;
-        string error = stCode == 0 ? "" : (string.IsNullOrWhiteSpace(stErr) ? "Kinlink not reachable" : stErr.Trim());
-
-        if (stCode == 0 && !string.IsNullOrWhiteSpace(stOut))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(stOut);
-                var r = doc.RootElement;
-                if (r.TryGetProperty("availability", out var av) && av.ValueKind == JsonValueKind.String)
-                    availability = av.GetString() ?? "unknown";
-                if (r.TryGetProperty("connections", out var cn) && cn.TryGetInt32(out var cnVal))
-                    connections = cnVal;
-                if (r.TryGetProperty("port", out var pt) && pt.TryGetInt32(out var ptVal))
-                    port = ptVal;
-                if (r.TryGetProperty("relay", out var rl))
-                    relay = rl.ValueKind == JsonValueKind.True ||
-                            (rl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(rl.GetString()));
-            }
-            catch { }
-        }
-
-        int heldCount = 0;
-        if (pvCode == 0 && !string.IsNullOrWhiteSpace(pvOut))
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(pvOut);
-                var r = doc.RootElement;
-                if (r.ValueKind == JsonValueKind.Number && r.TryGetInt32(out var num))
-                    heldCount = num;
-                else if (r.TryGetProperty("count", out var c) && c.TryGetInt32(out var cVal))
-                    heldCount = cVal;
-                else if (r.TryGetProperty("held", out var h) && h.TryGetInt32(out var hVal))
-                    heldCount = hVal;
-            }
-            catch { }
-        }
-
-        var friendsOnline = new List<object>();
-        var pendingApprovals = new List<object>();
-
-        // Feature-detect K2 (`kl --home <home> tile`), falling back cleanly to v1 on invalid command.
-        if (_v2Supported != false)
-        {
-            var (tCode, tOut, tErr) = await _run(kl, ["--home", home, "tile"], 3000, ct).ConfigureAwait(false);
-            if (IsInvalidCommand(tCode, tOut, tErr))
-            {
-                _v2Supported = false;
-            }
-            else if (tCode == 0 && !string.IsNullOrWhiteSpace(tOut))
-            {
-                _v2Supported = true;
-                try
-                {
-                    using var doc = JsonDocument.Parse(tOut);
-                    var r = doc.RootElement;
-                    if (r.TryGetProperty("friendsOnline", out var fo) && fo.ValueKind == JsonValueKind.Array)
-                    {
-                        foreach (var item in fo.EnumerateArray())
-                            friendsOnline.Add(JsonSerializer.Deserialize<object>(item.GetRawText())!);
-                    }
-                    if (r.TryGetProperty("pending", out var pend) && pend.ValueKind == JsonValueKind.Object)
-                    {
-                        if (pend.TryGetProperty("count", out var pc) && pc.TryGetInt32(out var pcVal))
-                            heldCount = pcVal;
-                        if (pend.TryGetProperty("items", out var pi) && pi.ValueKind == JsonValueKind.Array)
-                        {
-                            foreach (var item in pi.EnumerateArray())
-                                pendingApprovals.Add(JsonSerializer.Deserialize<object>(item.GetRawText())!);
-                        }
-                    }
-                }
-                catch { }
-            }
-        }
-
-        _last = new KinlinkStatusSnapshot(
-            Available: true,
-            Active: active,
-            Availability: availability,
-            Connections: connections,
-            HeldCount: heldCount,
-            Port: port,
-            Relay: relay,
-            SupportsV2: _v2Supported == true,
-            FriendsOnline: friendsOnline,
-            PendingApprovals: pendingApprovals,
-            KlPath: kl,
-            Error: error);
-        return _last;
     }
 
-    private (bool Ok, string Error) OpenKinlink(string screen)
+    private async Task<KinlinkStatusSnapshot> PollCoreAsync(Config? cfg, CancellationToken ct)
     {
-        var gui = ResolveGuiExe();
-        if (gui is null)
-            return (false, "Kinlink app executable was not found.");
+        if (ResolveKlExe(cfg) is not { } kl) return new KinlinkStatusSnapshot("absent");
 
+        var home = ResolveHome(cfg);
+        if (!File.Exists(Path.Combine(home, "pipe"))) return Closed();
+
+        if (ShouldAskForTile(kl))
+        {
+            var (code, stdout, stderr) = await _run(kl, ["--home", home, "tile"], CommandTimeoutMs, ct).ConfigureAwait(false);
+            if (code != 0 && !IsUnknownCommand(stdout, stderr)) return Unreachable(stderr);
+
+            var tile = code == 0 ? KinlinkTile.Parse(stdout) : null;
+            _tileSupported = tile is not null;
+            _tileCheckedAt = _clock.GetUtcNow();
+            if (tile is not null)
+            {
+                return new KinlinkStatusSnapshot(
+                    tile.Sharing ? "full" : "basic", tile.Availability, tile.Back,
+                    HeldCount: tile.PendingCount,
+                    SupportsV2: true,
+                    PendingItems: tile.PendingItems,
+                    FriendsOnline: tile.FriendsOnline,
+                    FriendsTotal: tile.FriendsTotal,
+                    ProjectsActive: tile.ProjectsActive,
+                    BatonMine: tile.BatonMine,
+                    Update: tile.Update);
+            }
+        }
+
+        var status = await _run(kl, ["--home", home, "status"], CommandTimeoutMs, ct).ConfigureAwait(false);
+        if (status.ExitCode != 0) return Unreachable(status.Stderr);
+        var preview = await _run(kl, ["--home", home, "preview"], CommandTimeoutMs, ct).ConfigureAwait(false);
+
+        // `status` also carries this device's id and port; only these three values leave this method.
+        return ReadObject(status.Stdout, r => new KinlinkStatusSnapshot(
+                   "basic", KinlinkTile.ReadAvailability(r), KinlinkTile.ReadBack(r),
+                   Connections: KinlinkTile.Number(r, "connections"),
+                   HeldCount: preview.ExitCode == 0 ? ReadObject(preview.Stdout, p => (int?)KinlinkTile.Number(p, "count")) ?? 0 : 0))
+               ?? new KinlinkStatusSnapshot("error", Error: "failed");
+    }
+
+    private bool ShouldAskForTile(string kl)
+    {
+        var file = new FileInfo(kl);
+        var stamp = file.Exists ? $"{kl}|{file.LastWriteTimeUtc.Ticks}|{file.Length}" : kl;
+        if (stamp != _tileStamp)
+        {
+            Forget();
+            _tileStamp = stamp;
+        }
+        return _tileSupported != false || _clock.GetUtcNow() - _tileCheckedAt >= RedetectAfter;
+    }
+
+    private void Forget()
+    {
+        _tileStamp = "";
+        _tileSupported = null;
+    }
+
+    private KinlinkStatusSnapshot Closed()
+    {
+        Forget();
+        return new KinlinkStatusSnapshot("closed", "off");
+    }
+
+    /// <summary>kl reports a pipe nobody serves as Windows error 2; its number survives translated messages.</summary>
+    private KinlinkStatusSnapshot Unreachable(string stderr) =>
+        stderr.Contains("(os error 2)", StringComparison.Ordinal)
+            ? Closed()
+            : new KinlinkStatusSnapshot("error", Error: stderr == TimedOut ? "timeout" : "failed");
+
+    private bool Open(Config? cfg, string screen)
+    {
+        if (ResolveGuiExe(cfg) is not { } gui) return false;
+        var psi = new ProcessStartInfo(gui) { UseShellExecute = false };
+
+        // Kinlink before 0.7 exits silently on --open, so it is passed only once `tile` has answered.
+        if (_tileSupported == true && KinlinkTile.Screens.Contains(screen))
+        {
+            psi.ArgumentList.Add("--open");
+            psi.ArgumentList.Add(screen);
+        }
         try
         {
-            var psi = new ProcessStartInfo(gui) { UseShellExecute = false };
-            if (!string.IsNullOrWhiteSpace(screen) && _v2Supported == true)
-            {
-                psi.ArgumentList.Add("--open");
-                psi.ArgumentList.Add(screen);
-            }
-            Process.Start(psi)?.Dispose();
-            return (true, "");
+            _launch(psi);
+            return true;
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            _ctx?.Log("kinlink open failed", ex);
+            return false;
         }
     }
 
-    private static bool IsInvalidCommand(int exitCode, string stdout, string stderr)
+    /// <summary>The daemon's public pipe answers "window only" to every command it does not offer.</summary>
+    private static bool IsUnknownCommand(string stdout, string stderr)
     {
-        var combined = (stdout + "\n" + stderr).ToLowerInvariant();
-        if (combined.Contains("invalid command", StringComparison.Ordinal) ||
-            combined.Contains("unrecognized subcommand", StringComparison.Ordinal) ||
-            combined.Contains("unknown command", StringComparison.Ordinal))
-            return true;
-        return exitCode != 0 && combined.Contains("usage:", StringComparison.Ordinal);
+        var text = stdout + "\n" + stderr;
+        foreach (var marker in (string[])["window only", "invalid command", "unrecognized subcommand", "unknown command", "usage:"])
+            if (text.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
-    private static IReadOnlyList<object> ParseArrayJson(string raw)
+    private static T? ReadObject<T>(string raw, Func<JsonElement, T> read)
     {
         try
         {
             using var doc = JsonDocument.Parse(raw);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                return doc.RootElement.EnumerateArray().Select(x => (object)JsonSerializer.Deserialize<object>(x.GetRawText())!).ToList();
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? read(doc.RootElement) : default;
         }
-        catch { }
-        return Array.Empty<object>();
+        catch (JsonException) { return default; }
     }
+
+    private const string TimedOut = "Timed out waiting for Kinlink.";
 
     private static async Task<(int ExitCode, string Stdout, string Stderr)> DefaultRunAsync(
         string exe, string[] args, int timeoutMs, CancellationToken ct)
     {
+        Process? proc = null;
         try
         {
             var psi = new ProcessStartInfo(exe)
@@ -353,24 +302,34 @@ internal sealed class KinlinkModule : ILauncherModule
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
 
-            using var proc = Process.Start(psi);
+            proc = Process.Start(psi);
             if (proc is null) return (-1, "", "Failed to start kl.");
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(timeoutMs);
 
-            var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
-            var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            var outTask = ReadBoundedAsync(proc.StandardOutput, cts.Token);
+            var errTask = ReadBoundedAsync(proc.StandardError, cts.Token);
             await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
             return (proc.ExitCode, (await outTask.ConfigureAwait(false)).Trim(), (await errTask.ConfigureAwait(false)).Trim());
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) { return (-1, "", TimedOut); }
+        catch (Exception ex) { return (-1, "", ex.Message); }
+        finally
         {
-            return (-1, "", "Timed out waiting for Kinlink.");
+            try { if (proc is { HasExited: false }) proc.Kill(entireProcessTree: true); } catch { }
+            proc?.Dispose();
         }
-        catch (Exception ex)
-        {
-            return (-1, "", ex.Message);
-        }
+    }
+
+    /// <summary>Drains the stream but keeps at most one character more than the parser accepts.</summary>
+    private static async Task<string> ReadBoundedAsync(StreamReader reader, CancellationToken ct)
+    {
+        var kept = new StringBuilder();
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false)) > 0)
+            kept.Append(buffer, 0, Math.Min(read, KinlinkTile.MaxChars + 1 - kept.Length));
+        return kept.ToString();
     }
 }

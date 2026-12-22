@@ -656,6 +656,7 @@ public partial class MainWindow : Window
             config = _cfg,
             exists = meta.Exists,
             running = _running,
+            visible = IsVisible && !_preloading,   // the first "shown" goes out before the page can hear it
             hotkeyStatus = _hotkeyStatus,
             captureHotkeyStatus = _captureStatus,
             layoutHotkeyStatuses = _layoutHotkeyStatuses,

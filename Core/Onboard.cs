@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using EmilyLauncher.Modules.Kinlink;
 
 namespace EmilyLauncher.Core;
 
@@ -81,18 +82,19 @@ public sealed class OnboardClient
             bundledError = reason;
         }
 
-        var configured = _getSettings?.Invoke()?.OnboardCliPath;
+        var settings = _getSettings?.Invoke();
+        var configured = settings?.OnboardCliPath;
         if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
         {
             var full = Path.GetFullPath(configured);
             return new OnboardEngineInfo(true, "configured", full, IsKlExecutable(full), "Configured onboarding CLI ready.");
         }
 
-        var localKl = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs", "Kinlink", "kl.exe");
-        if (File.Exists(localKl))
-            return new OnboardEngineInfo(true, "kl", localKl, true, "Using Kinlink CLI.");
+        if (KinlinkModule.CliPathOverride(settings) is { } chosenKl)
+            return new OnboardEngineInfo(true, "kl", chosenKl, true, "Using Kinlink CLI.");
+
+        if (File.Exists(Paths.KinlinkCli))
+            return new OnboardEngineInfo(true, "kl", Paths.KinlinkCli, true, "Using Kinlink CLI.");
 
         var pathKl = Catalog.OnPath("kl");
         if (!string.IsNullOrWhiteSpace(pathKl) && File.Exists(pathKl))

@@ -36,7 +36,7 @@
     games: { en: "Steam and Epic Games library shelf with cover art and playtime.", ar: "مكتبة ألعاب Steam و Epic مع الأغلفة ووقت اللعب." },
     gpu: { en: "Live GPU load/VRAM chip and warning before starting heavy AI apps.", ar: "مؤشر حمل بطاقة الرسوميات وتنبيه قبل تشغيل تطبيقات الذكاء الثقيلة." },
     files: { en: "Instant local file search via Everything using /query.", ar: "بحث فوري عن الملفات المحلية عبر /query." },
-    kinlink: { en: "Kinlink companion status tile on Home.", ar: "بطاقة حالة Kinlink في الصفحة الرئيسية." },
+    kinlink: { en: "Live Kinlink tile on Home: who is online and what is waiting for you.", ar: "بطاقة Kinlink حية في الصفحة الرئيسية: من المتصل وما ينتظرك." },
   };
 
   const wiz = {
@@ -50,11 +50,7 @@
     onboardDetect: null,
     onboardQuestions: null,
     onboardAnswers: {
-      schemaVersion: 2,
-      templateVersion: 2,
-      language: "en",
       ais: ["local"],
-      os: "windows",
       work: ["coding"],
       experience: "some",
       subscriptions: ["local"],
@@ -64,15 +60,16 @@
       workspace: "create",
       layout: "projects",
       scan: "skip",
-      connect: "skip",
-      review: "preview",
+      dailyLimit: "50000",
       root: "",
     },
+    onboardProblems: {},
     onboardScan: null,
     onboardPlan: null,
-    onboardPreview: null,
     onboardApply: null,
-    onboardBusy: false,
+    onboardHealth: null,
+    onboardUndone: null,
+    onboardBusy: "",      // the running step, or empty
     onboardError: "",
   };
 
@@ -106,8 +103,9 @@
     if (!s.theme) s.theme = { preset: "amber-terminal", backdrop: s.backdrop || "mica", density: "cozy" };
     if (!s.updater) s.updater = { sources: {}, excludedIds: [], holds: {}, cadence: "manual" };
     if (!s.ai) s.ai = { providers: [], defaultAsk: "ollama", deepAsk: "", workspaceRoot: "", lastPlanId: "" };
-    wiz.onboardAnswers.language = lang();
     if (s.ai.workspaceRoot) wiz.onboardAnswers.root = s.ai.workspaceRoot;
+    // Kinlink may have been installed since the last look.
+    if (wiz.onboardDetect && !wiz.onboardDetect.available) wiz.onboardDetect = null;
 
     const host = EL.$("#wizardHost");
     const body = EL.$("#body");
@@ -187,6 +185,8 @@
 
     const step = STEPS[wiz.step];
     loadStepData(step.id);
+    const oldBody = host.querySelector("#wiz-body");
+    const scroll = oldBody && oldBody.dataset.step === step.id ? oldBody.scrollTop : 0;
 
     const railHtml = STEPS.map((st, idx) => {
       const cls = idx === wiz.step ? "active" : idx < wiz.step ? "done" : "";
@@ -208,7 +208,7 @@
           <h1 class="wiz-title">${EL.esc(stepTitle(step.id))}</h1>
           <p class="wiz-sub">${EL.esc(stepSub(step.id))}</p>
         </div>
-        <div class="wiz-body" id="wiz-body">${renderStepBody(step.id)}</div>
+        <div class="wiz-body" id="wiz-body" data-step="${step.id}">${renderStepBody(step.id)}</div>
         <footer class="wiz-foot">
           <button type="button" class="btn" id="wiz-back" ${wiz.step === 0 ? "disabled" : ""}>${EL.esc(t("Back", "رجوع"))}</button>
           <span class="spacer"></span>
@@ -221,6 +221,7 @@
     </div>`;
 
     bindEvents(host, step.id);
+    host.querySelector("#wiz-body").scrollTop = scroll;
   }
 
   function stepTitle(id) {
@@ -374,7 +375,7 @@
         ${mods.map((m) => {
           const desc = MODULE_DESCS[m.id] || { en: m.state, ar: m.state };
           return `<div class="set">
-            <div class="lbl"><b>${esc(m.name)}</b><small>${esc(t(desc.en, desc.ar))}</small></div>
+            <div class="lbl"><b>${esc(m.name)}</b><small>${esc(t(desc.en, desc.ar))} ${m.id === "kinlink" && EL.views.kinlink ? esc(EL.views.kinlink.moduleNote()) : ""}</small></div>
             <button type="button" class="switch ${m.enabled ? "on" : ""}" data-wiz-mod="${esc(m.id)}" role="switch" aria-checked="${!!m.enabled}"></button>
           </div>`;
         }).join("")}
@@ -424,7 +425,7 @@
         </select></div>`;
     }
 
-    html += `<div class="setgroup">${esc(t("AI Workspace Builder (kinlink-onboard)", "منشئ مساحة عمل الذكاء (kinlink-onboard)"))}</div>`;
+    html += `<div class="setgroup">${esc(t("AI workspace builder", "منشئ مساحة عمل الذكاء"))}</div>`;
 
     if (wiz.onboardLoading || !ob) {
       html += `<div class="hint">${esc(t("Checking for onboarding engine…", "جارٍ التحقق من محرك الإعداد…"))}</div>`;
@@ -441,70 +442,273 @@
     return html;
   }
 
+  // ───────────────────────── workspace builder ─────────────────────────
+  // The questions come from the engine. Only the words for its choice ids live here; an id we do not know
+  // yet is shown as it is.
+  const OB_LABELS = {
+    ais: {
+      claude: ["Claude", "Claude"], codex: ["Codex", "Codex"], orca: ["Orca", "Orca"], gemini: ["Gemini", "Gemini"],
+      copilot: ["GitHub Copilot", "GitHub Copilot"], local: ["Local models", "نماذج محلية"],
+      mcp: ["Another MCP client", "عميل MCP آخر"], help: ["Help me get started", "ساعدني على البدء"],
+    },
+    work: {
+      coding: ["Coding", "البرمجة"], study: ["Study", "الدراسة"], research: ["Research", "البحث"], writing: ["Writing", "الكتابة"],
+      design: ["Design", "التصميم"], content: ["Content and media", "المحتوى والإعلام"],
+      business: ["Business and operations", "الأعمال والعمليات"], data: ["Data", "البيانات"], teaching: ["Teaching", "التدريس"],
+      other: ["Something else", "مجال آخر"],
+    },
+    experience: { new: ["New to AI", "جديد على الذكاء الاصطناعي"], some: ["Some experience", "لدي بعض الخبرة"], power: ["Power user", "مستخدم متقدم"] },
+    subscriptions: {
+      none: ["No paid plan", "لا أدفع لأي اشتراك"], unknown: ["Not sure", "لست متأكداً"], claude: ["Claude Pro or Max", "Claude Pro أو Max"],
+      codex: ["ChatGPT with Codex", "ChatGPT مع Codex"], openai: ["OpenAI API credits", "رصيد OpenAI API"], google: ["Google AI plan", "اشتراك Google AI"],
+      github: ["GitHub Copilot plan", "اشتراك GitHub Copilot"], orca: ["Orca", "Orca"], api: ["Other API keys", "مفاتيح API أخرى"],
+      local: ["Local only, no plan", "محلي فقط، بلا اشتراك"],
+    },
+    budget: { strict: ["Strict cap", "سقف صارم"], balanced: ["Balanced", "متوازن"], unlimited: ["Best quality", "أفضل جودة"] },
+    privacy: { local: ["On this PC only", "على هذا الجهاز فقط"], approved: ["This PC and the AI providers I chose", "هذا الجهاز ومزوّدو الذكاء الذين اخترتهم"] },
+    notification: { inbox: ["In Kinlink only", "داخل Kinlink فقط"], desktop: ["Tray icon alert", "تنبيه في شريط المهام"], telegram: ["Telegram", "تيليجرام"], ntfy: ["ntfy", "ntfy"] },
+    workspace: { keep: ["Keep mine as it is", "أبقِ مساحتي كما هي"], preview: ["Preview changes only", "معاينة التغييرات فقط"], create: ["Create a workspace", "إنشاء مساحة عمل"] },
+    layout: { projects: ["Projects", "مشاريع"], pipeline: ["Repeatable pipeline", "خط عمل متكرر"], both: ["Both", "الاثنان معاً"] },
+    scan: { skip: ["Skip", "تخطي"], "opt-in": ["Look at names in the folder", "الاطلاع على الأسماء في المجلد"] },
+  };
+
+  // Answered here instead of asked: the language step already ran, Elauncher is Windows-only, invitations
+  // are reviewed in Kinlink's own window, and the plan is always previewed before anything is written.
+  const OB_FIXED = { language: () => lang(), os: () => "windows", connect: () => "skip", review: () => "preview" };
+
+  // These say "nothing else applies", so they do not sit beside other picks.
+  const OB_ALONE = { ais: ["help"], subscriptions: ["none", "unknown"] };
+
+  const OB_ERRORS = [
+    ["choose an existing parent directory", "The folder above it doesn't exist. Pick a place inside a folder that already exists.", "المجلد الأعلى منه غير موجود. اختر مكاناً داخل مجلد موجود."],
+    ["choose an absolute local folder", "Use a full path that starts with a drive letter, such as C:\\Workspaces\\my-ai.", "اكتب مساراً كاملاً يبدأ بحرف القرص، مثل C:\\Workspaces\\my-ai."],
+    ["home-wide access refused", "Pick a folder inside your user folder, not the user folder itself.", "اختر مجلداً داخل مجلد المستخدم، لا مجلد المستخدم نفسه."],
+    ["excluded root", "Private places such as Documents, Downloads, Desktop and cloud folders are not scanned. Pick a projects folder.", "لا تُفحص الأماكن الخاصة مثل المستندات والتنزيلات وسطح المكتب ومجلدات السحابة. اختر مجلد مشاريع."],
+    ["visible directory required", "That folder doesn't exist yet or is hidden.", "هذا المجلد غير موجود بعد أو مخفي."],
+    ["local drive required", "Use a folder on this PC's own drive, not a network or removable drive.", "استخدم مجلداً على قرص هذا الجهاز، لا قرص شبكة ولا قرصاً خارجياً."],
+    ["ambiguous", "Type the plain full path, without .., ~ or a trailing dot.", "اكتب المسار الكامل بصيغته العادية، دون .. أو ~ أو نقطة في آخره."],
+    ["redirected path refused", "That path goes through a shortcut or link. Use the real folder.", "يمر هذا المسار عبر اختصار أو رابط. استخدم المجلد الحقيقي."],
+    ["invalid workspace", "That path is a file, not a folder.", "هذا المسار ملف وليس مجلداً."],
+    ["folder conflict", "A file is in the way where a folder is needed. Rename it or choose another folder.", "يوجد ملف في مكان يحتاج إلى مجلد. غيّر اسمه أو اختر مجلداً آخر."],
+    ["stale or modified plan", "The folder changed after the plan was made. Preview the plan again.", "تغيّر المجلد بعد إعداد الخطة. عاين الخطة مرة أخرى."],
+    ["journal mismatch", "The folder changed after the plan was made. Preview the plan again.", "تغيّر المجلد بعد إعداد الخطة. عاين الخطة مرة أخرى."],
+    ["no matching journal", "The undo record is missing or was changed, so it can't be undone safely.", "سجل التراجع مفقود أو معدّل، لذا لا يمكن التراجع بأمان."],
+    ["choose an existing workspace", "The workspace folder no longer exists.", "مجلد مساحة العمل لم يعد موجوداً."],
+    ["looks like a secret", "This looks like a key or password. Don't put secrets here.", "يبدو هذا مفتاحاً أو كلمة مرور. لا تكتب الأسرار هنا."],
+    ["characters that are not allowed", "Use plain words only, without symbols such as < > [ ] { } or backticks.", "استخدم كلمات عادية فقط، دون رموز مثل < > [ ] { }."],
+  ];
+
+  const OB_HEALTH = {
+    instructions: ["Instructions", "التعليمات"], skills: ["Skills", "المهارات"], memory: ["Memory", "الذاكرة"], structure: ["Folders", "المجلدات"],
+    secrets: ["Secrets", "الأسرار"], size: ["Size", "الحجم"], links: ["Links", "الروابط"], stages: ["Pipeline stages", "مراحل خط العمل"],
+  };
+  const OB_FIXES_AR = {
+    "Create this directory.": "أنشئ هذا المجلد.",
+    "Create a nonempty index with links to reviewed entries.": "أنشئ فهرساً فيه روابط للعناصر التي راجعتها.",
+    "Add concise scope, approval and verification rules.": "أضف قواعد مختصرة للنطاق والموافقات والتحقق.",
+    "Compare both entry points and align their shared rules.": "قارن ملفي التعليمات ووحّد قواعدهما المشتركة.",
+    "Move credentials to a private store and rotate exposed values.": "انقل بيانات الدخول إلى مكان خاص، وغيّر أي قيمة انكشفت.",
+    "Remove the suspected token and rotate it if genuine.": "احذف الرمز المشتبه به، وغيّره إن كان حقيقياً.",
+    "Repair the missing or out-of-scope relative link.": "أصلح الرابط المفقود أو الذي يشير إلى خارج مساحة العمل.",
+    "Add SKILL.md with a name and description.": "أضف ملف SKILL.md فيه اسم ووصف.",
+    "Add name and description to the skill front matter.": "أضف الاسم والوصف في رأس ملف المهارة.",
+  };
+
+  const pair = (p, fallback) => (p ? t(p[0], p[1]) : fallback);
+  const obLabel = (qid, choice) => pair(OB_LABELS[qid] && OB_LABELS[qid][choice], choice);
+  const picks = (id) => [].concat(wiz.onboardAnswers[id] || []);
+  const obQuestions = () => (wiz.onboardQuestions && wiz.onboardQuestions.questions) || [];
+  const obTextShown = (x) => !!x.when && picks(x.when.id).includes(x.when.value);
+  const obAsked = (q) => !OB_FIXED[q.id] && !(q.id === "layout" && wiz.onboardAnswers.workspace === "keep");
+
+  function western(v) {
+    return String(v == null ? "" : v)
+      .replace(/[\u0660-\u0669]/g, (c) => c.charCodeAt(0) - 0x660)
+      .replace(/[\u06f0-\u06f9]/g, (c) => c.charCodeAt(0) - 0x6f0);
+  }
+
+  function engineError(msg) {
+    const hit = OB_ERRORS.find(([k]) => String(msg).includes(k));
+    return hit ? t(hit[1], hit[2]) : String(msg);
+  }
+
+  // Keeps only answers this engine offers, and fills the rest from its own defaults.
+  function fitAnswers() {
+    const a = wiz.onboardAnswers;
+    for (const q of obQuestions()) {
+      const ok = picks(q.id).filter((c) => (q.choices || []).includes(c));
+      if (q.multiple) a[q.id] = ok;
+      else a[q.id] = ok.length ? ok[0] : q.default;
+    }
+  }
+
+  // The engine refuses unknown fields, a text without its choice, and a limit without a strict cap.
+  function obPayload() {
+    const a = wiz.onboardAnswers;
+    const out = { schemaVersion: wiz.onboardQuestions.schemaVersion, templateVersion: wiz.onboardQuestions.templateVersion, root: a.root.trim() };
+    for (const q of obQuestions()) {
+      const v = OB_FIXED[q.id] ? OB_FIXED[q.id]() : a[q.id];
+      if (v !== undefined) out[q.id] = v;
+    }
+    for (const x of wiz.onboardQuestions.texts || []) if (obTextShown(x)) out[x.id] = a[x.id].trim();
+    if (a.budget === "strict") out.dailyLimit = Number(western(a.dailyLimit));
+    return out;
+  }
+
+  // Gaps the engine would refuse, reported beside the field they belong to.
+  function obProblems() {
+    const a = wiz.onboardAnswers, bad = {};
+    if (!a.root.trim()) bad.root = t("Choose a folder first.", "اختر مجلداً أولاً.");
+    for (const q of obQuestions())
+      if (obAsked(q) && q.required !== false && !picks(q.id).length) bad[q.id] = t("Choose at least one.", "اختر واحداً على الأقل.");
+    for (const x of wiz.onboardQuestions.texts || []) {
+      if (!obTextShown(x)) continue;
+      const v = String(a[x.id] || "").trim();
+      if (!v) bad[x.id] = t("Write a few words, or untick this choice.", "اكتب بضع كلمات، أو ألغِ تحديد هذا الخيار.");
+      else if ([...v].length > x.max) bad[x.id] = t(`Use ${fmtNum(x.max)} characters or fewer.`, `الحد الأقصى ${fmtNum(x.max)} حرفاً.`);
+    }
+    if (a.budget === "strict" && !/^[1-9]\d{0,8}$/.test(western(a.dailyLimit).trim()))
+      bad.dailyLimit = t("Enter a whole number from 1 to 999999999.", "أدخل عدداً صحيحاً من 1 إلى 999999999.");
+    return bad;
+  }
+
+  function resetOutcome() {
+    wiz.onboardPlan = wiz.onboardApply = wiz.onboardHealth = wiz.onboardUndone = null;
+    wiz.onboardError = "";
+  }
+
+  // A plan belongs to the answers it was made from. Typing drops it without redrawing the field.
+  function answersChanged() {
+    resetOutcome();
+    const old = EL.$("#wiz-ob-outcome");
+    if (old) old.innerHTML = "";
+  }
+
+  function healthHtml(h) {
+    const { esc } = EL;
+    const issues = (h && h.issues) || [];
+    return `<div class="wiz-card-info ob-health">
+      <b>${esc(t(`Workspace health: ${fmtNum(h && h.score)} of 100`, `سلامة مساحة العمل: ${fmtNum(h && h.score)} من 100`))}</b>
+      ${issues.length
+        ? `<ul>${issues.map((i) => `<li><span class="chip">${esc(pair(OB_HEALTH[i.category], i.category))}</span> <code dir="ltr">${esc(i.path || ".")}</code>
+            <span>${esc(t(i.fix, i.fix_ar || OB_FIXES_AR[i.fix] || i.fix))}</span></li>`).join("")}</ul>`
+        : `<p>${esc(t("Nothing to fix.", "لا يوجد ما يحتاج إلى إصلاح."))}</p>`}
+      ${h && h.partial ? `<p>${esc(t("The folder is large, so only part of it was checked.", "المجلد كبير، لذا فُحص جزء منه فقط."))}</p>` : ""}
+    </div>`;
+  }
+  const canAutoFix = (h) => ((h && h.issues) || []).some((i) => i.auto === true);
+
   function renderOnboardEngineFlow() {
     const { esc } = EL;
-    const ans = wiz.onboardAnswers;
-    let html = `<div class="wiz-onboard-box">`;
-    if (wiz.onboardError) html += `<div class="sc-error">${esc(wiz.onboardError)}</div>`;
+    const a = wiz.onboardAnswers;
+    const off = wiz.onboardBusy ? "disabled" : "";
+    const problem = (id) => (wiz.onboardProblems[id] ? `<div class="wiz-q-err" role="alert">${esc(wiz.onboardProblems[id])}</div>` : "");
 
     if (!wiz.onboardQuestions) {
-      html += `<div class="set"><div class="lbl"><b>${esc(t("Onboarding engine ready", "محرك الإعداد جاهز"))}</b><small>${esc(wiz.onboardDetect.executablePath || "")}</small></div>
-        <button type="button" class="btn primary" id="wiz-ob-load" ${wiz.onboardBusy ? "disabled" : ""}>${esc(wiz.onboardBusy ? t("Loading…", "جارٍ التحميل…") : t("Load workspace questions", "تحميل أسئلة مساحة العمل"))}</button></div>`;
-    } else {
-      const qs = wiz.onboardQuestions.questions || [];
-      html += `<label class="f"><span>${esc(t("WORKSPACE ROOT FOLDER", "مجلد جذر مساحة العمل"))}</span>
-        <div class="pathrow"><input class="in" id="wiz-ob-root" value="${esc(ans.root || "")}" placeholder="C:\\Workspaces\\my-ai-workspace">
-        <button type="button" class="btn" id="wiz-ob-pick-root">${esc(t("Browse…", "استعراض…"))}</button></div></label>`;
-
-      for (const q of qs.filter((x) => x.id !== "language")) {
-        const label = isAr() ? (q.ar || q.en) : q.en;
-        const val = ans[q.id];
-        html += `<div class="wiz-q">
-          <div class="wiz-q-lbl">${esc(label)}</div>
-          <div class="wiz-q-opts">
-            ${(q.choices || []).map((c) => {
-              const on = q.multiple ? Array.isArray(val) && val.includes(c) : val === c;
-              return `<button type="button" class="pchip small ${on ? "on" : ""}" data-ob-q="${esc(q.id)}" data-ob-c="${esc(c)}" data-ob-m="${q.multiple ? "1" : "0"}">${esc(c)}</button>`;
-            }).join("")}
-          </div>
-        </div>`;
-      }
-
-      if (ans.budget === "strict") {
-        html += `<label class="f"><span>${esc(t("DAILY TOKEN LIMIT (STRICT BUDGET)", "الحد اليومي للرموز"))}</span>
-          <input class="in" id="wiz-ob-limit" type="number" min="1000" value="${fmtNum(ans.dailyLimit || 50000)}"></label>`;
-      }
-
-      html += `<div class="wiz-ob-actions">
-        <button type="button" class="btn" id="wiz-ob-scan" ${wiz.onboardBusy || !ans.root ? "disabled" : ""}>${esc(t("Optional: scan root", "اختياري: فحص المجلد"))}</button>
-        <button type="button" class="btn primary" id="wiz-ob-plan" ${wiz.onboardBusy || !ans.root ? "disabled" : ""}>${esc(t("Preview plan", "معاينة الخطة"))}</button>
-      </div>`;
-
-      if (wiz.onboardScan && Array.isArray(wiz.onboardScan.findings)) {
-        html += `<div class="setgroup">${esc(t(`Scan findings (${fmtNum(wiz.onboardScan.findings.length)})`, `نتائج الفحص (${fmtNum(wiz.onboardScan.findings.length)})`))}</div>
-          <div class="checks tall" style="display:block">${wiz.onboardScan.findings.map((f) =>
-            `<div><code>${esc(f.path)}</code> — <span class="muted">${esc(f.reason)}</span></div>`
-          ).join("") || esc(t("No findings.", "لا توجد نتائج."))}</div>`;
-      }
-
-      if (wiz.onboardPlan) {
-        const files = wiz.onboardPlan.files || [];
-        const conflicts = wiz.onboardPlan.conflicts || [];
-        html += `<div class="setgroup">${esc(t(`Plan preview · ${fmtNum(files.length)} file(s)`, `معاينة الخطة · ${fmtNum(files.length)} ملف`))}</div>
-          <div class="hint">${esc(t("Digest", "البصمة"))}: <code>${esc((wiz.onboardPlan.digest || "").slice(0, 16))}</code> · ${esc(t("Conflicts", "التعارضات"))}: ${fmtNum(conflicts.length)}</div>
-          <div class="wiz-ob-actions">
-            <button type="button" class="btn primary" id="wiz-ob-apply" ${wiz.onboardBusy ? "disabled" : ""}>${esc(t("Apply workspace plan", "تطبيق خطة مساحة العمل"))}</button>
-          </div>`;
-      }
-
-      if (wiz.onboardApply) {
-        html += `<div class="wiz-card-info"><b class="status-ok">${esc(t("Workspace applied", "تم تطبيق مساحة العمل"))}</b>
-          <p>${esc(t("Rollback ID", "معرّف التراجع"))}: <code>${esc(wiz.onboardApply.rollbackId || "")}</code></p></div>`;
-      }
+      return `<div class="wiz-onboard-box">${errorHtml()}
+        <div class="set"><div class="lbl"><b>${esc(t("Ready to build your workspace", "جاهز لبناء مساحة عملك"))}</b>
+          <small>${esc(t("Answer a few questions, review every file, then create it. Nothing is written before you confirm.", "أجب عن بضعة أسئلة، وراجع كل ملف، ثم أنشئها. لا يُكتب شيء قبل تأكيدك."))}</small></div>
+          <button type="button" class="btn primary" id="wiz-ob-load" ${off}>${esc(wiz.onboardBusy ? t("Loading…", "جارٍ التحميل…") : t("Start", "ابدأ"))}</button></div></div>`;
     }
 
-    html += `</div>`;
-    return html;
+    const textField = (x) => `<label class="f wiz-q-text"><span>${esc(t(x.en, x.ar || x.en))}</span>
+        <input class="in" data-ob-text="${esc(x.id)}" maxlength="${fmtNum(x.max)}" value="${esc(a[x.id] || "")}" ${off}></label>${problem(x.id)}`;
+    const texts = wiz.onboardQuestions.texts || [];
+
+    let html = `<div class="wiz-onboard-box">
+      <label class="f"><span>${esc(t("Workspace folder", "مجلد مساحة العمل"))}</span>
+        <div class="pathrow"><input class="in" id="wiz-ob-root" dir="ltr" value="${esc(a.root)}" placeholder="C:\\Workspaces\\my-ai-workspace" ${off}>
+        <button type="button" class="btn" id="wiz-ob-pick-root" ${off}>${esc(t("Browse…", "استعراض…"))}</button></div></label>${problem("root")}`;
+
+    for (const q of obQuestions().filter(obAsked)) {
+      const chosen = picks(q.id);
+      html += `<div class="wiz-q" role="group" aria-label="${esc(t(q.en, q.ar || q.en))}">
+        <div class="wiz-q-lbl">${esc(t(q.en, q.ar || q.en))}</div>
+        <div class="wiz-q-opts">${(q.choices || []).map((c) =>
+          `<button type="button" class="pchip ${chosen.includes(c) ? "on" : ""}" aria-pressed="${chosen.includes(c)}" data-ob-q="${esc(q.id)}" data-ob-c="${esc(c)}" data-ob-m="${q.multiple ? "1" : "0"}" ${off}>${esc(obLabel(q.id, c))}</button>`).join("")}</div>
+        ${problem(q.id)}
+        ${texts.filter((x) => x.when && x.when.id === q.id && obTextShown(x)).map(textField).join("")}
+        ${q.id === "budget" && a.budget === "strict" ? `<label class="f wiz-q-text"><span>${esc(t("Daily token limit", "الحد اليومي من الرموز"))}</span>
+          <input class="in" id="wiz-ob-limit" inputmode="numeric" dir="ltr" value="${esc(western(a.dailyLimit))}" ${off}></label>${problem("dailyLimit")}` : ""}
+      </div>`;
+    }
+
+    const busy = (kind, label) => (wiz.onboardBusy === kind ? t("Working…", "جارٍ العمل…") : label);
+    html += `<div class="wiz-ob-actions">
+        ${a.scan === "opt-in" ? `<button type="button" class="btn" id="wiz-ob-scan" ${off}>${esc(busy("scan", t("Scan the folder", "فحص المجلد")))}</button>` : ""}
+        <button type="button" class="btn primary" id="wiz-ob-plan" ${off}>${esc(busy("plan", t("Preview plan", "معاينة الخطة")))}</button>
+      </div>`;
+
+    const scan = wiz.onboardScan;
+    if (scan && a.scan === "opt-in") {
+      const found = scan.findings || [];
+      html += `<div class="setgroup">${esc(t(`Found in the folder: ${fmtNum(found.length)}`, `الموجود في المجلد: ${fmtNum(found.length)}`))}</div>
+        <ul class="ob-files">${found.map((f) => `<li><code dir="ltr">${esc(f.path)}</code>
+          <span class="muted">${esc(f.reason === "project marker" ? t("Marker file", "ملف مؤشر") : f.reason === "project candidate" ? t("Project folder", "مجلد مشروع") : f.reason)}</span></li>`).join("")
+          || `<li class="muted">${esc(t("No projects found.", "لم يُعثر على مشاريع."))}</li>`}</ul>`;
+    }
+
+    return html + `<div id="wiz-ob-outcome" aria-live="polite">${errorHtml()}${outcomeHtml(off, busy)}</div></div>`;
+  }
+
+  function errorHtml() {
+    return wiz.onboardError ? `<div class="sc-error" role="alert">${EL.esc(engineError(wiz.onboardError))}</div>` : "";
+  }
+
+  function outcomeHtml(off, busy) {
+    const { esc } = EL;
+    const btn = (id, kind, label, cls) => `<button type="button" class="btn ${cls || ""}" id="${id}" ${off}>${esc(busy(kind, label))}</button>`;
+
+    if (wiz.onboardUndone) {
+      const kept = (wiz.onboardUndone.preserved || []).length;
+      return `<div class="wiz-card-info"><b>${esc(t("Workspace undone", "تم التراجع عن مساحة العمل"))}</b>
+        <p>${esc(t(`Files removed: ${fmtNum((wiz.onboardUndone.removed || []).length)}.`, `الملفات المحذوفة: ${fmtNum((wiz.onboardUndone.removed || []).length)}.`))}
+        ${kept ? esc(t(`Kept because you changed them: ${fmtNum(kept)}.`, `أُبقيت لأنك عدّلتها: ${fmtNum(kept)}.`)) : ""}</p></div>`;
+    }
+
+    const plan = wiz.onboardPlan;
+    if (!plan) return "";
+    const mode = plan.answers && plan.answers.workspace;
+    const files = Object.entries(plan.files || {});
+    const by = (action) => files.filter(([, f]) => f.action === action);
+    const made = wiz.onboardApply;
+
+    if (made) {
+      const h = wiz.onboardHealth;
+      return `<div class="wiz-card-info"><b class="status-ok">${esc(mode === "keep" ? t("Workspace remembered", "تم حفظ مساحة العمل") : t("Workspace ready", "مساحة العمل جاهزة"))}</b>
+          <p><code dir="ltr">${esc(plan.answers.root)}</code></p>
+          ${mode === "keep" ? "" : `<p>${esc(t(`Files created: ${fmtNum((made.created || []).length)}.`, `الملفات المنشأة: ${fmtNum((made.created || []).length)}.`))}</p>`}</div>
+        ${h ? healthHtml(h) : ""}
+        <div class="wiz-ob-actions">
+          ${btn("wiz-ob-health", "health", h ? t("Check again", "إعادة الفحص") : t("Check health", "فحص السلامة"))}
+          ${canAutoFix(h) ? btn("wiz-ob-fix", "fix", t("Fix what's safe", "إصلاح ما هو آمن"), "primary") : ""}
+          ${made.rollbackId ? btn("wiz-ob-undo", "rollback", t("Undo workspace", "التراجع عن مساحة العمل"), "danger") : ""}
+        </div>`;
+    }
+
+    if (mode === "keep") {
+      return `<div class="wiz-card-info"><b>${esc(t("Your folder stays as it is", "سيبقى مجلدك كما هو"))}</b>
+          <p>${esc(t("Nothing is written. Elauncher only remembers the folder for health checks.", "لن يُكتب شيء. سيحفظ Elauncher المجلد لفحص سلامته فقط."))}</p></div>
+        <div class="wiz-ob-actions">${btn("wiz-ob-apply", "apply", t("Use this workspace", "استخدام هذه المساحة"), "primary")}</div>`;
+    }
+
+    const stages = files.map(([p]) => /^stages\/([^/]+)\/CONTEXT\.md$/.exec(p)).filter(Boolean).map((m) => m[1]);
+    const create = by("create"), mine = by("skip"), same = by("unchanged");
+    const tag = { create: t("New", "جديد"), skip: t("Yours, kept", "ملفك، يبقى"), unchanged: t("Already there", "موجود مسبقاً") };
+    return `<div class="setgroup">${esc(t("Plan", "الخطة"))}</div>
+      <div class="wiz-chips">
+        <span class="chip ok">${esc(t(`New files: ${fmtNum(create.length)}`, `ملفات جديدة: ${fmtNum(create.length)}`))}</span>
+        <span class="chip">${esc(t(`New folders: ${fmtNum((plan.directories || []).length)}`, `مجلدات جديدة: ${fmtNum((plan.directories || []).length)}`))}</span>
+        ${same.length ? `<span class="chip">${esc(t(`Already there: ${fmtNum(same.length)}`, `موجودة مسبقاً: ${fmtNum(same.length)}`))}</span>` : ""}
+        ${mine.length ? `<span class="chip">${esc(t(`Your own files, not touched: ${fmtNum(mine.length)}`, `ملفاتك، لن تتغير: ${fmtNum(mine.length)}`))}</span>` : ""}
+      </div>
+      ${stages.length ? `<div class="wiz-q-lbl">${esc(t("Pipeline stages", "مراحل خط العمل"))}</div>
+        <ol class="ob-stages" dir="ltr">${stages.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ol>` : ""}
+      <details class="ob-details"><summary>${esc(t("See every file", "عرض كل الملفات"))}</summary>
+        <ul class="ob-files">${files.map(([p, f]) => `<li><code dir="ltr">${esc(p)}</code> <span class="muted">${esc(tag[f.action] || f.action)}</span></li>`).join("")}</ul></details>
+      ${mode === "preview"
+        ? `<div class="hint">${esc(t("Preview only, so nothing is written. Choose “Create a workspace” to make these files.", "هذه معاينة فقط ولن يُكتب شيء. اختر «إنشاء مساحة عمل» لإنشاء هذه الملفات."))}</div>`
+        : `<div class="wiz-ob-actions">${btn("wiz-ob-apply", "apply", t("Create workspace", "إنشاء مساحة العمل"), "primary")}</div>`}`;
   }
 
   function bindEvents(host, stepId) {
@@ -535,7 +739,6 @@
           const s = cfgSettings();
           const l = b.dataset.wizLang;
           s.language = l;
-          wiz.onboardAnswers.language = l;
           EL.commit();
           render();
         };
@@ -678,57 +881,65 @@
   }
 
   function wireOnboardEvents(host) {
-    const obLoad = host.querySelector("#wiz-ob-load");
-    if (obLoad) obLoad.onclick = () => {
-      wiz.onboardBusy = true; wiz.onboardError = ""; render();
-      EL.mod("onboard", "questions", {});
+    const a = wiz.onboardAnswers;
+    const run = (kind, verb, args) => {
+      wiz.onboardBusy = kind; wiz.onboardError = "";
+      render();
+      EL.mod("onboard", verb, args);
     };
+    const on = (id, fn) => { const b = host.querySelector(id); if (b) b.onclick = fn; };
 
-    const rootInp = host.querySelector("#wiz-ob-root");
-    if (rootInp) rootInp.oninput = (e) => { wiz.onboardAnswers.root = e.target.value; };
+    on("#wiz-ob-load", () => run("questions", "questions", {}));
+    on("#wiz-ob-pick-root", () =>
+      EL.send("pickFolderPath", { target: "onboardRoot", title: t("Choose AI workspace folder", "اختر مجلد مساحة عمل الذكاء") }));
 
-    const pickRoot = host.querySelector("#wiz-ob-pick-root");
-    if (pickRoot) pickRoot.onclick = () => {
-      EL.send("pickFolderPath", { target: "onboardRoot", title: t("Choose AI workspace folder", "اختر مجلد مساحة عمل الذكاء") });
-    };
-
-    const limInp = host.querySelector("#wiz-ob-limit");
-    if (limInp) limInp.oninput = (e) => { wiz.onboardAnswers.dailyLimit = parseInt(e.target.value, 10) || 50000; };
+    const typed = (sel, key) => host.querySelectorAll(sel).forEach((i) => {
+      i.oninput = () => {
+        const id = key || i.dataset.obText;
+        a[id] = i.value;
+        delete wiz.onboardProblems[id];
+        const note = i.closest("label").nextElementSibling;
+        if (note && note.matches(".wiz-q-err")) note.remove();
+        answersChanged();
+      };
+    });
+    typed("#wiz-ob-root", "root");
+    typed("#wiz-ob-limit", "dailyLimit");
+    typed("[data-ob-text]");
 
     host.querySelectorAll("[data-ob-q]").forEach((b) => {
       b.onclick = () => {
-        const qid = b.dataset.obQ, choice = b.dataset.obC, mult = b.dataset.obM === "1";
-        if (mult) {
-          const arr = Array.isArray(wiz.onboardAnswers[qid]) ? wiz.onboardAnswers[qid].slice() : [];
-          const idx = arr.indexOf(choice);
-          if (idx >= 0) { if (arr.length > 1) arr.splice(idx, 1); }
-          else arr.push(choice);
-          wiz.onboardAnswers[qid] = arr;
+        const id = b.dataset.obQ, choice = b.dataset.obC;
+        if (b.dataset.obM === "1") {
+          const alone = OB_ALONE[id] || [];
+          const had = picks(id);
+          if (had.includes(choice)) a[id] = had.filter((c) => c !== choice);
+          else if (alone.includes(choice)) a[id] = [choice];
+          else a[id] = had.filter((c) => !alone.includes(c)).concat(choice);
         } else {
-          wiz.onboardAnswers[qid] = choice;
+          a[id] = choice;
         }
+        resetOutcome();
+        delete wiz.onboardProblems[id];
         render();
+        const again = [...document.querySelectorAll("[data-ob-q]")].find((x) => x.dataset.obQ === id && x.dataset.obC === choice);
+        if (again) again.focus({ preventScroll: true });
       };
     });
 
-    const scanBtn = host.querySelector("#wiz-ob-scan");
-    if (scanBtn) scanBtn.onclick = () => {
-      wiz.onboardBusy = true; wiz.onboardError = ""; render();
-      EL.mod("onboard", "scan", { path: wiz.onboardAnswers.root, pathTools: false });
-    };
-
-    const planBtn = host.querySelector("#wiz-ob-plan");
-    if (planBtn) planBtn.onclick = () => {
-      wiz.onboardBusy = true; wiz.onboardError = ""; render();
-      EL.mod("onboard", "plan", { answers: wiz.onboardAnswers });
-    };
-
-    const applyBtn = host.querySelector("#wiz-ob-apply");
-    if (applyBtn) applyBtn.onclick = () => {
-      if (!wiz.onboardPlan) return;
-      wiz.onboardBusy = true; wiz.onboardError = ""; render();
-      EL.mod("onboard", "apply", { plan: wiz.onboardPlan });
-    };
+    on("#wiz-ob-scan", () => run("scan", "scan", { path: a.root.trim(), pathTools: false }));
+    on("#wiz-ob-plan", () => {
+      resetOutcome();
+      wiz.onboardProblems = obProblems();
+      if (!Object.keys(wiz.onboardProblems).length) return run("plan", "plan", { answers: obPayload() });
+      render();
+      const first = document.querySelector(".wiz-q-err");
+      if (first) first.scrollIntoView({ block: "center" });
+    });
+    on("#wiz-ob-apply", () => run("apply", "apply", { plan: wiz.onboardPlan }));
+    on("#wiz-ob-undo", () => run("rollback", "rollback", { plan: wiz.onboardPlan }));
+    on("#wiz-ob-health", () => run("health", "health", { path: wiz.onboardPlan.answers.root }));
+    on("#wiz-ob-fix", () => run("fix", "health", { path: wiz.onboardPlan.answers.root, fix: true }));
   }
 
   function finishSetup(addSelectedPrograms) {
@@ -750,42 +961,44 @@
   function onOnboardMessage(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
+    const mine = !!wiz.onboardBusy;   // Settings runs health checks through the same module
     wiz.onboardLoading = false;
-    wiz.onboardBusy = false;
+    wiz.onboardBusy = "";
 
     if (data.error) {
+      if (!wiz.active) return;
       wiz.onboardError = data.error;
-      if (wiz.active) render();
-      return;
-    }
-
-    if (data.event === "detected") {
+      if (!wiz.onboardDetect) wiz.onboardDetect = { available: false };
+    } else if (data.event === "detected") {
       wiz.onboardDetect = data;
-      if (wiz.active) render();
-      return;
-    }
-    if (data.event === "questions") {
+    } else if (data.event === "questions") {
       wiz.onboardQuestions = data.payload;
-      if (data.payload && data.payload.schemaVersion) wiz.onboardAnswers.schemaVersion = data.payload.schemaVersion;
-      if (data.payload && data.payload.templateVersion) wiz.onboardAnswers.templateVersion = data.payload.templateVersion;
-      if (wiz.active) render();
-      return;
-    }
-    if (data.event === "scan") {
+      fitAnswers();
+    } else if (data.event === "scan") {
       wiz.onboardScan = data.payload;
-      if (wiz.active) render();
-      return;
-    }
-    if (data.event === "plan") {
+    } else if (data.event === "plan") {
       wiz.onboardPlan = data.payload;
-      if (wiz.active) render();
-      return;
-    }
-    if (data.event === "applied") {
+    } else if (data.event === "applied" && wiz.onboardPlan) {
       wiz.onboardApply = data.payload;
-      if (wiz.active) render();
-      return;
+      rememberWorkspace(wiz.onboardPlan.answers.root, data.payload.rollbackId || wiz.onboardPlan.digest || "");
+    } else if (data.event === "rolledBack") {
+      resetOutcome();
+      wiz.onboardUndone = data.payload;
+      rememberWorkspace("", "");
+    } else if (data.event === "health" && mine) {
+      wiz.onboardHealth = data.payload;
     }
+    if (!wiz.active) return;
+    render();
+    const out = EL.$("#wiz-ob-outcome");
+    if (out && out.firstElementChild) out.scrollIntoView({ block: "start" });
+  }
+
+  // The host saved the same values; this copy keeps the wizard's own final save from undoing them.
+  function rememberWorkspace(root, planId) {
+    const ai = EL.state.cfg.settings.ai;
+    ai.workspaceRoot = root;
+    ai.lastPlanId = planId;
   }
 
   function onScannerExtraMessage(payload) {
@@ -805,6 +1018,8 @@
   function onFolderPicked(path) {
     if (!path) return;
     wiz.onboardAnswers.root = path;
+    delete wiz.onboardProblems.root;
+    resetOutcome();
     if (wiz.active) render();
   }
 
@@ -817,5 +1032,8 @@
     onOnboardMessage,
     onScannerExtraMessage,
     onFolderPicked,
+    healthHtml,
+    canAutoFix,
+    engineError,
   };
 })();

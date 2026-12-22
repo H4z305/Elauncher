@@ -948,6 +948,7 @@
       return;
     }
 
+    const kinlinkTile = (!q && state.view === "home" && EL.views.kinlink) ? EL.views.kinlink.renderTile() : "";
     if (q.startsWith("?")) {
       html = askHtml();
     } else if (q.startsWith("+")) {
@@ -955,7 +956,7 @@
       html = `<div class="ask"><div class="askicon">+</div><div><b>Quick capture</b>
         <p>${t ? esc(t) : "Type a note after the +"}</p><small>Press <kbd>Enter</kbd> to save it as a markdown note.</small></div></div>`;
     } else if (state.cfg.apps.length === 0) {
-      html = `<div class="empty"><h3>Nothing here yet</h3><p>Add the programs you use and launch them from one place.</p>
+      html = `${kinlinkTile}<div class="empty"><h3>Nothing here yet</h3><p>Add the programs you use and launch them from one place.</p>
         <button class="btn primary" data-act="add">Add an app</button> <button class="btn" data-act="import">Tidy desktop…</button></div>`;
     } else if (secs.every((s) => s.items.length === 0)) {
       if (spotHtml) {
@@ -978,10 +979,9 @@
         html = `<div class="empty"><h3>Your game shelf is empty</h3><p>Pick the games you want one click away — straight from your Steam and Epic libraries.</p>
           <button class="btn primary" data-act="addGames">Choose games…</button></div>`;
       } else {
-        html = `<div class="empty"><h3>This category is empty</h3><button class="btn" data-act="add">Add an app</button></div>`;
+        html = `${kinlinkTile}<div class="empty"><h3>This category is empty</h3><button class="btn" data-act="add">Add an app</button></div>`;
       }
     } else {
-      const kinlinkTile = (!q && state.view === "home" && EL.views.kinlink) ? EL.views.kinlink.renderTile() : "";
       const allCatsBar = (!q && state.view === "all")
         ? `<div class="sc-actions-bar" style="margin-bottom:10px">
             <span class="muted">${esc(tr("Organise every app by category or uninstall unwanted programs", "صنّف كل التطبيقات حسب الفئة أو أزل البرامج غير المرغوب بها"))}</span>
@@ -2458,6 +2458,7 @@
       if (EL.views.wizard) EL.views.wizard.applyDirectionAndTheme();
       state.animate = true;
       render();
+      if (d.visible && EL.views.kinlink) EL.views.kinlink.poll(state.view === "home");
       if (!state.cfg.settings.setupDone && !PREVIEW && EL.views.wizard) EL.views.wizard.open();
     },
     meta(d) {
