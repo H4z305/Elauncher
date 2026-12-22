@@ -1,0 +1,123 @@
+# Elauncher — AI Contributor & Continuation Guide
+
+Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI hub, and customization deck built with **.NET 10 WPF + WebView2** and vanilla modular **JavaScript / CSS**.
+
+> This repository stays **100% universal and free of personal paths, credentials, or private extensions**. Machine-specific services and private branding belong in external declarative packs (`*.pack.json` imported at runtime), never hardcoded in source. Every markdown/source change must pass `tools\check-universal.ps1`.
+
+---
+
+## Quick Status (`v2.0.7`)
+
+- **Target framework:** `net10.0-windows10.0.19041.0` (`UseWPF`, x64/portable per-user install under `%LOCALAPPDATA%\Programs\Elauncher\`)
+- **App data:** `%APPDATA%\Elauncher\` (`config.json` v2 schema, DPAPI `secrets.bin`, `backups\`, `logs\`, `packs\`, `wushield\`, `organise-undo.json`; overrideable via `ELAUNCHER_DATA`)
+- **Local state:** `%LOCALAPPDATA%\Elauncher\` (`Shortcuts\`, `Notes\`, `jobs\`, `icons\`, `webview\`)
+- **Latest shipped features through `v2.0.7`:**
+  - Taskbar-visible main window + minimize-to-tray default + contextual Spotlight pin (`hideOnBlur` mode)
+  - Inline calculator & currency converter (`Core\CurrencyRates.cs`)
+  - Setup Updater (`winget`, `choco`, `npm`, `pnpm`, `rustup`, `cargo`, `uv`, `pip`, `scoop`, `Windows Update`) + Startup Apps manager + Installer Auto-Launch Guard + RestartGuard (`Core\RestartGuard.cs`) + `onedrive`/`python` default blocklist
+  - Built-in Clean Uninstaller (`Modules\Scanner\CleanUninstaller.cs`) across Win32, MSI, Inno Setup, Microsoft Store/AppX (`Remove-AppxPackage`), WinGet, and Portable apps, plus allowlisted UAC cleanup (`--elevated clean-uninstall`) with automatic `.reg` backups + Recycle Bin deletion and post-uninstall Scan PC auto-refresh
+  - Program Scanner (7 sources: Start Menu, Registry, AppX, WinGet, Games, CLI PATH, Repos) + privacy-gated AI Organizer (opaque `item-N` keys, path/URL/username sanitization) + Windows Update Shield + Feedback modal (`Core\GithubLinks.cs`) + `SHA256SUMS.txt` release integrity verification
+
+---
+
+## Architecture Map
+
+### Root C# (`*.cs`)
+- `App.xaml.cs` — single-instance named-pipe routing, `--tray`, `--selftest`, CLI forwarding, `--elevated` worker entry
+- `MainWindow.xaml.cs` — WPF host window, WebView2 message dispatch (`mod` / `openCleanUninstall` / settings / feedback), tray icon, global hotkeys, config persistence (`ScheduleSave` / immediate `SaveCatalog` flush)
+- `Catalog.cs` — config v1/v2 model & migration, `GetEffectivePathDirs()`, shortcut resolution, app launch
+- `Cli.cs` — headless CLI (`--list`, `--find`, `--launch`, `--scan`, `--updates`, `--wu-status`, `--ai`, `--modules`, `--services`)
+- `Updater.cs` — GitHub Releases auto-updater (`latest.json` SHA-256 verification before install)
+- `Store.cs`, `Launcher.cs`, `Desktop.cs`, `Games.cs`, `Gpu.cs`, `Layout.cs`, `Search.cs`, `Ask.cs`, `Capture.cs`, `SysActions.cs`, `Native.cs` — catalog persistence, process management, tidy desktop shortcuts, Steam/Epic games + GPU busy gate, Everything (`es.exe`) search, quick notes, Recycle Bin P/Invoke
+
+### `Core/`
+- `Paths.cs` — canonical `ELAUNCHER_DATA`, `AppData`, `LocalAppData`, `logs`, `jobs`, `secrets.bin` paths
+- `ModuleHost.cs` — async module router (`IAsyncModule` / `ILauncherModule`)
+- `Elevated.cs` & `Elevation.cs` — allowlisted UAC helper (`WuShieldSet`, `WuShieldRestore`, `WuApply`, `PkgUpdate`, `RestorePoint`, `CleanUninstall`) with strict regex & path guards + NDJSON job logs
+- `Packs.cs` & `EditionKey.cs` — SHA-256-verified declarative pack loader and optional edition branding key
+- `Secrets.cs` — Windows DPAPI (`DataProtectionScope.CurrentUser`) API key store (`secrets.bin`)
+- `RestartGuard.cs` — aborts unwanted pending Windows shutdowns triggered by installers when enabled
+- `CurrencyRates.cs`, `GithubLinks.cs`, `KeymapHelper.cs`, `Onboard.cs`, `ProfileBundle.cs`
+
+### `Modules/`
+- `Scanner/` — `ProgramScanner.cs`, `Categorizer.cs`, `CleanUninstaller.cs`, `Sources\` (`AppxSource`, `CliPathSource`, `GamesSource`, `RegistryUninstallSource`, `ReposSource`, `StartMenuSource`, `WingetSource`)
+- `Updater/` — `SetupUpdater.cs`, `TopgradeRunner.cs`, `UpdateModels.cs`, `Sources\` (`Cargo`, `Choco`, `Npm`, `Pip`, `Pnpm`, `Rustup`, `Scoop`, `Uv`, `WindowsUpdate`, `Winget`)
+- `Ai/` — `AiHub.cs`, `Organizer.cs`, `Providers\` (`Cli`, `Ollama`, `OpenAiCompatible`, `Pack`)
+- `WuShield/` — `WuShield.cs` (edition-aware Windows Update policies + snapshots + `.reg` revert)
+- `Services/` — `ServicesModule.cs` (runs pack-defined local services)
+- `Onboard/`, `Kinlink/`
+
+### `ui/`
+Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
+- `app.js` (core state, WebView2 bridge, grid/list/spotlight, context menus, feedback modal)
+- `themes.js`, `settings.js`, `scanner.js`, `uninstall.js`, `updates.js`, `wushield.js`, `organize.js`, `ai.js`, `apps.js`, `services.js`, `wizard.js`, `kinlink.js`, `style.css`
+
+### `tests/` & `tools/`
+- `tests/EmilyLauncher.Tests/` — 160+ xUnit tests (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
+- `tools/verify-v2.ps1` — canonical 8-stage release & CI gate
+- `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes)
+- `tools/contrast-check.mjs` — checks all 64 theme text/background color pairs against WCAG AA (`>= 4.5:1`)
+- `tools/check-universal.ps1` — enforces zero personal paths, emails, IPs, or blocked patterns across core code, UI, and docs
+
+---
+
+## Engineering & Security Invariants
+
+Do not weaken any of these:
+
+1. **Zero Shell Interpolation:** Always pass `ProcessStartInfo.ArgumentList` with full System32 paths where appropriate (`sc.exe`, `schtasks.exe`). Never assemble shell strings from user or package input.
+2. **Allowlisted UAC (`Core/Elevated.cs`):** Every `--elevated` verb must validate IDs/paths with strict allowlists and regexes. Non-admin direct invocation must exit cleanly (`2` bad args, `3` not admin). `clean-uninstall` only accepts manifests inside `Paths.JobsDir` matching `clean-*.json` and strictly guards protected directories and registry roots (`IsProtectedPath`, `IsAllowedRegistryKeyId`, `IsAllowedRegistryValueId`, `IsAllowedTaskFilePath`).
+3. **Resilient PowerShell Execution:** Non-terminating PowerShell cmdlet failures (such as `Remove-AppxPackage`) exit `0` unless wrapped with `-ErrorAction Stop` and `exit 1`. Keep that guard whenever running PowerShell commands programmatically.
+4. **AI Privacy Gate (`Modules/Ai/Organizer.cs` & `ProgramScanner.cs`):** Never send local filesystem paths, drive letters (`C:\`), usernames, URLs, or secrets to external AI providers. Keep `Organizer.SanitizeField` + opaque surrogate keys (`item-N`) + `SerializeSafePrompt` intact.
+5. **UI Syntax & Contrast:** Every edit to `ui/*.js` must pass `node --check`. Keep Arabic (`language === "ar"`) RTL clean with **Western digits `0-9` only**, and ensure any UI theme token changes pass `node tools\contrast-check.mjs`.
+6. **Non-Blocking Saves:** `MainWindow` UI updates can come from background threads; mutate/save config cleanly via Dispatcher / `SaveCatalog`.
+7. **Live State Safety:** Isolated tests and CDP smoke scripts MUST override `ELAUNCHER_DATA` to a temporary directory — never mutate `%APPDATA%\Elauncher\config.json` or `secrets.bin` during verification.
+
+---
+
+## Standard Development, Build & Release Workflow
+
+### 1. Run full verification after code or UI changes
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-v2.ps1
+```
+This runs all 8 gates:
+1. `dotnet build -c Release` (`0` warnings, `0` errors)
+2. `tools\check-universal.ps1` (`0` personal references)
+3. `node --check ui\*.js` + `node tools\contrast-check.mjs` (WCAG AA)
+4. `dotnet test tests\EmilyLauncher.Tests\EmilyLauncher.Tests.csproj -c Release`
+5. `.\build.ps1 -NoShortcut`
+6. Isolated fresh-profile CLI checks (`--selftest`, `--modules`, `--scan`, `--updates`, `--wu-status`, `--ai`, `--elevated` injection gate)
+7. Isolated config migration & pack parity checks
+8. Playwright CDP UI smoke (`tools\cdp-smoke.mjs`, `0` console/page errors, live config SHA-256 unchanged)
+
+### 2. Bump version & package installer
+Update version strings together before packaging:
+- `EmilyLauncher.csproj` (`<Version>`, `<AssemblyVersion>`, `<FileVersion>`)
+- `installer\Elauncher.iss` (`AppVersion`, `AppNumericVersion`)
+- `Updater.cs`, `README.md`, `ROADMAP.md`
+- `ui\app.js` and `ui\settings.js` (fallback & preview version strings)
+
+Then package:
+```powershell
+.\build.ps1 -Package -Notes "vX.Y.Z: concise summary"
+```
+This builds `dist\Elauncher.exe`, compiles `releases\Elauncher-Setup-X.Y.Z.exe` via Inno Setup 6, and writes `releases\latest.json` plus `releases\SHA256SUMS.txt`.
+
+### 3. Publish GitHub Release
+- Write release notes to a temp file and pass `--notes-file` to `gh release create` (never inline PowerShell multi-line double-quoted strings).
+- Include the exact `SHA-256` checksums from `releases\SHA256SUMS.txt` in the release notes and upload **all three** release assets:
+  - `releases\Elauncher-Setup-X.Y.Z.exe`
+  - `releases\latest.json`
+  - `releases\SHA256SUMS.txt`
+- **Local silent installer pitfall (Windows):** Inno Setup's `[Run]` launches `Elauncher.exe --tray`. Calling `Start-Process ... -Wait` inside automation can wait on the tray child handle; trigger via Shell `ShellExecute` and verify `DisplayVersion` in `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7A2D9E4-5C1F-4E6A-9D3B-7E1A0C4F2A11}_is1`.
+
+---
+
+## Good Next Directions (see `ROADMAP.md`)
+
+1. Live interactive smoke test of Clean Uninstall UAC elevation (`HKLM`/`Program Files`), Microsoft Store `Remove-AppxPackage`, and `winget uninstall` on a disposable app.
+2. Staged background update pre-download & instant apply.
+3. WinGet / Scoop community package manifests.
+4. Additional Spotlight extensions (unit converter, audio/brightness quick controls, live window switcher).
+5. Sandboxed JSON/script custom plugin hooks.
