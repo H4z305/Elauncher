@@ -1,10 +1,10 @@
 ; Elauncher — per-user installer (no admin needed). Built by `build.ps1 -Package`.
 #define AppName "Elauncher"
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.0.3"
 #endif
 #ifndef AppNumericVersion
-  #define AppNumericVersion "2.0.0.0"
+  #define AppNumericVersion "2.0.3.0"
 #endif
 
 [Setup]
@@ -20,8 +20,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\releases
 OutputBaseFilename=Elauncher-Setup-{#AppVersion}
-SetupIconFile=..\assets\emily.ico
-UninstallDisplayIcon={app}\EmilyLauncher.exe
+SetupIconFile=..\assets\app.ico
+UninstallDisplayIcon={app}\Elauncher.exe
 UninstallDisplayName={#AppName}
 Compression=lzma2/max
 SolidCompression=yes
@@ -29,7 +29,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
-CloseApplicationsFilter=EmilyLauncher.exe
+CloseApplicationsFilter=Elauncher.exe,EmilyLauncher.exe
 RestartApplications=no
 VersionInfoVersion={#AppNumericVersion}
 VersionInfoProductName={#AppName}
@@ -37,24 +37,30 @@ VersionInfoProductName={#AppName}
 [Tasks]
 Name: "startup"; Description: "Start Elauncher quietly with Windows (lives in the tray)"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{app}\EmilyLauncher.exe"
+Type: files; Name: "{app}\EmilyLauncher.dll"
+Type: files; Name: "{app}\EmilyLauncher.deps.json"
+Type: files; Name: "{app}\EmilyLauncher.runtimeconfig.json"
+
 [Files]
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Elauncher"; Filename: "{app}\EmilyLauncher.exe"
+Name: "{autoprograms}\Elauncher"; Filename: "{app}\Elauncher.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "EmilyLauncher"; \
-  ValueData: """{app}\EmilyLauncher.exe"" --tray"; Tasks: startup; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Elauncher"; \
+  ValueData: """{app}\Elauncher.exe"" --tray"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
 ; silent installs are updates (or scripted): bring the launcher straight back, hidden in the tray
-Filename: "{app}\EmilyLauncher.exe"; Parameters: "--tray"; Flags: nowait runasoriginaluser skipifnotsilent
+Filename: "{app}\Elauncher.exe"; Parameters: "--tray"; Flags: nowait runasoriginaluser skipifnotsilent
 ; interactive installs: offer to open it
-Filename: "{app}\EmilyLauncher.exe"; Description: "Open Elauncher"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Elauncher.exe"; Description: "Open Elauncher"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\taskkill.exe"; Parameters: "/IM EmilyLauncher.exe /F"; Flags: runhidden; RunOnceId: "StopLauncher"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM Elauncher.exe /F"; Flags: runhidden; RunOnceId: "StopLauncher"
 
 [Code]
 // Framework-dependent app: needs the .NET 10 Desktop Runtime (Microsoft.WindowsDesktop.App 10.x).

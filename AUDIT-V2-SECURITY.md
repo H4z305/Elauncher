@@ -37,11 +37,11 @@
 
 | Area | Check / Command | Observed Result |
 |---|---|---|
-| **Elevation arg validation** | `EmilyLauncher.exe --elevated pkg-update --source winget --ids "x&calc" --job t1` | Exit code `2`, stderr: `Invalid package ID 'x&calc'.` Executed nothing. |
-| **Elevation privilege gate** | `EmilyLauncher.exe --elevated wu-shield set manual --job t2` (unelevated) | Exit code `3`, stderr: `Elevation required: this command must run as administrator.` |
+| **Elevation arg validation** | `Elauncher.exe --elevated pkg-update --source winget --ids "x&calc" --job t1` | Exit code `2`, stderr: `Invalid package ID 'x&calc'.` Executed nothing. |
+| **Elevation privilege gate** | `Elauncher.exe --elevated wu-shield set manual --job t2` (unelevated) | Exit code `3`, stderr: `Elevation required: this command must run as administrator.` |
 | **Elevation test suite** | `dotnet test tests\EmilyLauncher.Tests -c Release --filter ElevatedTests` | Covers valid allowlisted verbs, shell metacharacters (`&`, `;`), disallowed sources (`npm`), path traversal in `--snapshot` and `--job`. |
-| **WU Shield ownership & snapshot** | `EmilyLauncher.exe --wu-status --json` + `WuShieldTests` | Reports `EditionId=Core`, `Manual-Only (set outside the launcher)`, `OwnedByLauncher=false` for external policies; `ValidateSnapshot` rejects non-owned keys (`TargetReleaseVersion`), invalid `AUOptions`, invalid `WuauservStart`. |
-| **AI payload sanitization & CLI read-only gate** | `EmilyLauncher.exe --ai --json` + `OrganizerTests` + `AiHubAndSecretsTests` | Passive detection leaves all CLI `version=""`; `Organizer.SerializeSafePrompt` strips & blocks `:\`, `\Users\`, `\\`, `%ENV%`, and username; `CliProvider` refuses execution unless `--help` confirms read-only flags. |
+| **WU Shield ownership & snapshot** | `Elauncher.exe --wu-status --json` + `WuShieldTests` | Reports `EditionId=Core`, `Manual-Only (set outside the launcher)`, `OwnedByLauncher=false` for external policies; `ValidateSnapshot` rejects non-owned keys (`TargetReleaseVersion`), invalid `AUOptions`, invalid `WuauservStart`. |
+| **AI payload sanitization & CLI read-only gate** | `Elauncher.exe --ai --json` + `OrganizerTests` + `AiHubAndSecretsTests` | Passive detection leaves all CLI `version=""`; `Organizer.SerializeSafePrompt` strips & blocks `:\`, `\Users\`, `\\`, `%ENV%`, and username; `CliProvider` refuses execution unless `--help` confirms read-only flags. |
 | **DPAPI Secrets & MCP/Skill inventory** | `AiHubAndSecretsTests.Secrets_DpapiRoundTrip_EncryptsAndDeletesCleanly` + `McpParser_*` | `secrets.bin` encrypted with `DataProtectionScope.CurrentUser`; raw bytes contain no plaintext key; MCP parser drops secret-named servers and ignores `env`/`args`. |
 | **Full test suite** | `dotnet test tests\EmilyLauncher.Tests -c Release -nologo` | **68/68 passed** (0 failed, 0 skipped). |
 

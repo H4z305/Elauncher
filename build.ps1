@@ -8,12 +8,12 @@ param([switch]$Run, [switch]$NoShortcut, [switch]$Package, [string]$Notes = '')
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $dist = Join-Path $root 'dist'
-$exe  = Join-Path $dist 'EmilyLauncher.exe'
+$exe  = Join-Path $dist 'Elauncher.exe'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 if ($Package) { $NoShortcut = $true }
 
 # Only stop a running copy executing out of $dist so unrelated installed instances are untouched.
-Get-Process EmilyLauncher -ErrorAction SilentlyContinue | Where-Object {
+Get-Process Elauncher,EmilyLauncher -ErrorAction SilentlyContinue | Where-Object {
     $_.Path -and $_.Path.StartsWith($dist, [StringComparison]::OrdinalIgnoreCase)
 } | ForEach-Object {
     $_.CloseMainWindow() | Out-Null
@@ -39,7 +39,7 @@ if ($Package) {
     if (-not $iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup)" }
 
     New-Item -ItemType Directory -Force (Join-Path $root 'releases') | Out-Null
-    & $iscc "/DAppVersion=$ver" "/DAppNumericVersion=$numVer" "/Qp" (Join-Path $root 'installer\EmilyLauncher.iss')
+    & $iscc "/DAppVersion=$ver" "/DAppNumericVersion=$numVer" "/Qp" (Join-Path $root 'installer\Elauncher.iss')
     if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
 
     $setup = Join-Path $root "releases\Elauncher-Setup-$ver.exe"

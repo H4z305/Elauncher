@@ -348,9 +348,15 @@ internal static partial class Elevated
             int worst = 0;
             foreach (var id in ids)
             {
-                log($"choco upgrade {id} -y");
-                int code = RunToolStreaming(choco, new[] { "upgrade", id, "-y", "--no-progress" }, log);
-                if (code != 0) worst = code;
+                log($"[ITEM_START:{id}]");
+                log($"choco upgrade {id} -y --ignore-detected-reboot");
+                int code = RunToolStreaming(choco, new[] { "upgrade", id, "-y", "--no-progress", "--ignore-detected-reboot" }, log);
+                if (code == 1641)
+                    RestartGuard.TryAbortPendingShutdownWithFallback();
+                if (code is 3010 or 1641)
+                    log($"[REBOOT_REQUIRED:{id}:{code}] {id} requested a restart (suppressed until you confirm).");
+                log($"[ITEM:{id}:{code}]");
+                if (code is not (0 or 3010 or 1641)) worst = code;
             }
             return worst == 0 ? 0 : 1;
         }
@@ -366,12 +372,18 @@ internal static partial class Elevated
             int worst = 0;
             foreach (var id in ids)
             {
+                log($"[ITEM_START:{id}]");
                 log($"winget upgrade --id {id}");
                 int code = RunToolStreaming(
                     winget,
                     new[] { "upgrade", "--id", id, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
                     log);
-                if (code != 0) worst = code;
+                if (code == 1641)
+                    RestartGuard.TryAbortPendingShutdownWithFallback();
+                if (code is 3010 or 1641)
+                    log($"[REBOOT_REQUIRED:{id}:{code}] {id} requested a restart (suppressed until you confirm).");
+                log($"[ITEM:{id}:{code}]");
+                if (code is not (0 or 3010 or 1641)) worst = code;
             }
             return worst == 0 ? 0 : 1;
         }
@@ -395,18 +407,56 @@ internal static partial class Elevated
         using var p = Process.Start(psi);
         if (p is null) return 1;
 
-        void ReadLines(StreamReader reader)
+        var segGate = new object();
+        int? lastPct = null;
+        long lastTick = 0;
+
+        void PumpSegments(StreamReader reader)
         {
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
+            var buf = new char[1024];
+            var sb = new StringBuilder();
+            while (true)
             {
-                if (!string.IsNullOrWhiteSpace(line))
-                    log(line);
+                int n = reader.Read(buf, 0, buf.Length);
+                if (n <= 0) break;
+                for (int i = 0; i < n; i++)
+                {
+                    char c = buf[i];
+                    if (c == '\r' || c == '\n')
+                    {
+                        if (sb.Length > 0)
+                        {
+                            EmitSeg(sb.ToString());
+                            sb.Clear();
+                        }
+                    }
+                    else sb.Append(c);
+                }
             }
+            if (sb.Length > 0) EmitSeg(sb.ToString());
         }
 
-        var t1 = Task.Run(() => ReadLines(p.StandardOutput));
-        var t2 = Task.Run(() => ReadLines(p.StandardError));
+        void EmitSeg(string raw)
+        {
+            var clean = EmilyLauncher.Modules.Updater.UpdaterExec.StripAnsi(raw);
+            if (EmilyLauncher.Modules.Updater.UpdaterExec.IsSpinnerNoise(clean)) return;
+            var prog = EmilyLauncher.Modules.Updater.UpdaterExec.ParseProgressLine(clean);
+            if (prog is not null && prog.IsTransientBar)
+            {
+                lock (segGate)
+                {
+                    long nowTick = Environment.TickCount64;
+                    if (prog.Percent != 100 && (prog.Percent == lastPct || nowTick - lastTick < 150))
+                        return;
+                    lastPct = prog.Percent;
+                    lastTick = nowTick;
+                }
+            }
+            log(clean);
+        }
+
+        var t1 = Task.Run(() => PumpSegments(p.StandardOutput));
+        var t2 = Task.Run(() => PumpSegments(p.StandardError));
         p.WaitForExit();
         Task.WaitAll(t1, t2);
         log($"Exit code: {p.ExitCode}");

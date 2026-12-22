@@ -9,7 +9,9 @@ namespace EmilyLauncher.Core;
 public sealed class ProfileGeneralSettings
 {
     public string Language { get; set; } = "en";
-    public bool HideOnBlur { get; set; } = true;
+    public bool HideOnBlur { get; set; } = false;
+    public bool ShowInTaskbar { get; set; } = true;
+    public string CloseAction { get; set; } = "tray";
     public bool CloseAfterLaunch { get; set; } = true;
     public bool StartWithWindows { get; set; }
     public string View { get; set; } = "grid";
@@ -65,6 +67,8 @@ internal static class ProfileBundle
             {
                 Language = s.Language is "ar" ? "ar" : "en",
                 HideOnBlur = s.HideOnBlur,
+                ShowInTaskbar = s.ShowInTaskbar,
+                CloseAction = s.CloseAction is "tray" or "minimize" or "ask" or "quit" ? s.CloseAction : "tray",
                 CloseAfterLaunch = s.CloseAfterLaunch,
                 StartWithWindows = s.StartWithWindows,
                 View = s.View is "list" ? "list" : "grid",
@@ -128,6 +132,8 @@ internal static class ProfileBundle
 
         s.Language = g.Language is "ar" ? "ar" : "en";
         s.HideOnBlur = g.HideOnBlur;
+        s.ShowInTaskbar = g.ShowInTaskbar;
+        s.CloseAction = g.CloseAction is "tray" or "minimize" or "ask" or "quit" ? g.CloseAction : "tray";
         s.CloseAfterLaunch = g.CloseAfterLaunch;
         s.StartWithWindows = g.StartWithWindows;
         s.View = g.View is "list" ? "list" : "grid";

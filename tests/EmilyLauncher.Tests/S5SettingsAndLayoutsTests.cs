@@ -187,12 +187,12 @@ public sealed class S5SettingsAndLayoutsTests
     [Fact]
     public void SavedLayout_PersistenceAndValidation_WorkCleanly()
     {
-        var prevData = Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA");
+        var prevData = Environment.GetEnvironmentVariable("ELAUNCHER_DATA");
         var dir = Path.Combine(Path.GetTempPath(), "el-layout-test-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(dir);
         try
         {
-            Environment.SetEnvironmentVariable("EMILY_LAUNCHER_DATA", dir);
+            Environment.SetEnvironmentVariable("ELAUNCHER_DATA", dir);
 
             var valid = new SavedLayout
             {
@@ -253,9 +253,55 @@ public sealed class S5SettingsAndLayoutsTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("EMILY_LAUNCHER_DATA", prevData);
+            Environment.SetEnvironmentVariable("ELAUNCHER_DATA", prevData);
             try { Directory.Delete(dir, true); } catch { }
         }
+    }
+
+    [Fact]
+    public void EditionKey_RoundtripsSealedBrandingAndRejectsWrongKeys()
+    {
+        const string key = "SYNTH-KEY-1234";
+        var expected = new EditionBranding("Private Brand", "priv", "Private Brand");
+        var blob = EditionKey.Seal(key, expected);
+
+        Assert.DoesNotContain("Private Brand", blob, StringComparison.OrdinalIgnoreCase);
+        Assert.True(EditionKey.TryUnseal(key.ToLowerInvariant(), blob, out var actual));
+        Assert.NotNull(actual);
+        Assert.Equal("Private Brand", actual!.BrandName);
+        Assert.Equal("priv", actual.Wordmark);
+        Assert.False(EditionKey.TryUnseal("WRONG-KEY", blob, out _));
+    }
+
+    [Fact]
+    public void CurrencyRates_ConvertsAcrossBaselineRatesAccurately()
+    {
+        var snap = CurrencyRates.GetCachedOrBaseline(Path.Combine(Path.GetTempPath(), "nonexistent-cur-" + Guid.NewGuid().ToString("N") + ".json"));
+        Assert.True(CurrencyRates.TryConvert(100, "USD", "SAR", snap, out var sar));
+        Assert.Equal(375.0, sar, 2);
+        Assert.True(CurrencyRates.TryConvert(375, "SAR", "USD", snap, out var usd));
+        Assert.Equal(100.0, usd, 2);
+        Assert.False(CurrencyRates.TryConvert(10, "USD", "INVALID", snap, out _));
+    }
+
+    [Fact]
+    public void TaskbarAndCloseDefaults_PersistThroughProfileBundle()
+    {
+        var s = new Settings();
+        Assert.True(s.ShowInTaskbar);
+        Assert.Equal("tray", s.CloseAction);
+        Assert.False(s.HideOnBlur);
+
+        var cfg = new Config
+        {
+            Settings = new Settings { ShowInTaskbar = false, CloseAction = "ask", HideOnBlur = true }
+        };
+        var json = ProfileBundle.ExportJson(cfg);
+        var target = new Config();
+        ProfileBundle.ImportJson(target, json);
+        Assert.False(target.Settings.ShowInTaskbar);
+        Assert.Equal("ask", target.Settings.CloseAction);
+        Assert.True(target.Settings.HideOnBlur);
     }
 
     [Fact]

@@ -58,6 +58,31 @@ public partial class App : Application
             return;
         }
 
+        int actIdx = Array.FindIndex(e.Args, a => string.Equals(a, "--activate-key", StringComparison.OrdinalIgnoreCase));
+        if (actIdx >= 0)
+        {
+            var rawKey = actIdx + 1 < e.Args.Length ? e.Args[actIdx + 1] : "";
+            if (EditionKey.TryActivate(rawKey, out var branding) && branding is not null)
+            {
+                Console.WriteLine($"Activated: {branding.BrandName}");
+                Environment.Exit(0);
+            }
+            else
+            {
+                Console.Error.WriteLine("Invalid edition key.");
+                Environment.Exit(1);
+            }
+            return;
+        }
+
+        if (e.Args.Contains("--deactivate-key", StringComparer.OrdinalIgnoreCase))
+        {
+            EditionKey.Deactivate();
+            Console.WriteLine("Edition key deactivated.");
+            Environment.Exit(0);
+            return;
+        }
+
         string? pendingImportPack = null;
         int ipIdx = Array.FindIndex(e.Args, a => string.Equals(a, "--import-pack", StringComparison.OrdinalIgnoreCase));
         if (ipIdx >= 0)
@@ -83,12 +108,13 @@ public partial class App : Application
         }
 
         var scopeSuffix = "";
-        var customData = Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA");
+        var customData = Environment.GetEnvironmentVariable("ELAUNCHER_DATA")
+            ?? Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA");
         if (!string.IsNullOrWhiteSpace(customData))
             scopeSuffix = "." + Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(customData).ToLowerInvariant())), 0, 4);
 
-        _mutex = new Mutex(true, "Local\\EmilyLauncher.single" + scopeSuffix, out bool first);
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\EmilyLauncher.show" + scopeSuffix);
+        _mutex = new Mutex(true, "Local\\Elauncher.single" + scopeSuffix, out bool first);
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Elauncher.show" + scopeSuffix);
         if (!first)
         {
             Native.AllowSetForegroundWindow(-1);
@@ -104,7 +130,17 @@ public partial class App : Application
         MainWindow = win;
         win.Prepare();
 
-        SessionEnding += (_, _) => win.PrepareForExit();
+        SessionEnding += (_, args) =>
+        {
+            if (args.ReasonSessionEnding == ReasonSessionEnding.Shutdown &&
+                RestartGuard.Instance.ShouldBlockOsShutdown(DateTimeOffset.UtcNow))
+            {
+                args.Cancel = true;
+                RestartGuard.HandleOsShutdownAttempt("SessionEnding");
+                return;
+            }
+            win.PrepareForExit();
+        };
 
         _wait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
             (_, _) => Dispatcher.BeginInvoke(new Action(win.Summon)), null, Timeout.Infinite, false);
@@ -314,7 +350,7 @@ internal static class SelfTest
         }
         catch (Exception ex) { report["error"] = ex.ToString(); }
 
-        var path = Path.Combine(Path.GetTempPath(), "emily-selftest.json");
+        var path = Path.Combine(Path.GetTempPath(), "elauncher-selftest.json");
         File.WriteAllText(path, JsonSerializer.Serialize(report, Store.Json));
     }
 }

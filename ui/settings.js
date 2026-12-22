@@ -13,6 +13,7 @@
     { id: "modules", en: "Modules & Packs", ar: "الوحدات والحزم" },
     { id: "privacy", en: "Privacy", ar: "الخصوصية" },
     { id: "backup", en: "Backup & Profiles", ar: "النسخ والملفات" },
+    { id: "credits", en: "Credits & Notices", ar: "الحقوق والإسناد" },
     { id: "advanced", en: "Advanced", ar: "متقدم" },
   ];
 
@@ -233,7 +234,7 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.2")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.3")}</span>
         </div>
       </aside>
       <div class="settings-panel" role="tabpanel" aria-labelledby="set-tab-${activeTab.id}" tabindex="0" id="set-panel">
@@ -259,6 +260,7 @@
       modules: t("Optional built-in modules, declarative packs, and VIP branding status", "الوحدات الاختيارية والحزم التصرّيحية وحالة الهوية"),
       privacy: t("Local-only storage guarantees, secret encryption, and log files", "ضمانات الخصوصية المحلية وتشفير الأسرار وملفات السجل"),
       backup: t("Focus profiles, saved window layouts, portable .elprofile.json, and catalog backups", "ملفات التركيز وتخطيطات النوافذ وتصدير الملف الشخصي والنسخ الاحتياطي"),
+      credits: t("Open-source licenses, external CLI creators, and trademark attribution notices", "تراخيص المصادر المفتوحة وأسماء المطورين وحقوق العلامات التجارية"),
       advanced: t("Taskbar recovery, self-test diagnostics, CLI reference, and catalog reset", "استعادة شريط المهام والفحص الذاتي وأدوات سطر الأوامر وإعادة الضبط"),
     }[id] || "";
   }
@@ -277,6 +279,7 @@
     if (id === "modules") return renderModules(s);
     if (id === "privacy") return renderPrivacy(s);
     if (id === "backup") return renderBackup(s);
+    if (id === "credits") return renderCredits();
     if (id === "advanced") return renderAdvanced(s);
     return "";
   }
@@ -293,9 +296,18 @@
         <button type="button" class="btn" id="set-wizard">${esc(t("Run setup wizard", "تشغيل معالج الإعداد"))}</button></div>
       <div class="set"><div class="lbl" id="lbl-sw-win"><b>${esc(t("Start with Windows", "التشغيل مع Windows"))}</b><small>${esc(t("Starts quietly in the tray with no window until summoned.", "يبدأ بهدوء في شريط المهام دون نافذة حتى تستدعيه."))}</small></div>
         ${sw("startWithWindows", s.startWithWindows, "lbl-sw-win")}</div>
-      <div class="set"><div class="lbl" id="lbl-sw-blur"><b>${esc(t("Hide when clicking away", "الإخفاء عند النقر خارج النافذة"))}</b><small>${esc(t("Behaves like a spotlight bar. Use the pin button to hold it open.", "يتصرف كشريط سريع. استخدم زر التثبيت لإبقائه مفتوحاً."))}</small></div>
-        ${sw("hideOnBlur", s.hideOnBlur, "lbl-sw-blur")}</div>
-      <div class="set"><div class="lbl" id="lbl-sw-close"><b>${esc(t("Close after launching", "الإغلاق بعد التشغيل"))}</b><small>${esc(t("Hides the launcher right after an app opens.", "يخفي المشغّل فور فتح التطبيق."))}</small></div>
+      <div class="set"><div class="lbl" id="lbl-sw-tb"><b>${esc(t("Show in Windows taskbar", "إظهار في شريط المهام"))}</b><small>${esc(t("Keep a normal app button on the Windows taskbar while open or minimized.", "يُبقي أيقونة التطبيق في شريط مهام Windows عند الفتح أو التصغير."))}</small></div>
+        ${sw("showInTaskbar", s.showInTaskbar !== false, "lbl-sw-tb")}</div>
+      <div class="set"><div class="lbl"><b><label for="set-close-act">${esc(t("When clicking Close (×)", "عند النقر على إغلاق (×)"))}</label></b><small>${esc(t("Tray moves it to hidden/minimized tray icons (keeps taskbar clean); Shift+Click × always asks.", "التصغير للدرج يبقيه في أيقونات النظام دون شريط المهام؛ Shift+Click يفتح خيارات الإغلاق."))}</small></div>
+        <select class="in sc-select" id="set-close-act">
+          <option value="tray" ${(s.closeAction || "tray") === "tray" ? "selected" : ""}>${esc(t("Minimize to tray (background)", "تصغير إلى الدرج (في الخلفية)"))}</option>
+          <option value="ask" ${s.closeAction === "ask" ? "selected" : ""}>${esc(t("Ask every time", "اسألني كل مرة"))}</option>
+          <option value="minimize" ${s.closeAction === "minimize" ? "selected" : ""}>${esc(t("Minimize to taskbar", "تصغير لشريط المهام"))}</option>
+          <option value="quit" ${s.closeAction === "quit" ? "selected" : ""}>${esc(t("Exit application", "إنهاء التطبيق"))}</option>
+        </select></div>
+      <div class="set"><div class="lbl" id="lbl-sw-blur"><b>${esc(t("Hide when clicking away (Spotlight mode)", "الإخفاء عند النقر خارج النافذة"))}</b><small>${esc(t("Off = stays open like a normal desktop app. On = hides when losing focus.", "معطّل = يبقى مفتوحاً مثل التطبيقات العادية. مفعّل = يختفي عند فقدان التركيز."))}</small></div>
+        ${sw("hideOnBlur", !!s.hideOnBlur, "lbl-sw-blur")}</div>
+      <div class="set"><div class="lbl" id="lbl-sw-close"><b>${esc(t("Close after launching an app", "الإغلاق بعد تشغيل تطبيق"))}</b><small>${esc(t("Hides the launcher right after an app opens.", "يخفي المشغّل فور فتح التطبيق."))}</small></div>
         ${sw("closeAfterLaunch", s.closeAfterLaunch, "lbl-sw-close")}</div>
       <div class="set"><div class="lbl" id="lbl-sw-clock"><b>${esc(t("Show clock in status bar", "إظهار الساعة في شريط الحالة"))}</b></div>
         ${sw("showClock", s.showClock, "lbl-sw-clock")}</div>
@@ -308,7 +320,13 @@
         ${sw("compact", s.compact, "lbl-sw-comp")}</div>
       <div class="set"><div class="lbl"><b><label for="set-stale">${esc(t("Mark entries unused after (days)", "تمييز العناصر غير المستخدمة بعد (أيام)"))}</label></b><small>${esc(t("Apps not opened within this period appear under Unused.", "التطبيقات التي لم تُفتح خلال هذه المدة تظهر في غير مستخدم."))}</small></div>
         <input class="in" id="set-stale" type="number" min="14" max="720" value="${fmtNum(s.staleDays || 90)}" style="width:96px"></div>
-      <div class="set"><div class="lbl"><b>${esc(t("Quit launcher", "إنهاء المشغّل"))}</b><small>${esc(t("Closing the window only hides to tray; this exits completely.", "إغلاق النافذة يخفيها في الدرج فقط؛ هذا الزر ينهي البرنامج تماماً."))}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Edition Key (optional)", "مفتاح الإصدار (اختياري)"))}</b><small>${esc(EL.state.editionActive ? t(`Active edition: ${EL.state.brandName || "Unlocked"} — persists automatically across updates.`, `الإصدار نشط: ${EL.state.brandName || "مفعّل"} — محفوظ مع التحديثات.`) : t("Enter an optional key to unlock private branding (persists across future updates).", "أدخل مفتاحاً لتفعيل هوية مخصصة (يبقى مفعّلاً مع كل تحديث)."))}</small></div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input class="in" id="set-ed-key" type="password" placeholder="${esc(t("Enter edition key…", "أدخل المفتاح…"))}" style="width:175px;font-family:var(--mono)">
+          <button type="button" class="btn small primary" id="set-ed-act">${esc(t("Activate", "تفعيل"))}</button>
+          ${EL.state.editionActive ? `<button type="button" class="btn small" id="set-ed-clr">${esc(t("Clear", "إزالة"))}</button>` : ""}
+        </div></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Quit launcher", "إنهاء المشغّل"))}</b><small>${esc(t("Exit the entire application (including background tray).", "إنهاء التطبيق بالكامل بما في ذلك أيقونة الدرج."))}</small></div>
         <button type="button" class="btn danger" id="set-quit">${esc(t("Quit", "إنهاء"))}</button></div>
     `;
   }
@@ -631,7 +649,7 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.2")}</b><small id="up-status">${esc(upLine)}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.3")}</b><small id="up-status">${esc(upLine)}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
           <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>
@@ -647,6 +665,20 @@
         </div></div>
 
       <div class="setgroup">${esc(t("Setup Updater", "محدّث النظام"))}</div>
+      <div class="set"><div class="lbl"><b>${esc(t("Ask before restarting after updates", "اسألني قبل إعادة التشغيل بعد التحديث"))}</b><small>${esc(t("Hold installer auto-restarts while updating all apps and prompt whether to restart or keep working.", "منع المثبتات من إعادة تشغيل الجهاز تلقائياً أثناء تحديث البرامج وسؤالك قبل إعادة التشغيل."))}</small></div>
+        <input type="checkbox" id="set-up-noreboot" ${s.updater.preventAutoRestart !== false ? "checked" : ""}></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Close apps opened by installers", "إغلاق التطبيقات التي تفتحها المثبتات"))}</b><small>${esc(t("Automatically closes app windows and tray pop-ups launched by installers right after updating.", "يغلق تلقائياً النوافذ والتطبيقات التي تفتحها المثبتات بعد كل تحديث."))}</small></div>
+        <input type="checkbox" id="set-up-nolaunch" ${s.updater.preventAutoLaunch !== false ? "checked" : ""}></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Never-update blocklist", "قائمة الحظر (عدم التحديث أبداً)"))}</b><small>${esc(t("Packages matching these rules are skipped automatically during Update all.", "تُتخطى الحزم المطابقة تلقائياً عند تحديث الكل."))}</small></div>
+        <div class="up-bl-form">
+          <input class="in" id="set-up-bl-in" type="text" placeholder="${esc(t("e.g. onedrive", "مثال: onedrive"))}">
+          <button type="button" class="btn small" id="set-up-bl-add">${esc(t("Add", "إضافة"))}</button>
+        </div></div>
+      <div class="up-bl-chips" style="padding:4px 0 8px">
+        ${(Array.isArray(s.updater.blocklist) ? s.updater.blocklist : ["onedrive", "python"]).map((r) =>
+          `<span class="up-bl-chip"><span>${esc(r)}</span><button type="button" data-set-bl-del="${esc(r)}" title="${esc(t("Remove", "إزالة"))}">×</button></span>`
+        ).join("")}
+      </div>
       <div class="set"><div class="lbl" id="lbl-cad"><b>${esc(t("Background check cadence", "وتيرة الفحص الخلفي"))}</b><small>${esc(t("List-only background scan + notification badge; never auto-installs or restarts.", "فحص خلفي للقائمة فقط مع تنبيه؛ لا يثبّت أو يعيد التشغيل تلقائياً."))}</small></div>
         <div class="seg" role="group" aria-labelledby="lbl-cad">
           <button type="button" data-set-cad="manual" class="${(s.updater.cadence || "weekly") === "manual" ? "on" : ""}">${esc(t("Manual", "يدوي"))}</button>
@@ -916,6 +948,42 @@
     </div>`;
   }
 
+  function renderCredits() {
+    const { esc } = EL;
+    const rows = [
+      ["Microsoft WebView2 & .NET WPF", "Microsoft Corporation", "MIT / Microsoft WebView2 SDK"],
+      ["Microsoft.Data.Sqlite & SQLitePCLRaw", ".NET Foundation / Eric Sink", "MIT / Apache-2.0 / Public Domain"],
+      ["Everything CLI (tools/es.exe)", "David Carpenter / voidtools", "Freeware / MIT CLI client"],
+      ["WinGet & Windows Update Agent", "Microsoft Corporation", "External system CLI / COM integration"],
+      ["Chocolatey", "Chocolatey Software, Inc.", "External CLI (user-installed)"],
+      ["Scoop", "Luke Sampson & Scoop contributors", "External CLI (MIT, user-installed)"],
+      ["npm / pnpm", "npm, Inc. & OpenJS / Zoltan Kochan", "External CLIs (user-installed)"],
+      ["uv & pip", "Astral Software Inc. / PyPA", "External Python tools (user-installed)"],
+      ["Cargo & Rustup", "The Rust Project Developers", "External Rust tools (MIT/Apache-2.0)"],
+      ["Topgrade", "r-darwish & topgrade-rs contributors", "External CLI (GPL-3.0, user-installed)"],
+      ["Revo Uninstaller", "VS Revo Group", "Optional shortcut to user-installed app (no Revo code bundled)"],
+      ["Steam & Epic Games", "Valve Corporation / Epic Games", "Local game library & protocol integration"],
+      ["Ollama, LM Studio, Claude, Codex, Gemini, Copilot, OpenCode, Aider", "Ollama, Element Labs, Anthropic, OpenAI, Google, GitHub, Anomaly Innovations, Paul Gauthier", "Optional external CLIs / endpoints"],
+    ];
+    return `
+      <div class="setgroup">${esc(t("Copyright & Trademark Notice", "إشعار حقوق النشر والعلامات التجارية"))}</div>
+      <div class="hint" style="margin-bottom:10px">${esc(t(
+        "Elauncher does not redistribute, fork, or claim ownership of any third-party applications, installers, or logos. Application icons are extracted locally from programs already installed on your PC. All product names and trademarks belong to their respective creators.",
+        "لا يعيد المشغّل توزيع أو نسخ أي برامج أو شعارات تابعة لجهات خارجية ولا يدّعي ملكيتها. تُقرأ الأيقونات محلياً فقط من البرامج المثبتة على جهازك، وتبقى جميع الأسماء والعلامات مملوكة لمطوريها."
+      ))}</div>
+      <div class="setgroup">${esc(t("Libraries & External Integrations", "المكتبات والتكاملات الخارجية"))}</div>
+      <div class="implist">
+        ${rows.map(([name, author, note]) => `<div class="improw up-row">
+          <div>
+            <b>${esc(name)}</b>
+            <div class="in-sub">${esc(author)}</div>
+          </div>
+          <span class="chip dim">${esc(note)}</span>
+        </div>`).join("")}
+      </div>
+    `;
+  }
+
   function renderAdvanced() {
     const { esc } = EL;
     return `
@@ -929,7 +997,7 @@
       ${setState.selftestResult ? `<pre class="up-console">${esc(JSON.stringify(setState.selftestResult, null, 2))}</pre>` : ""}
 
       <div class="set"><div class="lbl"><b>${esc(t("Command line interface", "سطر الأوامر"))}</b>
-        <small><code>EmilyLauncher.exe --list</code> · <code>--scan --json</code> · <code>--updates --json</code> · <code>--wu-status --json</code> · <code>--ai --json</code> · <code>--modules --json</code></small></div></div>
+        <small><code>elauncher --list</code> · <code>--scan --json</code> · <code>--updates --json</code> · <code>--wu-status --json</code> · <code>--ai --json</code> · <code>--modules --json</code></small></div></div>
 
       <div class="setgroup">${esc(t("Danger zone", "منطقة الخطر"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Reset catalog", "إعادة ضبط الفهرس"))}</b>
@@ -1006,6 +1074,18 @@
     });
     const staleIn = mainEl.querySelector("#set-stale");
     if (staleIn) staleIn.onchange = () => { s.staleDays = Math.max(14, parseInt(staleIn.value, 10) || 90); EL.commit(); EL.render(); };
+    const clAct = mainEl.querySelector("#set-close-act");
+    if (clAct) clAct.onchange = () => { s.closeAction = clAct.value; EL.commit(); EL.render(); };
+    const edAct = mainEl.querySelector("#set-ed-act");
+    const edIn = mainEl.querySelector("#set-ed-key");
+    if (edAct) edAct.onclick = () => {
+      const k = edIn ? edIn.value.trim() : "";
+      if (!k) return EL.toast(t("Enter an edition key.", "أدخل مفتاح الإصدار."), true);
+      if (!EL.PREVIEW) EL.send("setEditionKey", { key: k });
+      else EL.toast("Preview — would activate key");
+    };
+    const edClr = mainEl.querySelector("#set-ed-clr");
+    if (edClr) edClr.onclick = () => { if (!EL.PREVIEW) EL.send("clearEditionKey"); };
     const quitBtn = mainEl.querySelector("#set-quit");
     if (quitBtn) quitBtn.onclick = () => EL.send("quit");
 
@@ -1267,6 +1347,46 @@
     mainEl.querySelectorAll("[data-set-cad]").forEach((b) => {
       b.onclick = () => { s.updater.cadence = b.dataset.setCad; EL.commit(); EL.render(); };
     });
+    const upNoReboot = mainEl.querySelector("#set-up-noreboot");
+    if (upNoReboot) {
+      upNoReboot.onchange = () => {
+        s.updater.preventAutoRestart = upNoReboot.checked;
+        if (!EL.PREVIEW) EL.mod("updater", "setPreventAutoRestart", { enabled: upNoReboot.checked });
+        EL.commit();
+      };
+    }
+    const upNoLaunch = mainEl.querySelector("#set-up-nolaunch");
+    if (upNoLaunch) {
+      upNoLaunch.onchange = () => {
+        s.updater.preventAutoLaunch = upNoLaunch.checked;
+        if (!EL.PREVIEW) EL.mod("updater", "setPreventAutoLaunch", { enabled: upNoLaunch.checked });
+        EL.commit();
+      };
+    }
+    const setBlAdd = mainEl.querySelector("#set-up-bl-add");
+    const setBlIn = mainEl.querySelector("#set-up-bl-in");
+    const addSetBl = () => {
+      const rule = setBlIn ? setBlIn.value.trim() : "";
+      if (!rule) return;
+      s.updater.blocklist = Array.isArray(s.updater.blocklist) ? s.updater.blocklist : ["onedrive", "python"];
+      if (!s.updater.blocklist.some((x) => x.toLowerCase() === rule.toLowerCase()))
+        s.updater.blocklist.push(rule);
+      if (!EL.PREVIEW) EL.mod("updater", "blocklistAdd", { rule });
+      else EL.commit();
+      EL.render();
+    };
+    if (setBlAdd) setBlAdd.onclick = addSetBl;
+    if (setBlIn) setBlIn.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addSetBl(); } };
+    mainEl.querySelectorAll("[data-set-bl-del]").forEach((btn) => {
+      btn.onclick = () => {
+        const rule = btn.dataset.setBlDel;
+        s.updater.blocklist = (Array.isArray(s.updater.blocklist) ? s.updater.blocklist : ["onedrive", "python"])
+          .filter((x) => x.toLowerCase() !== String(rule).toLowerCase());
+        if (!EL.PREVIEW) EL.mod("updater", "blocklistRemove", { rule });
+        else EL.commit();
+        EL.render();
+      };
+    });
     mainEl.querySelectorAll("[data-set-upsrc]").forEach((chk) => {
       chk.onchange = () => {
         const id = chk.dataset.setUpsrc;
@@ -1515,6 +1635,13 @@
       if (EL.state.view === "settings" && setState.tab === "advanced") EL.render();
     } else if (type === "capturedLayout") {
       onCapturedLayout(d);
+    } else if (type === "editionKeyResult") {
+      if (d && d.ok) {
+        EL.toast(d.editionActive ? t(`Activated ${d.brandName}`, `تم تفعيل ${d.brandName}`) : t("Edition key cleared", "تمت إزالة المفتاح"));
+      } else {
+        EL.toast(t("Invalid edition key", "مفتاح الإصدار غير صالح"), true);
+      }
+      if (EL.state.view === "settings" && setState.tab === "general") EL.render();
     } else if (type === "mod:onboard" && d && d.data) {
       const payload = d.data;
       if (payload.event === "health") {

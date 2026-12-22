@@ -179,34 +179,25 @@ internal sealed partial class WingetSource : IUpdateSource
         return line[start..end].Trim();
     }
 
-    public async IAsyncEnumerable<UpdateEvent> ApplyAsync(
+    public IAsyncEnumerable<UpdateEvent> ApplyAsync(
         IReadOnlyList<UpdateItem> items,
         bool runElevated,
         ElevationBroker? broker,
+        CancellationToken ct) => ApplyWithOptionsAsync(items, runElevated, broker, interactive: false, ct);
+
+    public async IAsyncEnumerable<UpdateEvent> ApplyWithOptionsAsync(
+        IReadOnlyList<UpdateItem> items,
+        bool runElevated,
+        ElevationBroker? broker,
+        bool interactive,
         [EnumeratorCancellation] CancellationToken ct)
     {
         if (items.Count == 0) yield break;
 
-        if (runElevated && broker is not null)
+        if (!interactive && runElevated && broker is not null)
         {
-            var validIds = items.Select(i => i.Id).Where(Elevated.IsValidId).ToList();
-            if (validIds.Count == 0)
-            {
-                yield return new UpdateEvent("error", Id, "", "No valid winget package IDs to elevate.");
-                yield break;
-            }
-
-            var lines = new List<string>();
-            var res = await broker.RunAsync(
-                new[] { "pkg-update", "--source", "winget", "--ids", string.Join(",", validIds) },
-                line => lines.Add(line),
-                ct).ConfigureAwait(false);
-
-            foreach (var l in lines)
-                yield return new UpdateEvent("log", Id, "", l);
-
-            foreach (var it in items)
-                yield return new UpdateEvent("itemDone", Id, it.Id, res.Message, Ok: res.Ok);
+            await foreach (var ev in UpdaterExec.ApplyElevatedBrokerAsync(Id, items, broker, ct).ConfigureAwait(false))
+                yield return ev;
             yield break;
         }
 
@@ -226,12 +217,15 @@ internal sealed partial class WingetSource : IUpdateSource
                 continue;
             }
 
-            yield return new UpdateEvent("log", Id, it.Id, $"Upgrading {it.Name} ({it.Id})...");
+            yield return new UpdateEvent("log", Id, it.Id, $"Upgrading {it.Name} ({it.Id}){(interactive ? " [interactive]" : "")}...");
+            var wgArgs = interactive
+                ? new[] { "upgrade", "--id", it.Id, "-e", "--interactive", "--accept-package-agreements", "--accept-source-agreements" }
+                : new[] { "upgrade", "--id", it.Id, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" };
             await foreach (var ev in UpdaterExec.RunStreamingAsync(
                 Id,
                 it.Id,
                 winget,
-                new[] { "upgrade", "--id", it.Id, "-e", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity" },
+                wgArgs,
                 ct).ConfigureAwait(false))
             {
                 yield return ev;

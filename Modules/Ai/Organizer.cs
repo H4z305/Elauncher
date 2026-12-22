@@ -87,7 +87,7 @@ internal static partial class Organizer
 {
     public static readonly string[] DefaultCategories =
     [
-        "Local AI", "Dev", "System", "Content", "Network", "Productivity",
+        "Local AI", "Dev", "Microsoft", "System", "Content", "Browsers", "Network", "Productivity",
         "Games", "Game tools", "Emulators", "Web", "Folders", "Workspaces", "Apps", "Other",
     ];
 
@@ -188,6 +188,17 @@ internal static partial class Organizer
         }
     }
 
+    public static IEnumerable<IReadOnlyList<OrganizeAppInput>> ChunkPayload(IReadOnlyList<OrganizeAppInput> payload, int maxChunk = 40)
+    {
+        if (payload.Count <= maxChunk + 5)
+        {
+            if (payload.Count > 0) yield return payload;
+            yield break;
+        }
+        for (int i = 0; i < payload.Count; i += maxChunk)
+            yield return payload.Skip(i).Take(maxChunk).ToList();
+    }
+
     public static string SerializeSafePrompt(IReadOnlyList<OrganizeAppInput> payload, IReadOnlyList<string> categories, string? username = null)
     {
         foreach (var item in payload)
@@ -197,7 +208,7 @@ internal static partial class Organizer
         if (ContainsSensitiveToken(body, username))
             throw new InvalidOperationException("AI payload failed final privacy gate.");
 
-        return "Categorize these launcher apps using ONLY the provided categories (or a concise 1-2 word category if clearly better). " +
+        return "Categorize every launcher app using the most specific provided category (avoid leaving 'Apps' or 'Other' if any real category fits). " +
                "Return ONLY a JSON array of objects: [{\"key\":\"...\",\"cat\":\"...\",\"tags\":[\"...\"],\"group\":\"optional group name\"}].\n" +
                body;
     }
@@ -216,7 +227,7 @@ internal static partial class Organizer
         foreach (var a in activeApps)
         {
             if (a.Kind == "group") continue;
-            var cat = Categorizer.Categorize(a.Name, a.Path, a.Args, a.Kind, null, null, packRules);
+            var cat = Categorizer.Categorize(a.Name, a.Path, a.Args, a.Kind, a.Note, null, packRules);
             ruleCats[a.Id] = cat;
         }
 
@@ -244,12 +255,16 @@ internal static partial class Organizer
                 if (payload.Count > 0)
                 {
                     var categories = BuildCategoryList(cfg, packRules);
-                    var prompt = SerializeSafePrompt(payload, categories);
-                    var raw = await aiProvider.AskAsync(prompt, null, ct).ConfigureAwait(false);
-                    var parsed = ParseAiResponse(raw, activeApps, categories);
+                    var allParsed = new List<(string Key, string Cat, string[] Tags, string? Group)>();
+                    foreach (var chunk in ChunkPayload(payload, 40))
+                    {
+                        var prompt = SerializeSafePrompt(chunk, categories);
+                        var raw = await aiProvider.AskAsync(prompt, null, ct).ConfigureAwait(false);
+                        allParsed.AddRange(ParseAiResponse(raw, activeApps, categories));
+                    }
                     aiUsed = true;
 
-                    foreach (var p in parsed)
+                    foreach (var p in allParsed)
                     {
                         var app = activeApps.FirstOrDefault(x => x.Id.Equals(p.Key, StringComparison.OrdinalIgnoreCase));
                         if (app is null) continue;
@@ -587,7 +602,7 @@ internal static partial class Organizer
         return list.Count > 0 ? list[^1].BatchId : null;
     }
 
-    private static List<string> BuildCategoryList(
+    public static List<string> BuildCategoryList(
         Config cfg,
         IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules)
     {

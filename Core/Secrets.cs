@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace EmilyLauncher.Core;
 
 /// <summary>
-/// User-scoped DPAPI secret storage in %APPDATA%\EmilyLauncher\secrets.bin (via Paths.SecretsPath).
+/// User-scoped DPAPI secret storage in %APPDATA%\Elauncher\secrets.bin (via Paths.SecretsPath).
 /// API keys are never written to config.json or logs.
 /// </summary>
 internal static class Secrets

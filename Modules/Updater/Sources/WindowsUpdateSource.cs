@@ -102,12 +102,49 @@ internal sealed class WindowsUpdateSource : IUpdateSource
             cmd.Add(string.Join(",", kbs));
         }
 
-        var lines = new List<string>();
-        var res = await broker.RunAsync(cmd, line => lines.Add(line), ct).ConfigureAwait(false);
-        foreach (var l in lines)
-            yield return new UpdateEvent("log", Id, "", l);
-
         foreach (var it in items)
-            yield return new UpdateEvent("itemDone", Id, it.Id, res.Message, Ok: res.Ok);
+            yield return new UpdateEvent("itemStart", Id, it.Id, "Preparing Windows Update...", Percent: 5, Stage: "downloading");
+
+        var ch = System.Threading.Channels.Channel.CreateUnbounded<UpdateEvent>();
+        bool wuReboot = false;
+        ElevationResult? elevRes = null;
+
+        var task = Task.Run(async () =>
+        {
+            try
+            {
+                elevRes = await broker.RunAsync(cmd, line =>
+                {
+                    if (line.Contains("RebootRequired=True", StringComparison.OrdinalIgnoreCase))
+                        wuReboot = true;
+
+                    ch.Writer.TryWrite(new UpdateEvent("log", Id, "", line));
+
+                    int? pct = null;
+                    string? stage = null;
+                    if (line.StartsWith("Downloading", StringComparison.OrdinalIgnoreCase)) { pct = 35; stage = "downloading"; }
+                    else if (line.StartsWith("Installing", StringComparison.OrdinalIgnoreCase)) { pct = 70; stage = "installing"; }
+                    else if (line.StartsWith("Install completed", StringComparison.OrdinalIgnoreCase)) { pct = 100; stage = wuReboot ? "reboot" : "done"; }
+
+                    if (stage is not null)
+                    {
+                        foreach (var it in items)
+                            ch.Writer.TryWrite(new UpdateEvent("itemProgress", Id, it.Id, line, Percent: pct, Stage: stage));
+                    }
+                }, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                ch.Writer.TryComplete();
+            }
+        }, ct);
+
+        await foreach (var ev in ch.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            yield return ev;
+
+        await task.ConfigureAwait(false);
+        var res = elevRes ?? new ElevationResult(false, false, 1, "Windows Update failed.", "");
+        foreach (var it in items)
+            yield return new UpdateEvent("itemDone", Id, it.Id, res.Message, Ok: res.Ok, RebootRequired: wuReboot, Percent: res.Ok ? 100 : null, Stage: res.Ok ? (wuReboot ? "reboot" : "done") : "failed");
     }
 }

@@ -137,9 +137,12 @@ public sealed class UpdaterSettings
 {
     public Dictionary<string, bool> Sources { get; set; } = new();
     public List<string> ExcludedIds { get; set; } = new();
+    public List<string> Blocklist { get; set; } = new() { "onedrive", "python" };
     public Dictionary<string, string> Holds { get; set; } = new();
     public string Cadence { get; set; } = "weekly";
     public string LastCheckUtc { get; set; } = "";
+    public bool PreventAutoRestart { get; set; } = true;
+    public bool PreventAutoLaunch { get; set; } = true;
 }
 
 public sealed class PackRef
@@ -155,7 +158,9 @@ public sealed class PackRef
 public sealed class Settings
 {
     public string Hotkey { get; set; } = "Ctrl+Alt+L";
-    public bool HideOnBlur { get; set; } = true;
+    public bool HideOnBlur { get; set; } = false;
+    public bool ShowInTaskbar { get; set; } = true;
+    public string CloseAction { get; set; } = "tray";
     public bool CloseAfterLaunch { get; set; } = true;
     public bool StartWithWindows { get; set; }
     public string View { get; set; } = "grid";
@@ -415,6 +420,12 @@ public static class Store
         c.Settings.Updater ??= new UpdaterSettings();
         c.Settings.Updater.Sources ??= new Dictionary<string, bool>();
         c.Settings.Updater.ExcludedIds ??= new List<string>();
+        c.Settings.Updater.Blocklist ??= new List<string> { "onedrive" };
+        c.Settings.Updater.Blocklist = c.Settings.Updater.Blocklist
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         c.Settings.Updater.Holds ??= new Dictionary<string, string>();
         if (c.Settings.Updater.Cadence is not ("manual" or "daily" or "weekly"))
             c.Settings.Updater.Cadence = "weekly";

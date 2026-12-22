@@ -24,10 +24,28 @@ public sealed class CategorizerAndMergeTests
     [InlineData("BlueStacks", @"C:\Program Files\BlueStacks_nxt\HD-Player.exe", "app", "Emulators")]
     [InlineData("Elden Ring", "steam://rungameid/1245620", "game", "Games")]
     [InlineData("Vortex", @"C:\Program Files\Black Tree Gaming Ltd\Vortex\Vortex.exe", "app", "Game tools")]
+    [InlineData("Brave Browser", @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", "app", "Browsers")]
+    [InlineData("3uTools", @"C:\Program Files\3uTools9\3uTools.exe", "app", "System")]
+    [InlineData("Free Download Manager", @"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe", "app", "Network")]
+    [InlineData("PDF24 Creator", @"C:\Program Files\PDF24\pdf24-Creator.exe", "app", "Productivity")]
+    [InlineData("shadPS4", @"E:\Emulators\shadPS4\shadPS4.exe", "app", "Emulators")]
+    [InlineData("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "app", "Microsoft")]
+    [InlineData("Microsoft OneDrive", @"C:\Users\u\AppData\Local\Microsoft\OneDrive\OneDrive.exe", "app", "Microsoft")]
+    [InlineData("PowerToys", @"C:\Users\u\AppData\Local\PowerToys\PowerToys.exe", "app", "Microsoft")]
+    [InlineData("Notepad++", @"C:\Program Files\Notepad++\notepad++.exe", "app", "Dev")]
     public void Categorize_AppliesSingleOwnerRules(string name, string exe, string kind, string expectedCat)
     {
         var cat = Categorizer.Categorize(name, exe, "", kind);
         Assert.Equal(expectedCat, cat);
+    }
+
+    [Fact]
+    public void Categorize_ClassifiesMicrosoftByPublisherWingetAndAumid()
+    {
+        Assert.Equal("Microsoft", Categorizer.Categorize("Calculator", @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", "store", "Microsoft Corporation", null, null, @"MSIX\Microsoft.WindowsCalculator_11.26_x64__8wekyb3d8bbwe", @"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
+        Assert.Equal("Microsoft", Categorizer.Categorize("XBOX", @"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!App", "", "store", "Microsoft Corporation", null, null, null, @"Microsoft.GamingApp_8wekyb3d8bbwe!App"));
+        Assert.Equal("Microsoft", Categorizer.Categorize("Files", @"shell:AppsFolder\Microsoft.M365Companions_8wekyb3d8bbwe!Files", "", "store", "Microsoft Corporation", null, null, null, @"Microsoft.M365Companions_8wekyb3d8bbwe!Files"));
+        Assert.Equal("Microsoft", Categorizer.Categorize("Photos", @"C:\Windows\System32\cmd.exe", "", "app", "Microsoft Corporation", null, null, @"ARP\Machine\X64\ODPhotosOneDriveSetup.exe", null));
     }
 
     [Fact]

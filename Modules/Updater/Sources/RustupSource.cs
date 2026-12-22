@@ -82,6 +82,9 @@ internal sealed partial class RustupSource : IUpdateSource
             yield break;
         }
 
+        foreach (var it in items)
+            yield return new UpdateEvent("itemStart", Id, it.Id, $"Updating toolchain {it.Id}...", Percent: 10, Stage: "downloading");
+
         bool ok = false;
         string summary = "rustup update finished.";
         yield return new UpdateEvent("log", Id, "", "rustup update");
@@ -92,13 +95,18 @@ internal sealed partial class RustupSource : IUpdateSource
                 ok = ev.Ok == true;
                 summary = ev.Line;
             }
-            else
+            else if (ev.Type == "itemProgress")
+            {
+                foreach (var it in items)
+                    yield return ev with { Id = it.Id };
+            }
+            else if (ev.Type != "itemStart")
             {
                 yield return ev;
             }
         }
 
         foreach (var it in items)
-            yield return new UpdateEvent("itemDone", Id, it.Id, summary, Ok: ok);
+            yield return new UpdateEvent("itemDone", Id, it.Id, summary, Ok: ok, Percent: ok ? 100 : null, Stage: ok ? "done" : "failed");
     }
 }

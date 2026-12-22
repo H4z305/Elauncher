@@ -36,7 +36,7 @@ function Invoke-LauncherCli([string]$ExePath, [string[]]$ArgList, [string]$DataD
     $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
     $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     if ($DataDir) {
-        $psi.EnvironmentVariables["EMILY_LAUNCHER_DATA"] = $DataDir
+        $psi.EnvironmentVariables["ELAUNCHER_DATA"] = $DataDir
     }
     $p = [System.Diagnostics.Process]::Start($psi)
     $outTask = $p.StandardOutput.ReadToEndAsync()
@@ -50,8 +50,12 @@ function Invoke-LauncherCli([string]$ExePath, [string[]]$ArgList, [string]$DataD
 }
 
 Push-Location $root
-$prevDataEnv = $env:EMILY_LAUNCHER_DATA
-$liveCfgGuardPath = Join-Path $env:APPDATA 'EmilyLauncher\config.json'
+$prevDataEnv = $env:ELAUNCHER_DATA
+$liveCfgGuardPath = Join-Path $env:APPDATA 'Elauncher\config.json'
+if (-not (Test-Path $liveCfgGuardPath)) {
+    $fallbackCfg = Join-Path $env:APPDATA 'EmilyLauncher\config.json'
+    if (Test-Path $fallbackCfg) { $liveCfgGuardPath = $fallbackCfg }
+}
 $liveCfgHashBefore = if (Test-Path $liveCfgGuardPath) { (Get-FileHash $liveCfgGuardPath -Algorithm SHA256).Hash } else { $null }
 $tempFresh = Join-Path ([IO.Path]::GetTempPath()) ("el-verify-fresh-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
 $tempMig = Join-Path ([IO.Path]::GetTempPath()) ("el-verify-mig-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -84,7 +88,7 @@ try {
     Step "5/8 Publish dist (build.ps1 -NoShortcut)"
     & (Join-Path $root 'build.ps1') -NoShortcut
     if ($LASTEXITCODE -ne 0) { Fail "build.ps1 -NoShortcut failed" }
-    $distExe = (Resolve-Path (Join-Path $root 'dist\EmilyLauncher.exe')).Path
+    $distExe = (Resolve-Path (Join-Path $root 'dist\Elauncher.exe')).Path
 
     # 6. Isolated fresh-profile CLI & security checks
     Step "6/8 Isolated fresh-profile checks ($tempFresh)"
@@ -92,7 +96,7 @@ try {
 
     $stRes = Invoke-LauncherCli $distExe @('--selftest') $tempFresh
     if ($stRes.ExitCode -ne 0) { Fail "--selftest failed (exit $($stRes.ExitCode)): $($stRes.Stderr)" }
-    $stPath = Join-Path ([IO.Path]::GetTempPath()) 'emily-selftest.json'
+    $stPath = Join-Path ([IO.Path]::GetTempPath()) 'elauncher-selftest.json'
     if (-not (Test-Path $stPath)) { Fail "Selftest report missing at $stPath" }
     $stJson = Get-Content $stPath -Raw | ConvertFrom-Json
     if ($stJson.PSObject.Properties['error']) { Fail "Selftest reported error: $($stJson.error)" }
@@ -149,7 +153,8 @@ try {
 
     $srcCfgPath = $MigrationSourceConfig
     if ([string]::IsNullOrWhiteSpace($srcCfgPath)) {
-        $liveCfg = Join-Path $env:APPDATA 'EmilyLauncher\config.json'
+        $liveCfg = Join-Path $env:APPDATA 'Elauncher\config.json'
+        if (-not (Test-Path $liveCfg)) { $liveCfg = Join-Path $env:APPDATA 'EmilyLauncher\config.json' }
         if (Test-Path $liveCfg) { $srcCfgPath = $liveCfg }
     }
 
@@ -245,7 +250,7 @@ try {
     exit 0
 }
 finally {
-    $env:EMILY_LAUNCHER_DATA = $prevDataEnv
+    $env:ELAUNCHER_DATA = $prevDataEnv
     Remove-Item $tempFresh -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $tempMig -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $tempMigV1 -Recurse -Force -ErrorAction SilentlyContinue

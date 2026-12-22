@@ -278,7 +278,7 @@ internal static class Catalog
     }
 
     private static readonly string[] Untouchable =
-        { "system", "idle", "svchost", "lsass", "csrss", "wininit", "winlogon", "services", "smss", "explorer", "dwm", "emilylauncher" };
+        { "system", "idle", "svchost", "lsass", "csrss", "wininit", "winlogon", "services", "smss", "explorer", "dwm", "elauncher" };
 
     /// <summary>PID + name of whatever is LISTENING on the port (via netstat).</summary>
     public static (int Pid, string Name)? ListenerOn(int port)

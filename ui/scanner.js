@@ -6,6 +6,7 @@
   const scanState = {
     loading: false,
     wingetLoading: false,
+    aiCategorizing: false,
     items: [],
     timingsMs: null,
     totalMs: 0,
@@ -110,6 +111,27 @@
       return;
     }
 
+    if (data.event === "categorized") {
+      scanState.aiCategorizing = false;
+      if (!data.ok && data.error) {
+        scanState.error = data.error;
+      } else {
+        const moveMap = new Map((data.moves || []).map((m) => [m.key, m.cat]));
+        let changed = 0;
+        for (const it of scanState.items) {
+          if (moveMap.has(it.key)) {
+            it.suggestedCat = moveMap.get(it.key);
+            changed++;
+          }
+        }
+        EL.toast(changed
+          ? t(`Categorised ${fmtNum(changed)} uncategorised app(s)`, `تم تصنيف ${fmtNum(changed)} تطبيق`)
+          : t("No additional categories changed", "لا توجد تغييرات تصنيف إضافية"));
+      }
+      notifyOrRender();
+      return;
+    }
+
     if (data.event === "added") {
       if (data.config) EL.state.cfg = data.config;
       EL.toast(t(`Added ${fmtNum(data.added)} program(s) to launcher`, `تمت إضافة ${fmtNum(data.added)} برنامج إلى المشغّل`));
@@ -165,6 +187,7 @@
         <option value="repos" ${scanState.filterSrc === "repos" ? "selected" : ""}>Repos</option>
       </select>
       <button class="btn small" type="button" id="sc-add-root">${esc(t("+ Dev folder…", "+ مجلد مشاريع…"))}</button>
+      ${!isWizard ? `<button class="btn small" type="button" id="sc-startup-open">${esc(t("Startup apps…", "تطبيقات بدء التشغيل…"))}</button>` : ""}
       <button class="btn small" type="button" id="sc-rescan" ${scanState.loading ? "disabled" : ""}>${esc(scanState.loading ? t("Scanning…", "جارٍ الفحص…") : t("Rescan", "إعادة الفحص"))}</button>
     </div>`;
 
@@ -195,8 +218,10 @@
         <span class="muted">${esc(t(`${fmtNum(rows.length)} shown · ${fmtNum(selectedItems.length)} selected`, `عرض ${fmtNum(rows.length)} · محدد ${fmtNum(selectedItems.length)}`))}
           ${scanState.wingetLoading ? ` · ${esc(t("matching winget IDs…", "جارٍ مطابقة معرفات winget…"))}` : scanState.totalMs ? ` · ${fmtNum(scanState.totalMs)} ms` : ""}</span>
         <div class="sc-bulk">
+          ${!isWizard ? `<button type="button" class="btn small" id="sc-cat-ai" ${scanState.aiCategorizing || scanState.loading ? "disabled" : ""}>${esc(scanState.aiCategorizing ? t("Categorising…", "جارٍ التصنيف…") : t("Categorise all w/ AI", "تصنيف المتبقي بالذكاء"))}</button>` : ""}
           <button type="button" class="btn small" id="sc-sel-vis">${esc(t("Select visible", "تحديد الظاهر"))}</button>
           <button type="button" class="btn small" id="sc-sel-none">${esc(t("Clear", "مسح التحديد"))}</button>
+          ${!isWizard ? `<button type="button" class="btn small" id="sc-block-sel" ${selectedItems.length ? "" : "disabled"}>${esc(t(`Block updates (${fmtNum(selectedItems.length)})`, `حظر تحديثات (${fmtNum(selectedItems.length)})`))}</button>` : ""}
           ${!isWizard ? `<button type="button" class="btn small primary" id="sc-add-sel" ${selectedItems.length ? "" : "disabled"}>${esc(t(`Add selected (${fmtNum(selectedItems.length)})`, `إضافة المحدد (${fmtNum(selectedItems.length)})`))}</button>` : ""}
         </div>
       </div>`;
@@ -216,7 +241,11 @@
             <span class="chip dim">${esc(it.suggestedCat)}</span>
             ${recent}${addedChip}${srcs}${wg}
           </label>
-          <span class="in-sub" title="${esc(it.exe)}">${esc(it.exe)}</span>
+          <div class="up-row-acts">
+            <span class="in-sub" title="${esc(it.exe)}" style="max-width:210px">${esc(it.exe)}</span>
+            ${!isWizard && it.kind !== "folder" && it.kind !== "repo" ? `<button type="button" class="btn small" data-sc-block="${esc(it.key)}" title="${esc(t("Add to Never-update blocklist", "إضافة لقائمة حظر التحديثات"))}">${esc(t("Block upd", "حظر التحديث"))}</button>` : ""}
+            ${!isWizard && it.kind === "app" ? `<button type="button" class="btn small" data-sc-uninst="${esc(it.key)}">${esc(t("Uninstall", "إزالة"))}</button>` : ""}
+          </div>
         </div>`;
       }
       if (rows.length > 250) {
@@ -253,6 +282,9 @@
 
     const rescan = container.querySelector("#sc-rescan");
     if (rescan) rescan.onclick = () => startScan({ keepSelection: true });
+
+    const stOpen = container.querySelector("#sc-startup-open");
+    if (stOpen) stOpen.onclick = () => { if (EL.views.uninstall && EL.views.uninstall.openStartupManager) EL.views.uninstall.openStartupManager(); };
 
     const addRoot = container.querySelector("#sc-add-root");
     if (addRoot) {
@@ -291,7 +323,7 @@
     if (selVis) {
       selVis.onclick = () => {
         for (const it of filteredItems()) {
-          if (!it.inCatalog) scanState.selectedKeys.add(it.key);
+          scanState.selectedKeys.add(it.key);
         }
         notifyOrRender();
       };
@@ -309,14 +341,84 @@
     if (addSel) {
       addSel.onclick = () => addSelectedToCatalog();
     }
+
+    const blockSel = container.querySelector("#sc-block-sel");
+    if (blockSel) {
+      blockSel.onclick = () => blockSelectedUpdates();
+    }
+
+    const catAiBtn = container.querySelector("#sc-cat-ai");
+    if (catAiBtn) {
+      catAiBtn.onclick = () => {
+        const todo = scanState.items
+          .filter((i) => i.suggestedCat === "Apps" || i.suggestedCat === "Other")
+          .slice(0, 120)
+          .map((i) => ({ key: i.key, name: i.name, publisher: i.publisher || "", kind: i.kind || "app", cat: i.suggestedCat || "Apps", exe: i.exe || "", wingetId: i.wingetId || "", aumid: i.aumid || "" }));
+        if (!todo.length) {
+          EL.toast(t("Every discovered program already has a specific category!", "جميع البرامج المكتشفة مصنفة بالفعل!"));
+          return;
+        }
+        scanState.aiCategorizing = true;
+        scanState.error = "";
+        notifyOrRender();
+        if (EL.PREVIEW) {
+          setTimeout(() => onScanResult({ event: "categorized", ok: true, moves: todo.map((x) => ({ key: x.key, cat: "System" })) }), 200);
+          return;
+        }
+        EL.mod("scanner", "categorizeAi", { items: todo });
+      };
+    }
+
+    container.querySelectorAll("[data-sc-block]").forEach((btn) => {
+      btn.onclick = () => {
+        const item = scanState.items.find((x) => x.key === btn.dataset.scBlock);
+        if (!item) return;
+        const rule = cleanBlockRule(item);
+        if (EL.PREVIEW) { EL.toast(t(`Preview — blocked updates for ${rule}`, `معاينة — حظر ${rule}`)); return; }
+        EL.mod("updater", "blocklistAdd", { rule });
+        EL.toast(t(`Blocked updates for ${item.name}`, `تم حظر تحديثات ${item.name}`));
+      };
+    });
+
+    container.querySelectorAll("[data-sc-uninst]").forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.scUninst;
+        const item = scanState.items.find((x) => x.key === k);
+        if (!item || !EL.views.uninstall) return;
+        EL.views.uninstall.open({
+          appId: "",
+          name: item.name,
+          exe: item.exe || "",
+          publisher: item.publisher || "",
+        });
+      };
+    });
   }
 
   function getSelectedItems() {
-    return scanState.items.filter((it) => !it.inCatalog && scanState.selectedKeys.has(it.key));
+    return scanState.items.filter((it) => scanState.selectedKeys.has(it.key));
+  }
+
+  function cleanBlockRule(it) {
+    const wid = String(it.wingetId || "").trim();
+    if (wid && !wid.startsWith("ARP\\") && !wid.startsWith("MSIX\\")) return wid;
+    return String(it.name || "").trim();
+  }
+
+  function blockSelectedUpdates() {
+    const items = getSelectedItems();
+    if (!items.length) return;
+    const rules = items.map(cleanBlockRule).filter(Boolean);
+    if (EL.PREVIEW) {
+      EL.toast(t(`Preview — would block updates for ${fmtNum(rules.length)} app(s)`, `معاينة — سيتم حظر ${fmtNum(rules.length)} تطبيق`));
+      return;
+    }
+    EL.mod("updater", "blocklistAddMany", { rules });
+    EL.toast(t(`Blocked updates for ${fmtNum(rules.length)} selected app(s)`, `تم حظر تحديثات ${fmtNum(rules.length)} تطبيق`));
   }
 
   function addSelectedToCatalog() {
-    const items = getSelectedItems();
+    const items = getSelectedItems().filter((it) => !it.inCatalog);
     if (!items.length) return;
     if (EL.PREVIEW) {
       EL.toast(t(`Preview — would add ${fmtNum(items.length)} program(s)`, `معاينة — سيتم إضافة ${fmtNum(items.length)} برنامج`));
@@ -383,7 +485,7 @@
   function onMessage(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
-    if (data.event === "scanDone" || data.event === "added" || data.error) {
+    if (data.event === "scanDone" || data.event === "added" || data.event === "categorized" || data.error) {
       onScanResult(data);
     }
   }

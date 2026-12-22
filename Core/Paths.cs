@@ -7,17 +7,15 @@ internal static class Paths
 {
     public const string DefaultBrandName = "Elauncher";
     public const string ProductFolderName = "Elauncher";
-    public const string AppDataFolderName = "EmilyLauncher";
+    public const string AppDataFolderName = "Elauncher";
 
     public static string DataDir =>
-        Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA")
+        Environment.GetEnvironmentVariable("ELAUNCHER_DATA")
+        ?? Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppDataFolderName);
 
     public static string LocalDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);
-
-    public static string LegacyLocalDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppDataFolderName);
 
     public static string ToolsDir => Path.Combine(AppContext.BaseDirectory, "tools");
 
@@ -47,11 +45,12 @@ internal static class Paths
     public static string BackupDir => Path.Combine(DataDir, "backups");
 
     private static bool HasDataOverride =>
+        !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ELAUNCHER_DATA")) ||
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA"));
 
     public static string IconDir =>
-        Path.Combine(HasDataOverride ? DataDir : LegacyLocalDir, "icons");
+        Path.Combine(HasDataOverride ? DataDir : LocalDir, "icons");
 
     public static string WebViewDir =>
-        Path.Combine(HasDataOverride ? DataDir : LegacyLocalDir, "webview");
+        Path.Combine(HasDataOverride ? DataDir : LocalDir, "webview");
 }

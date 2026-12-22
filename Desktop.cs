@@ -30,8 +30,16 @@ public sealed class DeskItem
 /// <summary>Everything about the Windows desktop: scanning, tidying, undo, the "hide icons" toggle.</summary>
 internal static class Desktop
 {
-    private static readonly string[] Skip =
-        { "elauncher.lnk", "emily launcher.lnk", "desktop.ini" };
+    private static readonly string[] Skip = { "elauncher.lnk", "desktop.ini" };
+
+    private static bool IsSelfShortcut(string fileName)
+    {
+        var low = fileName.ToLowerInvariant();
+        if (Skip.Contains(low)) return true;
+        var branded = EditionKey.GetActiveBranding()?.ShortcutName;
+        return !string.IsNullOrWhiteSpace(branded) &&
+            low.Equals(branded + ".lnk", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string UserDesktop => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     public static string PublicDesktop => Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
@@ -54,7 +62,7 @@ internal static class Desktop
             foreach (var f in files)
             {
                 var file = Path.GetFileName(f);
-                if (Skip.Contains(file.ToLowerInvariant())) continue;
+                if (IsSelfShortcut(file)) continue;
                 var ext = Path.GetExtension(f).ToLowerInvariant();
                 if (ext is not (".lnk" or ".url")) continue;
 

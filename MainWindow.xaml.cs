@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private readonly string? _pendingImportPack;
     private readonly ModuleHost _modules = new();
     private ServicesModule? _services;
+    private EditionBranding? _editionBranding;
     private Config _cfg = new();
     private IntPtr _hwnd;
     private string _hotkeyStatus = "off";
@@ -55,6 +56,7 @@ public partial class MainWindow : Window
     private bool _pkgCheckInFlight;
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     private readonly DispatcherTimer _pkgScanTimer = new() { Interval = TimeSpan.FromHours(1) };
+    private readonly DispatcherTimer _restartGuardTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private int _lastDeskCount = -1;
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -72,12 +74,44 @@ public partial class MainWindow : Window
         _deskTimer.Tick += async (_, _) => { _deskTimer.Stop(); await OnDesktopChanged(); };
     }
 
-    private string BrandName => _services?.EffectiveBrandName ?? Paths.DefaultBrandName;
+    private string BrandName
+    {
+        get
+        {
+            var packBrand = _services?.ActivePacks.Select(p => p.Def.BrandName).FirstOrDefault(b => !string.IsNullOrWhiteSpace(b));
+            if (!string.IsNullOrWhiteSpace(packBrand)) return packBrand!;
+            return _editionBranding?.BrandName ?? Paths.DefaultBrandName;
+        }
+    }
+
+    private string BrandWordmark =>
+        _editionBranding?.Wordmark
+        ?? BrandName.ToLowerInvariant().Replace(" launcher", "", StringComparison.Ordinal).Replace(" ", "");
 
     private void SyncBrandUi()
     {
         Title = BrandName;
         if (_tray is not null) _tray.Text = BrandName;
+    }
+
+    private void SyncWindowTaskbar()
+    {
+        bool want = !_preloading && IsVisible && (_cfg.Settings?.ShowInTaskbar ?? true);
+        if (ShowInTaskbar == want)
+        {
+            Native.ApplyTaskbarStyle(_hwnd, want);
+            return;
+        }
+        if (want && IsVisible)
+        {
+            Hide();
+            ShowInTaskbar = true;
+            Native.ApplyTaskbarStyle(_hwnd, true);
+            Show();
+            return;
+        }
+        ShowInTaskbar = want;
+        Native.ApplyTaskbarStyle(_hwnd, want);
     }
 
     // ================================================================== lifecycle
@@ -87,9 +121,11 @@ public partial class MainWindow : Window
     {
         _cfg = Store.Load();
         _services = _modules.Get<ServicesModule>("services");
+        _editionBranding = EditionKey.GetActiveBranding();
         var ctx = new ModuleContext(() => _cfg, ScheduleSave, Post, (msg, ex) => Log.Error(msg, ex));
         _modules.StartAllAsync(ctx).GetAwaiter().GetResult();
         SyncBrandUi();
+        if (_editionBranding is not null) EditionKey.SyncBrandedShortcut(_editionBranding);
 
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
@@ -99,6 +135,17 @@ public partial class MainWindow : Window
         Cli.Serve(CliRequest);
         _updateTimer.Tick += async (_, _) => await CheckForUpdate(false);
         _pkgScanTimer.Tick += async (_, _) => await CheckPackageUpdatesIfDueAsync();
+        _restartGuardTimer.Tick += (_, _) => RestartGuard.PollAbortPendingShutdown();
+        RestartGuard.Instance.StateChanged += snap =>
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(new Action(() => ApplyRestartGuardUiState(snap)));
+        };
+        RestartGuard.Instance.ShutdownIntercepted += (count, reason, snap) =>
+        {
+            if (!Dispatcher.HasShutdownStarted)
+                Dispatcher.BeginInvoke(new Action(() => OnShutdownIntercepted(count, reason, snap)));
+        };
         if (!_devtools)
         {
             _updateTimer.Start();
@@ -120,8 +167,28 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!_quitting) { e.Cancel = true; HideLauncher(); return; }
+        if (!_quitting)
+        {
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(new Action(() => HandleCloseRequest()));
+            return;
+        }
         base.OnClosing(e);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized)
+        {
+            _runTimer.Stop();
+        }
+        else if (IsVisible && !_preloading)
+        {
+            SyncWindowTaskbar();
+            _runTimer.Start();
+            PollRunning();
+        }
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -129,11 +196,22 @@ public partial class MainWindow : Window
         base.OnDeactivated(e);
         if (_preloading) return;
         if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 700) return;   // focus churn right after showing
+        if (WindowState == WindowState.Minimized) return;
         if (_cfg.Settings.HideOnBlur && !_modal && !_keepOpen && IsVisible) HideLauncher();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == Native.WM_QUERYENDSESSION)
+        {
+            bool isLogoff = (lParam.ToInt64() & Native.ENDSESSION_LOGOFF) != 0;
+            if (!isLogoff && RestartGuard.Instance.ShouldBlockOsShutdown(DateTimeOffset.UtcNow))
+            {
+                handled = true;
+                RestartGuard.HandleOsShutdownAttempt("WM_QUERYENDSESSION");
+                return IntPtr.Zero;
+            }
+        }
         if (msg == Native.WM_HOTKEY)
         {
             int id = wParam.ToInt32();
@@ -159,12 +237,19 @@ public partial class MainWindow : Window
 
     public void Summon()
     {
+        bool wasPreloading = _preloading;
         if (_preloading) { _preloading = false; ShowActivated = true; }
+        bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
+        if ((wasPreloading || ShowInTaskbar != wantTb) && IsVisible)
+            Hide();
+        ShowInTaskbar = wantTb;
+        Native.ApplyTaskbarStyle(_hwnd, wantTb);
         if (!IsVisible || IsParked())
         {
             PositionWindow();
             Show();
         }
+        Native.ApplyTaskbarStyle(_hwnd, wantTb);
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         Native.SetForegroundWindow(_hwnd);
@@ -181,9 +266,43 @@ public partial class MainWindow : Window
         CaptureGeometry();
         _runTimer.Stop();
         Hide();
+        ShowInTaskbar = false;
+        Native.ApplyTaskbarStyle(_hwnd, false);
         _hiddenAt = DateTime.UtcNow;
         Post("hidden", new { });
         ScheduleSave();
+    }
+
+    private void HandleCloseRequest(string? forcedAction = null)
+    {
+        var act = (forcedAction ?? _cfg.Settings.CloseAction ?? "tray").Trim().ToLowerInvariant();
+        if (act == "ask")
+        {
+            if (!IsVisible) Summon();
+            Activate();
+            Post("askCloseAction", new { current = _cfg.Settings.CloseAction ?? "tray" });
+            return;
+        }
+        if (act == "minimize")
+        {
+            if (!IsVisible || IsParked())
+            {
+                PositionWindow();
+                Show();
+            }
+            bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
+            ShowInTaskbar = wantTb;
+            Native.ApplyTaskbarStyle(_hwnd, wantTb);
+            WindowState = WindowState.Minimized;
+            Post("minimized", new { });
+            return;
+        }
+        if (act == "quit")
+        {
+            Quit();
+            return;
+        }
+        HideLauncher();
     }
 
     private async void Quit()
@@ -191,6 +310,8 @@ public partial class MainWindow : Window
         CaptureGeometry();
         if (!SaveCatalog()) { Summon(); return; }
         _quitting = true;
+        _restartGuardTimer.Stop();
+        if (_hwnd != IntPtr.Zero) { try { Native.ShutdownBlockReasonDestroy(_hwnd); } catch { } }
         await _modules.StopAllAsync();
         Native.UnregisterHotKey(_hwnd, HotkeyId);
         Native.UnregisterHotKey(_hwnd, CaptureId);
@@ -287,19 +408,19 @@ public partial class MainWindow : Window
 
             // Real origins (not file://) so the page gets proper localStorage, clipboard and fetch.
             string uiDir = Path.Combine(AppContext.BaseDirectory, "ui");
-            core.SetVirtualHostNameToFolderMapping("emily.local", uiDir, CoreWebView2HostResourceAccessKind.Allow);
-            core.SetVirtualHostNameToFolderMapping("icons.emily.local", Store.IconDir, CoreWebView2HostResourceAccessKind.Allow);
+            core.SetVirtualHostNameToFolderMapping("elauncher.local", uiDir, CoreWebView2HostResourceAccessKind.Allow);
+            core.SetVirtualHostNameToFolderMapping("icons.elauncher.local", Store.IconDir, CoreWebView2HostResourceAccessKind.Allow);
 
             core.WebMessageReceived += OnMessage;
             core.NewWindowRequested += (_, a) => a.Handled = true;
             core.NavigationStarting += (_, a) =>
             {
                 // The launcher UI never navigates away from its own origin.
-                if (!a.Uri.StartsWith("https://emily.local/", StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
+                if (!a.Uri.StartsWith("https://elauncher.local/", StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
             };
             core.ProcessFailed += (_, a) => Log.Error("webview process failed: " + a.ProcessFailedKind);
 
-            core.Navigate("https://emily.local/index.html");
+            core.Navigate("https://elauncher.local/index.html");
         }
         catch (Exception ex)
         {
@@ -315,6 +436,11 @@ public partial class MainWindow : Window
 
     private void Post(string type, object data)
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => Post(type, data)));
+            return;
+        }
         try
         {
             if (!_uiReady && type != "init") return;
@@ -359,8 +485,40 @@ public partial class MainWindow : Window
                 case "keepOpen": _keepOpen = B("on"); break;
                 case "drag": ReleaseCapture(); SendMessage(_hwnd, 0xA1, (IntPtr)2, IntPtr.Zero); break;
                 case "hide": HideLauncher(); break;
-                case "minimize": WindowState = WindowState.Minimized; break;
+                case "minimize":
+                    if (!IsVisible) Show();
+                    ShowInTaskbar = _cfg.Settings.ShowInTaskbar;
+                    WindowState = WindowState.Minimized;
+                    break;
+                case "closeRequest": HandleCloseRequest(S("action")); break;
                 case "quit": Quit(); break;
+                case "activateKey":
+                {
+                    var rawKey = S("key");
+                    bool ok = EditionKey.TryActivate(rawKey, out var b);
+                    if (ok && b is not null)
+                    {
+                        _editionBranding = b;
+                        EditionKey.SyncBrandedShortcut(b);
+                        SyncBrandUi();
+                        PostInitMeta();
+                    }
+                    Post("editionKeyResult", new { ok, editionActive = _editionBranding is not null, brandName = BrandName, brandWordmark = BrandWordmark });
+                    break;
+                }
+                case "deactivateKey":
+                    EditionKey.Deactivate();
+                    _editionBranding = null;
+                    SyncBrandUi();
+                    PostInitMeta();
+                    Post("editionKeyResult", new { ok = true, editionActive = false, brandName = BrandName, brandWordmark = BrandWordmark });
+                    break;
+                case "refreshCurrencyRates":
+                {
+                    var snap = await CurrencyRates.RefreshIfStaleAsync(true);
+                    Post("currencyRates", snap);
+                    break;
+                }
                 case "openConfigDir": Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Store.Dir}\"") { UseShellExecute = true }); break;
                 case "launchItem": LaunchItem(S("id"), root.TryGetProperty("index", out var ix) ? ix.GetInt32() : 0, B("admin")); break;
                 case "scanDesktop": await SendDesktopScan(); break;
@@ -471,6 +629,8 @@ public partial class MainWindow : Window
         Post("brandChanged", new
         {
             brandName = BrandName,
+            brandWordmark = BrandWordmark,
+            editionActive = _editionBranding is not null,
             hasPacks = _services?.HasActivePacks ?? false,
             askProviders = AskProvidersPayload(),
             captureFolder = Capture.DefaultFolder(_services?.CaptureTarget),
@@ -500,13 +660,24 @@ public partial class MainWindow : Window
             setupDone = _cfg.Settings.SetupDone,
             language = _cfg.Settings.Language,
             brandName = BrandName,
+            brandWordmark = BrandWordmark,
+            editionActive = _editionBranding is not null,
             hasPacks = _services?.HasActivePacks ?? false,
             askProviders = AskProvidersPayload(),
             captureFolder = Capture.DefaultFolder(_services?.CaptureTarget),
+            currencySnapshot = CurrencyRates.GetCachedOrBaseline(),
             update = _lastUpdateStatus,
         });
         PublishPersistence();
         _ = ReportDesktop();
+        if (!_devtools)
+        {
+            _ = Task.Run(async () =>
+            {
+                var snap = await CurrencyRates.RefreshIfStaleAsync(false);
+                Post("currencyRates", snap);
+            });
+        }
 
         if (!string.IsNullOrWhiteSpace(_pendingImportPack))
         {
@@ -571,7 +742,7 @@ public partial class MainWindow : Window
             foreach (var g in _cfg.Apps.Where(a => !string.IsNullOrEmpty(a.GameId)))
             {
                 var c = Games.CacheCover(g.GameId);
-                if (c is not null) covers[g.Id] = "https://icons.emily.local/" + c;
+                if (c is not null) covers[g.Id] = "https://icons.elauncher.local/" + c;
             }
 
             var steam = await Task.Run(Games.Stats);
@@ -582,7 +753,7 @@ public partial class MainWindow : Window
             Post("meta", new
             {
                 exists = meta.Exists,
-                icons = icons.ToDictionary(kv => kv.Key, kv => "https://icons.emily.local/" + kv.Value),
+                icons = icons.ToDictionary(kv => kv.Key, kv => "https://icons.elauncher.local/" + kv.Value),
                 covers,
                 stats,
                 repaired,
@@ -622,6 +793,7 @@ public partial class MainWindow : Window
         bool hotkeyChanged = !string.Equals(old.Hotkey, ns.Hotkey, StringComparison.OrdinalIgnoreCase);
         bool captureChanged = !string.Equals(old.CaptureHotkey, ns.CaptureHotkey, StringComparison.OrdinalIgnoreCase);
         bool autostartChanged = old.StartWithWindows != ns.StartWithWindows;
+        bool taskbarChanged = old.ShowInTaskbar != ns.ShowInTaskbar;
 
         _cfg.Settings = ns;
         if (string.IsNullOrWhiteSpace(ns.TidyFolder)) ns.TidyFolder = old.TidyFolder;
@@ -637,6 +809,7 @@ public partial class MainWindow : Window
         ApplyLayoutHotkeys();
         Post("layoutHotkeyStatuses", new { statuses = _layoutHotkeyStatuses });
         if (autostartChanged) SetAutostart(ns.StartWithWindows);
+        if (taskbarChanged && IsVisible && !_preloading) SyncWindowTaskbar();
 
         ScheduleSave();
         Post("meta", new { config = _cfg });
@@ -1093,7 +1266,7 @@ public partial class MainWindow : Window
         Post("games", list.Select(g => new
         {
             source = g.Source, id = g.Id, name = g.Name, launch = g.Launch, exe = g.Exe,
-            cover = g.Cover.Length > 0 ? "https://icons.emily.local/" + g.Cover : "",
+            cover = g.Cover.Length > 0 ? "https://icons.elauncher.local/" + g.Cover : "",
         }));
     }
 
@@ -1203,7 +1376,7 @@ public partial class MainWindow : Window
             PostInitMeta();
             if (verb == "approvePack") Post("meta", new { config = _cfg });
         }
-        else if (module == "scanner" && verb == "addSelected")
+        else if (module == "scanner" && (verb == "addSelected" || verb == "uninstallClean"))
         {
             Post("meta", new { config = _cfg });
             _ = RefreshIconsAndRepair();
@@ -1500,7 +1673,7 @@ public partial class MainWindow : Window
         try
         {
             await Task.Run(SelfTest.Run);
-            var reportPath = Path.Combine(Path.GetTempPath(), "emily-selftest.json");
+            var reportPath = Path.Combine(Path.GetTempPath(), "elauncher-selftest.json");
             var raw = File.Exists(reportPath) ? File.ReadAllText(reportPath) : "{}";
             Post("selftestResult", new { ok = true, path = reportPath, report = JsonDocument.Parse(raw).RootElement.Clone() });
         }
@@ -1611,6 +1784,46 @@ public partial class MainWindow : Window
             Browser.DefaultBackgroundColor = glass ? System.Drawing.Color.Transparent : System.Drawing.Color.FromArgb(10, 11, 13);
         }
         catch (Exception ex) { Log.Error("backdrop", ex); }
+    }
+
+    private void ApplyRestartGuardUiState(RestartGuardSnapshot snap)
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        try
+        {
+            if (snap.IsBlocking)
+            {
+                Native.ShutdownBlockReasonCreate(_hwnd, "Waiting for you to choose whether to restart after updating programs.");
+                if (!_restartGuardTimer.IsEnabled) _restartGuardTimer.Start();
+            }
+            else
+            {
+                Native.ShutdownBlockReasonDestroy(_hwnd);
+                if (_restartGuardTimer.IsEnabled) _restartGuardTimer.Stop();
+            }
+        }
+        catch { }
+        Post("mod:updater", new { @event = "restartGuardState", status = snap });
+    }
+
+    private void OnShutdownIntercepted(int count, string reason, RestartGuardSnapshot snap)
+    {
+        if (!IsVisible)
+        {
+            Summon();
+            ShowTrayBalloon(
+                $"{BrandName}: blocked automatic restart",
+                "An updater tried to restart your PC. Open Updates to choose Restart now or Keep working.",
+                "pkgUpdates");
+        }
+        Post("openView", new { view = "updates", scan = false });
+        Post("mod:updater", new
+        {
+            @event = "restartBlocked",
+            count,
+            reason,
+            status = snap,
+        });
     }
 
     /// <summary>Lets the window really close (logoff, shutdown, installer restart).</summary>
@@ -1794,8 +2007,8 @@ public partial class MainWindow : Window
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
             if (key is null) return;
-            if (on) key.SetValue("EmilyLauncher", $"\"{Environment.ProcessPath}\" --tray");
-            else key.DeleteValue("EmilyLauncher", false);
+            if (on) key.SetValue("Elauncher", $"\"{Environment.ProcessPath}\" --tray");
+            else key.DeleteValue("Elauncher", false);
         }
         catch (Exception ex) { Log.Error("autostart", ex); }
     }

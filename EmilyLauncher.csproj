@@ -6,15 +6,15 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <AssemblyName>EmilyLauncher</AssemblyName>
+    <AssemblyName>Elauncher</AssemblyName>
     <RootNamespace>EmilyLauncher</RootNamespace>
-    <ApplicationIcon>assets\emily.ico</ApplicationIcon>
+    <ApplicationIcon>assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>2.0.2</Version>
-    <AssemblyVersion>2.0.2.0</AssemblyVersion>
-    <FileVersion>2.0.2.0</FileVersion>
+    <Version>2.0.3</Version>
+    <AssemblyVersion>2.0.3.0</AssemblyVersion>
+    <FileVersion>2.0.3.0</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Elauncher</Product>
     <Authors>Elauncher</Authors>
@@ -28,11 +28,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="assets\emily.ico" />
-    <!-- Served at https://emily.local/... via SetVirtualHostNameToFolderMapping -->
+    <Resource Include="assets\app.ico" />
+    <!-- Served at https://elauncher.local/... via SetVirtualHostNameToFolderMapping -->
     <None Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" Condition="Exists('LICENSE')" />
     <!-- voidtools "es" command-line client for Everything (file search) -->
     <None Include="tools\es.exe" Link="tools\es.exe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="tools\elauncher.cmd" Link="tools\elauncher.cmd" CopyToOutputDirectory="PreserveNewest" />
     <None Include="tools\el.cmd" Link="tools\el.cmd" CopyToOutputDirectory="PreserveNewest" />
     <None Include="tools\kinlink-onboard.exe" Link="tools\kinlink-onboard.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('tools\kinlink-onboard.exe')" />
     <None Include="tools\kinlink-onboard.sha256" Link="tools\kinlink-onboard.sha256" CopyToOutputDirectory="PreserveNewest" Condition="Exists('tools\kinlink-onboard.sha256')" />

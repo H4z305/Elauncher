@@ -138,9 +138,216 @@ internal sealed partial class ProgramScanner : ILauncherModule
 
             case "detectPkgManagers":
                 return new { @event = "pkgManagers", sources = DetectPackageManagers() };
+
+            case "categorizeAi":
+                return await CategorizeScanItemsWithAiAsync(args, ct).ConfigureAwait(false);
+
+            case "uninstallInspect":
+            {
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var name = S("name").Trim();
+                var exe = S("exe").Trim();
+                var pub = S("publisher").Trim();
+                var info = CleanUninstaller.InspectTarget(name, exe, pub);
+                var startup = CleanUninstaller.FindStartupEntries(info);
+                var residues = CleanUninstaller.ScanResidues(info);
+                var revo = CleanUninstaller.DetectRevoPath();
+                return new { @event = "uninstallInfo", ok = true, target = info, startup, residues, revoPath = revo ?? "" };
+            }
+
+            case "uninstallRun":
+            {
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                bool quiet = args.TryGetProperty("quiet", out var qEl) && qEl.ValueKind == JsonValueKind.True;
+                var name = S("name").Trim();
+                var exe = S("exe").Trim();
+                var pub = S("publisher").Trim();
+                var target = CleanUninstaller.InspectTarget(name, exe, pub);
+                var (ok, code, hasCmd, msg) = await CleanUninstaller.RunOfficialUninstallerAsync(target, quiet, ct).ConfigureAwait(false);
+                var startup = CleanUninstaller.FindStartupEntries(target);
+                var residues = CleanUninstaller.ScanResidues(target);
+                return new { @event = "uninstallRan", ok, exitCode = code, hasCommand = hasCmd, message = msg, target, startup, residues };
+            }
+
+            case "uninstallClean":
+            {
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var appId = S("appId").Trim();
+                var appName = S("appName").Trim();
+                bool removeFromCatalog = args.TryGetProperty("removeFromCatalog", out var rEl) && rEl.ValueKind == JsonValueKind.True;
+                var exe = S("exe").Trim();
+                var pub = S("publisher").Trim();
+
+                var items = new List<ResidueItem>();
+                if (args.TryGetProperty("items", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var el in arrEl.EnumerateArray())
+                    {
+                        string E(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                        var id = E("id");
+                        var kind = E("kind");
+                        var label = E("label");
+                        var path = E("path");
+                        if (!string.IsNullOrWhiteSpace(id))
+                            items.Add(new ResidueItem(id, kind, label, path, 0, true));
+                    }
+                }
+
+                var outcomes = CleanUninstaller.CleanResidues(items, string.IsNullOrWhiteSpace(appName) ? appId : appName);
+                int okCount = outcomes.Count(o => o.Ok);
+                int failCount = outcomes.Count(o => !o.Ok);
+
+                bool removed = false;
+                if (removeFromCatalog && _ctx is not null && !string.IsNullOrWhiteSpace(appId))
+                {
+                    var cfg = _ctx.Config();
+                    int before = cfg.Apps.Count;
+                    cfg.Apps.RemoveAll(a => a.Id.Equals(appId, StringComparison.OrdinalIgnoreCase));
+                    if (cfg.Apps.Count != before)
+                    {
+                        _ctx.Save();
+                        removed = true;
+                    }
+                }
+
+                var target = CleanUninstaller.InspectTarget(appName, exe, pub);
+                var remainingResidues = CleanUninstaller.ScanResidues(target);
+                var remainingStartup = CleanUninstaller.FindStartupEntries(target);
+                return new
+                {
+                    @event = "uninstallCleaned",
+                    ok = failCount == 0,
+                    okCount,
+                    failCount,
+                    outcomes,
+                    removedFromCatalog = removed,
+                    config = removed ? _ctx?.Config() : null,
+                    residues = remainingResidues,
+                    startup = remainingStartup,
+                };
+            }
+
+            case "uninstallOpenRevo":
+            {
+                var revo = CleanUninstaller.DetectRevoPath();
+                if (string.IsNullOrWhiteSpace(revo))
+                    return new { @event = "uninstallRevoOpened", ok = false, message = "Revo Uninstaller was not found on this PC." };
+                Process.Start(new ProcessStartInfo(revo) { UseShellExecute = true })?.Dispose();
+                return new { @event = "uninstallRevoOpened", ok = true, message = "Opened Revo Uninstaller (app name copied to clipboard)." };
+            }
+
+            case "startupList":
+                return new { @event = "startupList", ok = true, items = CleanUninstaller.ScanAllStartupEntries() };
+
+            case "startupDisable":
+            {
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var id = S("id").Trim();
+                var all = CleanUninstaller.ScanAllStartupEntries();
+                var entry = all.FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+                if (entry is null)
+                    return new { @event = "startupDisabled", ok = false, message = "Startup entry no longer exists." };
+                var (ok, msg) = CleanUninstaller.DisableStartupEntry(entry);
+                var name = S("name").Trim();
+                var exe = S("exe").Trim();
+                var pub = S("publisher").Trim();
+                var target = CleanUninstaller.InspectTarget(name, exe, pub);
+                return new
+                {
+                    @event = "startupDisabled",
+                    ok,
+                    message = msg,
+                    startup = CleanUninstaller.FindStartupEntries(target),
+                    allStartup = CleanUninstaller.ScanAllStartupEntries(),
+                    residues = CleanUninstaller.ScanResidues(target),
+                };
+            }
         }
 
         return new { error = $"Unknown scanner verb '{verb}'." };
+    }
+
+    private async Task<object> CategorizeScanItemsWithAiAsync(JsonElement args, CancellationToken ct)
+    {
+        var cfg = _ctx?.Config() ?? new Config();
+        var mapped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var aiInputs = new List<Ai.OrganizeAppInput>();
+        var packRules = _getPackRules?.Invoke();
+
+        if (args.TryGetProperty("items", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var el in arrEl.EnumerateArray())
+            {
+                string E(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                var rawKey = E("key");
+                var rawName = E("name");
+                var rawPub = E("publisher");
+                var rawExe = E("exe");
+                var rawKind = E("kind");
+                var rawCat = E("cat");
+                var rawWinget = E("wingetId");
+                var rawAumid = E("aumid");
+                var key = Ai.Organizer.SanitizeField(rawKey);
+                var name = Ai.Organizer.SanitizeField(rawName);
+                var pub = Ai.Organizer.SanitizeField(rawPub);
+                var kind = Ai.Organizer.SanitizeField(rawKind);
+                var cat = Ai.Organizer.SanitizeField(rawCat);
+                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(name)) continue;
+
+                var resolvedKind = string.IsNullOrWhiteSpace(kind) ? "app" : kind;
+                var localCat = Categorizer.Categorize(rawName, rawExe, "", resolvedKind, rawPub, null, packRules, rawWinget, rawAumid);
+                if (!localCat.Equals("Apps", StringComparison.OrdinalIgnoreCase) &&
+                    !localCat.Equals("Other", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!localCat.Equals(cat, StringComparison.OrdinalIgnoreCase))
+                        mapped[key] = localCat;
+                    continue;
+                }
+                aiInputs.Add(new Ai.OrganizeAppInput(key, name, pub, resolvedKind, string.IsNullOrWhiteSpace(cat) ? "Apps" : cat));
+            }
+        }
+
+        if (mapped.Count == 0 && aiInputs.Count == 0)
+            return new { @event = "categorized", ok = true, moves = Array.Empty<object>(), error = "" };
+
+        var cats = Ai.Organizer.BuildCategoryList(cfg, packRules);
+        var aiErr = "";
+        if (aiInputs.Count > 0)
+        {
+            var provId = args.TryGetProperty("providerId", out var pEl) && pEl.ValueKind == JsonValueKind.String
+                ? pEl.GetString() ?? ""
+                : (cfg.Settings.Ai?.DefaultAsk ?? "ollama");
+            var provider = Ai.AiHub.ResolveAskProvider(cfg, provId, null);
+            if (provider is null)
+            {
+                if (mapped.Count == 0)
+                    return new { @event = "categorized", ok = false, moves = Array.Empty<object>(), error = "No local AI provider is available (set Ollama/provider in AI Hub)." };
+            }
+            else
+            {
+                var fakeApps = aiInputs.Select(i => new AppEntry { Id = i.Key, Name = i.Name, Cat = i.CurrentCat, Kind = i.Kind }).ToList();
+                try
+                {
+                    foreach (var chunk in Ai.Organizer.ChunkPayload(aiInputs, 35))
+                    {
+                        var prompt = Ai.Organizer.SerializeSafePrompt(chunk, cats);
+                        var raw = await provider.AskAsync(prompt, null, ct).ConfigureAwait(false);
+                        foreach (var res in Ai.Organizer.ParseAiResponse(raw, fakeApps, cats))
+                        {
+                            if (!string.IsNullOrWhiteSpace(res.Cat))
+                                mapped[res.Key] = res.Cat;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    aiErr = ex.Message;
+                }
+            }
+        }
+
+        var outMoves = mapped.Select(kv => new { key = kv.Key, cat = kv.Value }).ToList();
+        return new { @event = "categorized", ok = true, moves = outMoves, error = aiErr };
     }
 
     public async Task<ProgramScanResult> ScanAsync(
@@ -267,7 +474,7 @@ internal sealed partial class ProgramScanner : ILauncherModule
         foreach (var key in orderedKeys)
         {
             var r = byKey[key];
-            var cat = Categorizer.Categorize(r.Name, r.Exe, r.Args, r.Kind, r.Publisher, r.Tags, packRules);
+            var cat = Categorizer.Categorize(r.Name, r.Exe, r.Args, r.Kind, r.Publisher, r.Tags, packRules, r.WingetId, r.Aumid);
             bool inCat = catalogMatcher(r);
             result.Add(r with { SuggestedCat = cat, InCatalog = inCat });
         }

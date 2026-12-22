@@ -24,7 +24,7 @@
 
   function defaultSettings() {
     return {
-      hotkey: "Ctrl+Alt+L", hideOnBlur: true, closeAfterLaunch: true, startWithWindows: false,
+      hotkey: "Ctrl+Alt+L", hideOnBlur: false, showInTaskbar: true, closeAction: "tray", closeAfterLaunch: true, startWithWindows: false,
       view: "grid", accent: "amber", compact: false, showClock: true,
       tidyFolder: "", watchDesktop: true, autoTidy: false, lastImportBatch: "",
       backdrop: "mica", colorCategories: true, catColors: {}, updateFeed: "", autoUpdate: true, lastUpdateCheck: "",
@@ -32,7 +32,7 @@
       activeProfile: "", profiles: [], staleDays: 90, gamesSort: "last",
       setupDone: false, language: "en", modules: {}, theme: {}, rail: defaultRail(), keymap: {}, layouts: [],
       ai: { providers: [], defaultAsk: "ollama", deepAsk: "", workspaceRoot: "", lastPlanId: "" },
-      updater: { sources: {}, excludedIds: [], holds: {}, cadence: "weekly" }, packs: [],
+      updater: { sources: {}, excludedIds: [], holds: {}, blocklist: ["onedrive", "python"], cadence: "weekly", preventAutoRestart: true, preventAutoLaunch: true }, packs: [],
     };
   }
 
@@ -71,7 +71,20 @@
     view: "home", q: "", sel: -1, items: [],
     startMenu: null, newProgs: null, games: null, desk: null, deskCount: 0, iconsVisible: true,
     hotkeyStatus: "off", version: "", configDir: "",
-    brandName: "Elauncher", hasPacks: false, modules: [], askProviders: [{ id: "ollama", name: "Local (Ollama)", kind: "ollama", canTerminal: false }], captureFolder: "",
+    brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false, modules: [],
+    currency: {
+      source: "built-in baseline", updatedAtUtc: "", isLive: false,
+      ratesUsd: {
+        USD: 1, SAR: 3.75, AED: 3.6725, QAR: 3.64, KWD: 0.307, BHD: 0.376, OMR: 0.3845, JOD: 0.709,
+        EGP: 49.5, MAD: 10.0, TND: 3.12, DZD: 134.0, IQD: 1310.0, EUR: 0.95, GBP: 0.79, JPY: 154.0,
+        CAD: 1.43, AUD: 1.59, CHF: 0.89, CNY: 7.28, INR: 85.0, KRW: 1445.0, TRY: 35.1, BRL: 6.1,
+        MXN: 20.2, SGD: 1.35, HKD: 7.77, NZD: 1.76, SEK: 11.0, NOK: 11.3, DKK: 7.08, PLN: 4.08,
+        ZAR: 18.2, IDR: 16150, MYR: 4.48, PHP: 58.5, THB: 34.4, VND: 25400, PKR: 278.0, BDT: 119.5, NGN: 1545, RUB: 101,
+      },
+    },
+    curPanel: { amount: "100", from: "USD", to: "SAR" },
+    spot: null,
+    askProviders: [{ id: "ollama", name: "Local (Ollama)", kind: "ollama", canTerminal: false }], captureFolder: "",
     keepOpen: false, modal: null, pickTarget: null, capturing: false, animate: true,
     imp: null, update: null, ownerPins: {}, pendingConfig: false,
   };
@@ -230,8 +243,8 @@
     blue: "96,150,255", cyan: "58,199,232", teal: "46,196,182", green: "95,211,141", lime: "178,222,70", sand: "233,230,223",
   };
   const CAT_DEFAULTS = {
-    "Local AI": "violet", Content: "rose", Dev: "cyan", System: "green", Network: "blue",
-    Productivity: "orange", Games: "pink", "Game tools": "lime", Folders: "sand", Workspaces: "teal", Apps: "blue",
+    "Local AI": "violet", Content: "rose", Browsers: "cyan", Dev: "cyan", Microsoft: "blue", System: "green", Network: "blue",
+    Productivity: "orange", Games: "pink", "Game tools": "lime", Emulators: "pink", Folders: "sand", Workspaces: "teal", Apps: "blue",
     Accounts: "violet", Inbox: "amber", Other: "sand",
   };
   function catKey(cat) {
@@ -456,9 +469,239 @@
     if (brEl) brEl.title = brand;
     const wm = $("#wordmark");
     if (wm) {
-      const label = /emily/i.test(brand) ? "emily" : brand.toLowerCase().replace(/\s+/g, "");
+      const label = state.brandWordmark || brand.toLowerCase().replace(/ launcher$/i, "").replace(/\s+/g, "");
       wm.innerHTML = `${esc(label)}<span id="cursor">_</span>`;
     }
+  }
+
+  const CUR_ALIASES = {
+    $: "USD", usd: "USD", dollar: "USD", dollars: "USD", "دولار": "USD",
+    "€": "EUR", eur: "EUR", euro: "EUR", euros: "EUR", "يورو": "EUR",
+    "£": "GBP", gbp: "GBP", pound: "GBP", pounds: "GBP", "باوند": "GBP", "استرليني": "GBP",
+    "¥": "JPY", jpy: "JPY", yen: "JPY", "ين": "JPY",
+    "﷼": "SAR", sar: "SAR", sr: "SAR", riyal: "SAR", riyals: "SAR", "ريال": "SAR",
+    aed: "AED", dirham: "AED", dirhams: "AED", "درهم": "AED",
+    qar: "QAR", kwd: "KWD", "دينار": "KWD", bhd: "BHD", omr: "OMR", jod: "JOD",
+    egp: "EGP", "جنيه": "EGP", mad: "MAD", tnd: "TND", dzd: "DZD", iqd: "IQD",
+    try: "TRY", "₺": "TRY", lira: "TRY",
+    cad: "CAD", aud: "AUD", chf: "CHF", cny: "CNY", rmb: "CNY", inr: "INR", "₹": "INR",
+    krw: "KRW", brl: "BRL", mxn: "MXN", sgd: "SGD", hkd: "HKD", nzd: "NZD",
+    sek: "SEK", nok: "NOK", dkk: "DKK", pln: "PLN", zar: "ZAR", idr: "IDR",
+    myr: "MYR", php: "PHP", thb: "THB", vnd: "VND", pkr: "PKR", bdt: "BDT", ngn: "NGN", rub: "RUB",
+  };
+
+  function normCur(tok) {
+    if (!tok) return "";
+    const low = String(tok).trim().toLowerCase();
+    if (CUR_ALIASES[low]) return CUR_ALIASES[low];
+    const up = low.toUpperCase();
+    const rates = (state.currency && state.currency.ratesUsd) || {};
+    return rates[up] ? up : "";
+  }
+
+  function fmtCurVal(v) {
+    if (!Number.isFinite(v)) return "";
+    if (Math.abs(v) >= 1000) return v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+    if (Math.abs(v) >= 1) return v.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+    return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function tryConvertCur(amount, fromCode, toCode) {
+    const rates = (state.currency && state.currency.ratesUsd) || {};
+    const rf = rates[fromCode], rt = rates[toCode];
+    if (!rf || !rt) return null;
+    const val = amount * (rt / rf);
+    return Number.isFinite(val) ? val : null;
+  }
+
+  function safeEvalArithmetic(expr) {
+    const s = String(expr || "").trim();
+    if (!/^[0-9+\-*/().%\s]+$/.test(s) || !/\d/.test(s)) return null;
+    let i = 0;
+    const skipWs = () => { while (i < s.length && s[i] === " ") i++; };
+    function parseNumOrGroup() {
+      skipWs();
+      if (s[i] === "(") {
+        i++;
+        const v = parseExpr();
+        skipWs();
+        if (s[i] !== ")") return NaN;
+        i++;
+        return v;
+      }
+      if (s[i] === "-" || s[i] === "+") {
+        const sign = s[i++] === "-" ? -1 : 1;
+        return sign * parseNumOrGroup();
+      }
+      const m = /^[0-9]+(?:\.[0-9]+)?/.exec(s.slice(i));
+      if (!m) return NaN;
+      i += m[0].length;
+      let val = parseFloat(m[0]);
+      skipWs();
+      if (s[i] === "%") { i++; val /= 100; }
+      return val;
+    }
+    function parseTerm() {
+      let left = parseNumOrGroup();
+      while (true) {
+        skipWs();
+        const op = s[i];
+        if (op !== "*" && op !== "/") break;
+        i++;
+        const right = parseNumOrGroup();
+        left = op === "*" ? left * right : (right === 0 ? NaN : left / right);
+      }
+      return left;
+    }
+    function parseExpr() {
+      let left = parseTerm();
+      while (true) {
+        skipWs();
+        const op = s[i];
+        if (op !== "+" && op !== "-") break;
+        i++;
+        const right = parseTerm();
+        left = op === "+" ? left + right : left - right;
+      }
+      return left;
+    }
+    const res = parseExpr();
+    skipWs();
+    if (i !== s.length || !Number.isFinite(res)) return null;
+    return res;
+  }
+
+  function evalSpotlightQuery(q) {
+    const t = String(q || "").trim();
+    if (!t) return null;
+
+    if (/^(cur|currency|fx|convert|صرف|عملات|تحويل)$/i.test(t)) {
+      const amt = parseFloat(state.curPanel.amount) || 100;
+      const from = state.curPanel.from || "USD";
+      const to = state.curPanel.to || "SAR";
+      const res = tryConvertCur(amt, from, to);
+      return { kind: "currency-panel", amount: amt, from, to, result: res, copyText: res != null ? `${fmtCurVal(res)} ${to}` : "" };
+    }
+
+    // Direct patterns: "100 usd to sar", "$100 in sar", "250 sar eur", "100 ريال الى دولار"
+    const mPair = t.match(/^(?:([$€£¥₺₹﷼])\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*([^\s0-9,]+)?(?:\s+(?:to|in|as|->|=>|الى|إلى|لـ?|ل)\s*|\s+)([^\s0-9,]+)$/i);
+    if (mPair) {
+      const num = parseFloat(mPair[2].replace(/,/g, ""));
+      const from = normCur(mPair[3] || mPair[1]);
+      const to = normCur(mPair[4]);
+      if (Number.isFinite(num) && from && to) {
+        const res = tryConvertCur(num, from, to);
+        if (res != null) {
+          return { kind: "currency", amount: num, from, to, result: res, copyText: `${fmtCurVal(res)} ${to}` };
+        }
+      }
+    }
+
+    // Single source currency: "100 usd", "$50", "250 sar", "500 ريال"
+    const mSingle = t.match(/^(?:([$€£¥₺₹﷼])\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*([^\s0-9,]+)?$/i);
+    if (mSingle) {
+      const num = parseFloat(mSingle[2].replace(/,/g, ""));
+      const from = normCur(mSingle[3] || mSingle[1]);
+      if (Number.isFinite(num) && from) {
+        const targets = ["SAR", "USD", "AED", "EUR", "GBP", "JPY"].filter((c) => c !== from).slice(0, 4);
+        const multi = targets.map((to) => ({ to, result: tryConvertCur(num, from, to) })).filter((x) => x.result != null);
+        if (multi.length) {
+          return {
+            kind: "currency-multi", amount: num, from, to: multi[0].to, result: multi[0].result,
+            multi, copyText: `${fmtCurVal(multi[0].result)} ${multi[0].to}`,
+          };
+        }
+      }
+    }
+
+    // Percentage expression: "15% of 400"
+    const mPct = t.match(/^([0-9]+(?:\.[0-9]+)?)\s*%\s+of\s+([0-9][0-9,]*(?:\.[0-9]+)?)$/i);
+    if (mPct) {
+      const p = parseFloat(mPct[1]), baseVal = parseFloat(mPct[2].replace(/,/g, ""));
+      if (Number.isFinite(p) && Number.isFinite(baseVal)) {
+        const res = (p / 100) * baseVal;
+        const txt = fmtCurVal(res);
+        return { kind: "calc", expr: t, resultText: txt, copyText: txt };
+      }
+    }
+
+    // Plain arithmetic when it has at least one operator (+, -, *, /, %)
+    if (/[+\-*/%]/.test(t) && !/^[a-zA-Z]:/.test(t)) {
+      const val = safeEvalArithmetic(t);
+      if (val != null) {
+        const txt = Number.isInteger(val) ? String(val) : String(Number(val.toFixed(6)));
+        return { kind: "calc", expr: t, resultText: txt, copyText: txt };
+      }
+    }
+
+    return null;
+  }
+
+  function renderSpotlightCard(spot) {
+    if (!spot) return "";
+    const ratesObj = (state.currency && state.currency.ratesUsd) || {};
+    const codes = Object.keys(ratesObj).sort();
+    const rateInfo = state.currency || {};
+    const badge = rateInfo.isLive
+      ? tr(`Live (${rateInfo.source})`, `مباشر (${rateInfo.source})`)
+      : tr("Offline baseline rates", "أسعار مدمجة (دون اتصال)");
+
+    if (spot.kind === "currency-panel") {
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:260px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <b>${esc(tr("Currency Converter", "محوّل العملات"))}</b>
+            <span class="chip ${rateInfo.isLive ? "ok" : "dim"}">${esc(badge)}</span>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="number" step="any" class="in" id="cur-amt" value="${esc(state.curPanel.amount)}" style="width:110px">
+            <select class="in sc-select" id="cur-from">${codes.map((c) => `<option value="${esc(c)}" ${c === spot.from ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+            <button type="button" class="btn small" id="cur-swap" title="${esc(tr("Swap currencies", "تبديل"))}">↔</button>
+            <select class="in sc-select" id="cur-to">${codes.map((c) => `<option value="${esc(c)}" ${c === spot.to ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+            <b style="font-size:1.1rem;color:var(--accent-soft)" id="cur-out">${esc(spot.result != null ? `${fmtCurVal(spot.result)} ${spot.to}` : "—")}</b>
+          </div>
+        </div>
+        <div class="sc-bulk">
+          <button type="button" class="btn small" id="cur-refresh">${esc(tr("Refresh rates", "تحديث الأسعار"))}</button>
+          <button type="button" class="btn small primary" id="spot-copy">${esc(tr("Copy", "نسخ"))}</button>
+        </div>
+      </div>`;
+    }
+
+    if (spot.kind === "currency") {
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
+        <div>
+          <div class="hint">${esc(fmtCurVal(spot.amount))} ${esc(spot.from)} = <span class="chip ${rateInfo.isLive ? "ok" : "dim"}">${esc(badge)}</span></div>
+          <b style="font-size:1.25rem;color:var(--accent-soft)">${esc(fmtCurVal(spot.result))} ${esc(spot.to)}</b>
+        </div>
+        <div class="sc-bulk">
+          <button type="button" class="btn small" id="cur-swap-direct" data-from="${esc(spot.to)}" data-to="${esc(spot.from)}" data-amt="${esc(spot.amount)}">↔ ${esc(spot.to)} → ${esc(spot.from)}</button>
+          <button type="button" class="btn small primary" id="spot-copy">${esc(tr("Copy", "نسخ"))} (Enter)</button>
+        </div>
+      </div>`;
+    }
+
+    if (spot.kind === "currency-multi") {
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <div>
+          <div class="hint">${esc(fmtCurVal(spot.amount))} ${esc(spot.from)} = <span class="chip ${rateInfo.isLive ? "ok" : "dim"}">${esc(badge)}</span></div>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px">
+            ${spot.multi.map((m) => `<span><b style="color:var(--accent-soft)">${esc(fmtCurVal(m.result))}</b> <span class="chip dim">${esc(m.to)}</span></span>`).join("")}
+          </div>
+        </div>
+        <div class="sc-bulk">
+          <button type="button" class="btn small primary" id="spot-copy">${esc(tr("Copy", "نسخ"))} ${esc(spot.to)}</button>
+        </div>
+      </div>`;
+    }
+
+    return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
+      <div>
+        <div class="hint">${esc(spot.expr)} =</div>
+        <b style="font-size:1.25rem;color:var(--accent-soft)">${esc(spot.resultText)}</b>
+      </div>
+      <button type="button" class="btn small primary" id="spot-copy">${esc(tr("Copy", "نسخ"))} (Enter)</button>
+    </div>`;
   }
 
   function render() {
@@ -580,6 +823,8 @@
     let html = "";
     let idx = 0;
     const q = state.q.trim();
+    state.spot = q ? evalSpotlightQuery(q) : null;
+    const spotHtml = renderSpotlightCard(state.spot);
 
     if (!q && state.view === "services") {
       main.classList.add("no-anim");
@@ -667,7 +912,9 @@
       html = `<div class="empty"><h3>Nothing here yet</h3><p>Add the programs you use and launch them from one place.</p>
         <button class="btn primary" data-act="add">Add an app</button> <button class="btn" data-act="import">Tidy desktop…</button></div>`;
     } else if (secs.every((s) => s.items.length === 0)) {
-      if (q) {
+      if (spotHtml) {
+        html = spotHtml;
+      } else if (q) {
         html = `<div class="empty"><h3>No match for “${esc(q)}”</h3>
           <p>Press <kbd>Enter</kbd> to try opening it as a URL or path, or start with <kbd>?</kbd> to ask AI.</p>
           <button class="btn" data-act="addQuery">Add “${esc(q)}” as an app…</button></div>`;
@@ -689,7 +936,16 @@
       }
     } else {
       const kinlinkTile = (!q && state.view === "home" && EL.views.kinlink) ? EL.views.kinlink.renderTile() : "";
-      html += profileBarHtml() + kinlinkTile + bannerHtml();
+      const allCatsBar = (!q && state.view === "all")
+        ? `<div class="sc-actions-bar" style="margin-bottom:10px">
+            <span class="muted">${esc(tr("Organise every app by category or uninstall unwanted programs", "صنّف كل التطبيقات حسب الفئة أو أزل البرامج غير المرغوب بها"))}</span>
+            <div class="sc-bulk">
+              <button type="button" class="btn small" id="all-go-scan">${esc(tr("Scan & uninstall PC apps…", "فحص وإزالة برامج الجهاز…"))}</button>
+              <button type="button" class="btn small primary" id="all-categorise">${esc(tr("Categorise all apps…", "تصنيف كل التطبيقات…"))}</button>
+            </div>
+          </div>`
+        : "";
+      html += spotHtml + profileBarHtml() + kinlinkTile + bannerHtml() + allCatsBar;
       if (secs.hint) html += `<div class="hint">${esc(secs.hint)}</div>`;
       for (const s of secs) {
         if (!s.items.length) continue;
@@ -711,7 +967,52 @@
 
     main.classList.toggle("no-anim", !state.animate);
     main.innerHTML = html;
+    if (state.spot) {
+      const cp = main.querySelector("#spot-copy");
+      if (cp) cp.onclick = () => {
+        try { navigator.clipboard.writeText(state.spot.copyText); toast(`Copied ${state.spot.copyText}`); }
+        catch (_) { toast("Couldn't copy", true); }
+      };
+      const swD = main.querySelector("#cur-swap-direct");
+      if (swD) swD.onclick = () => {
+        state.q = `${swD.dataset.amt} ${swD.dataset.from} to ${swD.dataset.to}`;
+        $("#search").value = state.q;
+        renderMain();
+      };
+      const cAmt = main.querySelector("#cur-amt");
+      const cFrom = main.querySelector("#cur-from");
+      const cTo = main.querySelector("#cur-to");
+      const recalcPanel = () => {
+        if (cAmt) state.curPanel.amount = cAmt.value;
+        if (cFrom) state.curPanel.from = cFrom.value;
+        if (cTo) state.curPanel.to = cTo.value;
+        const val = tryConvertCur(parseFloat(state.curPanel.amount) || 0, state.curPanel.from, state.curPanel.to);
+        const outEl = main.querySelector("#cur-out");
+        if (outEl) outEl.textContent = val != null ? `${fmtCurVal(val)} ${state.curPanel.to}` : "—";
+        if (state.spot) state.spot.copyText = val != null ? `${fmtCurVal(val)} ${state.curPanel.to}` : "";
+      };
+      if (cAmt) cAmt.oninput = recalcPanel;
+      if (cFrom) cFrom.onchange = recalcPanel;
+      if (cTo) cTo.onchange = recalcPanel;
+      const cSwap = main.querySelector("#cur-swap");
+      if (cSwap) cSwap.onclick = () => {
+        const tmp = state.curPanel.from;
+        state.curPanel.from = state.curPanel.to;
+        state.curPanel.to = tmp;
+        renderMain();
+      };
+      const cRef = main.querySelector("#cur-refresh");
+      if (cRef) cRef.onclick = () => { if (!PREVIEW) send("refreshCurrencyRates"); else toast("Preview — baseline rates active"); };
+    }
     if (!q && state.view === "home" && EL.views.kinlink) EL.views.kinlink.bindTile(main);
+    const allCatBtn = main.querySelector("#all-categorise");
+    if (allCatBtn) allCatBtn.onclick = () => {
+      setView("organize");
+      if (EL.views.organize && typeof EL.views.organize.analyze === "function")
+        EL.views.organize.analyze(true);
+    };
+    const allScanBtn = main.querySelector("#all-go-scan");
+    if (allScanBtn) allScanBtn.onclick = () => setView("scanner");
     state.animate = false;
     main.scrollTop = prevScroll;
     if (state.sel >= state.items.length) state.sel = state.items.length - 1;
@@ -741,7 +1042,11 @@
       ? '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="4" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>'
       : '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     $("#btnCompact").classList.toggle("on", !!s.compact);
-    $("#btnKeep").classList.toggle("on", state.keepOpen);
+    const keepBtn = $("#btnKeep");
+    if (keepBtn) {
+      keepBtn.hidden = !s.hideOnBlur;
+      keepBtn.classList.toggle("on", state.keepOpen);
+    }
     $("#btnDesk").classList.toggle("on", !state.iconsVisible);
     $("#btnSettings").classList.toggle("on", state.view === "settings" && !state.q);
     $("#btnDesk").title = state.iconsVisible ? tr("Hide desktop icons", "إخفاء أيقونات سطح المكتب") : tr("Show desktop icons", "إظهار أيقونات سطح المكتب");
@@ -942,6 +1247,7 @@
       </div>
       <footer>
         ${isNew ? "" : '<button class="btn danger" id="ed-del">Remove</button>'}
+        ${!isNew && entry && entry.kind === "app" ? '<button class="btn" id="ed-uninst">Clean Uninstall…</button>' : ""}
         <span class="spacer"></span>
         <button class="btn" data-close>Cancel</button>
         <button class="btn primary" id="ed-save">${isNew ? "Add" : "Save"}</button>
@@ -1009,6 +1315,11 @@
       ov.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.tagName === "INPUT" && ev.target.type !== "number") save(); });
       const del = ov.querySelector("#ed-del");
       if (del) del.onclick = () => { closeModal(); removeEntry(entry.id); };
+      const uninstBtn = ov.querySelector("#ed-uninst");
+      if (uninstBtn) uninstBtn.onclick = () => {
+        closeModal();
+        if (EL.views.uninstall) EL.views.uninstall.open({ appId: entry.id, name: entry.name, exe: entry.path, publisher: entry.note || "" });
+      };
     });
   }
 
@@ -1517,7 +1828,8 @@
       a.kind === "app" && !a.archived ? ["recents", "Recent files…", ""] : null,
       !isGroup ? ["copy", "Copy path", ""] : null,
       ["archive", a.archived ? "Restore from archive" : "Archive", ""],
-      a.kind === "app" && /program files|appdata/i.test(a.path) ? ["uninstall", "Uninstall…", ""] : null,
+      a.kind === "app" ? ["blockUpdate", "Block updates", ""] : null,
+      a.kind === "app" ? ["uninstall", "Clean Uninstall…", ""] : null,
       "sep",
       ["remove", "Remove", ""],
     ].filter(Boolean);
@@ -1543,7 +1855,20 @@
         case "remove": removeEntry(id); break;
         case "recents": PREVIEW ? toast("Preview — would list recent files") : send("recents", { id }); break;
         case "archive": archiveEntry(id, !a.archived); break;
-        case "uninstall": PREVIEW ? toast("Preview — would open the uninstaller") : send("uninstallHint", { id }); break;
+        case "blockUpdate": {
+          const rule = (a.name || "").trim();
+          if (!rule) break;
+          if (PREVIEW) toast(`Preview — would block updates for ${rule}`);
+          else {
+            mod("updater", "blocklistAdd", { rule });
+            toast(`Blocked future updates for ${rule}`);
+          }
+          break;
+        }
+        case "uninstall":
+          if (EL.views.uninstall) EL.views.uninstall.open({ appId: a.id, name: a.name, exe: a.path, publisher: a.note || "" });
+          else if (!PREVIEW) send("uninstallHint", { id });
+          break;
       }
     };
   }
@@ -1708,6 +2033,10 @@
       const i = state.sel >= 0 ? state.sel : (qt && state.items.length ? 0 : -1);
       const id = state.items[i];
       if (id) return launch(id, { admin: e.shiftKey, focus: ctrl });
+      if (state.spot && state.spot.copyText) {
+        try { navigator.clipboard.writeText(state.spot.copyText); toast(`Copied ${state.spot.copyText}`); } catch (_) { }
+        return;
+      }
       if (qt) return send("runRaw", { text: state.q });
       return;
     }
@@ -1922,7 +2251,7 @@
     $("#btnKeep").onclick = () => { state.keepOpen = !state.keepOpen; send("keepOpen", { on: state.keepOpen }); renderStatus(); toast(state.keepOpen ? "Staying open until you hide it" : "Will hide when you click away"); };
     $("#btnDesk").onclick = () => { if (PREVIEW) { state.iconsVisible = !state.iconsVisible; renderStatus(); } else send("toggleDesktopIcons"); };
     $("#btnMin").onclick = () => send("minimize");
-    $("#btnClose").onclick = () => send("hide");
+    $("#btnClose").onclick = (e) => send("closeRequest", e && e.shiftKey ? { action: "ask" } : {});
     $("#brand").ondblclick = () => toggleCompact();
     bindDrag();
   }
@@ -2016,7 +2345,10 @@
       state.captureStatus = d.captureHotkeyStatus || "off";
       state.layoutHotkeyStatuses = d.layoutHotkeyStatuses || {};
       if (d.brandName) state.brandName = d.brandName;
+      state.brandWordmark = d.brandWordmark || "";
+      state.editionActive = !!d.editionActive;
       state.hasPacks = !!d.hasPacks;
+      if (d.currencySnapshot && d.currencySnapshot.ratesUsd) state.currency = d.currencySnapshot;
       if (d.modules) state.modules = d.modules;
       if (d.askProviders) state.askProviders = d.askProviders;
       if (d.captureFolder) state.captureFolder = d.captureFolder;
@@ -2545,16 +2877,53 @@
       modules(list) { state.modules = list || []; },
       brandChanged(d) {
         if (d.brandName) state.brandName = d.brandName;
+        state.brandWordmark = d.brandWordmark || "";
+        state.editionActive = !!d.editionActive;
         state.hasPacks = !!d.hasPacks;
         if (d.askProviders) state.askProviders = d.askProviders;
         if (d.captureFolder) state.captureFolder = d.captureFolder;
         if (d.modules) state.modules = d.modules;
         render();
       },
+      editionKeyResult(d) {
+        if (d.brandName) state.brandName = d.brandName;
+        state.brandWordmark = d.brandWordmark || "";
+        state.editionActive = !!d.editionActive;
+        if (EL.views.settings && EL.views.settings.onMessage) EL.views.settings.onMessage("editionKeyResult", d);
+        render();
+      },
+      currencyRates(d) {
+        if (d && d.ratesUsd) state.currency = d;
+        if (state.spot) renderMain();
+      },
+      askCloseAction() {
+        openModal(`<div class="modal" style="width:min(450px,100%)">
+          <header><h2>${esc(tr("Close window", "إغلاق النافذة"))}</h2><button type="button" class="x" data-close>×</button></header>
+          <div class="content">
+            <p style="margin-top:0">${esc(tr("Minimize into the system tray (background apps), minimize to taskbar, or exit completely?", "تصغير إلى شريط التطبيقات الخلفية (الدرج)، أو لشريط المهام، أو إنهاء التطبيق تماماً؟"))}</p>
+            <label class="chk" style="margin-top:8px"><input type="checkbox" id="cl-rem"> ${esc(tr("Remember my choice in Settings", "تذكر خياري في الإعدادات"))}</label>
+          </div>
+          <footer>
+            <button type="button" class="btn primary" id="cl-tray">${esc(tr("Minimize to tray", "تصغير للدرج"))}</button>
+            <button type="button" class="btn" id="cl-min">${esc(tr("Minimize to taskbar", "تصغير لشريط المهام"))}</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn danger" id="cl-quit">${esc(tr("Exit app", "إنهاء التطبيق"))}</button>
+          </footer>
+        </div>`, (ov) => {
+          const saveChoice = (act) => {
+            const rem = ov.querySelector("#cl-rem");
+            if (rem && rem.checked) { state.cfg.settings.closeAction = act; commit(); }
+          };
+          ov.querySelector("#cl-min").onclick = () => { saveChoice("minimize"); closeModal(); send("minimize"); };
+          ov.querySelector("#cl-tray").onclick = () => { saveChoice("tray"); closeModal(); send("hide"); };
+          ov.querySelector("#cl-quit").onclick = () => { saveChoice("quit"); closeModal(); send("quit"); };
+        });
+      },
       packConsent(info) { if (EL.views.services) EL.views.services.openConsent(info); },
       "mod:services"(d) { if (EL.views.services) EL.views.services.onMessage(d); },
       "mod:scanner"(d) {
         if (EL.views.scanner) EL.views.scanner.onMessage(d);
+        if (EL.views.uninstall) EL.views.uninstall.onMessage(d);
         if (EL.views.wizard) EL.views.wizard.onScannerExtraMessage(d);
       },
       "mod:onboard"(d) {
@@ -2669,12 +3038,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.2", configDir: "%APPDATA%\\EmilyLauncher",
-      brandName: "Elauncher", hasPacks: false,
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.3", configDir: "%APPDATA%\\Elauncher",
+      brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.2", latest: "2.0.2", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.0.3", latest: "2.0.3", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

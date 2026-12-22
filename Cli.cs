@@ -28,8 +28,9 @@ internal static class Cli
     {
         get
         {
-            var baseName = "EmilyLauncher.cli." + Environment.UserName;
-            var custom = Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA");
+            var baseName = "Elauncher.cli." + Environment.UserName;
+            var custom = Environment.GetEnvironmentVariable("ELAUNCHER_DATA")
+                ?? Environment.GetEnvironmentVariable("EMILY_LAUNCHER_DATA");
             if (string.IsNullOrWhiteSpace(custom)) return baseName;
             var h = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(custom).ToLowerInvariant())), 0, 4);
             return $"{baseName}.{h}";
@@ -78,7 +79,7 @@ internal static class Cli
         else if (args.Contains("--services")) req = new { cmd = "services", pack = Opt("--pack") };
         else
         {
-            Console.WriteLine("Elauncher (EmilyLauncher.exe) --list | --find <text> | --launch <name> [--admin] [--force] | --stop <name> | --status | --scan [--no-winget] [--json] | --updates [--json] | --wu-status [--json] | --ai [--json] | --modules | --services [--pack <file>] | --import-pack <file> [--json]");
+            Console.WriteLine("elauncher --list | --find <text> | --launch <name> [--admin] [--force] | --stop <name> | --status | --scan [--no-winget] [--json] | --updates [--json] | --wu-status [--json] | --ai [--json] | --modules | --services [--pack <file>] | --import-pack <file> [--json] | --activate-key <key>");
             return 0;
         }
 

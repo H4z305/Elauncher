@@ -11,7 +11,7 @@ const rootDir = path.resolve(__dirname, "..");
 
 function parseArgs(argv) {
   const out = {
-    exe: path.join(rootDir, "dist", "EmilyLauncher.exe"),
+    exe: path.join(rootDir, "dist", "Elauncher.exe"),
     outDir: path.join(rootDir, "tests", "artifacts"),
     port: 9333,
   };
@@ -111,12 +111,12 @@ async function findLauncherPage(browser, timeoutMs = 20000) {
   while (Date.now() - start < timeoutMs) {
     for (const ctx of browser.contexts()) {
       for (const page of ctx.pages()) {
-        if (page.url().startsWith("https://emily.local/")) return page;
+        if (page.url().startsWith("https://elauncher.local/")) return page;
       }
     }
     await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error("Timed out waiting for https://emily.local/ page in WebView2");
+  throw new Error("Timed out waiting for https://elauncher.local/ page in WebView2");
 }
 
 async function assertArabicUi(page, label) {
@@ -206,7 +206,7 @@ async function main() {
     child = spawn(opts.exe, ["--devtools"], {
       env: {
         ...process.env,
-        EMILY_LAUNCHER_DATA: tempDataDir,
+        ELAUNCHER_DATA: tempDataDir,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       },
       stdio: "ignore",

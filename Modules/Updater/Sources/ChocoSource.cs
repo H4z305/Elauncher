@@ -84,23 +84,7 @@ internal sealed class ChocoSource : IUpdateSource
             yield break;
         }
 
-        var validIds = items.Select(i => i.Id).Where(Elevated.IsValidId).ToList();
-        if (validIds.Count == 0)
-        {
-            yield return new UpdateEvent("error", Id, "", "No valid Chocolatey package IDs.");
-            yield break;
-        }
-
-        var lines = new List<string>();
-        var res = await broker.RunAsync(
-            new[] { "pkg-update", "--source", "choco", "--ids", string.Join(",", validIds) },
-            line => lines.Add(line),
-            ct).ConfigureAwait(false);
-
-        foreach (var l in lines)
-            yield return new UpdateEvent("log", Id, "", l);
-
-        foreach (var it in items)
-            yield return new UpdateEvent("itemDone", Id, it.Id, res.Message, Ok: res.Ok);
+        await foreach (var ev in UpdaterExec.ApplyElevatedBrokerAsync(Id, items, broker, ct).ConfigureAwait(false))
+            yield return ev;
     }
 }

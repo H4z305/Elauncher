@@ -13,7 +13,7 @@ public sealed record UpdateInfo(string Version, string Url, string Sha256, strin
 
 /// <summary>
 /// Update feed = a small JSON file (local path or https:// URL) or GitHub Releases API payload:
-///   { "version": "2.0.2", "url": "Elauncher-Setup-2.0.2.exe", "sha256": "…", "notes": "…" }
+///   { "version": "2.0.3", "url": "Elauncher-Setup-2.0.3.exe", "sha256": "…", "notes": "…" }
 /// "url" may be relative to the feed. The installer is verified against sha256 before it ever runs.
 /// </summary>
 internal static class Updater
@@ -47,11 +47,12 @@ internal static class Updater
         return c;
     }
 
-    /// <summary>Where the feed lives: user setting, else EMILY_LAUNCHER_FEED, else local releases/latest.json (dev layout), else GitHub Releases.</summary>
+    /// <summary>Where the feed lives: user setting, else ELAUNCHER_FEED, else local releases/latest.json (dev layout), else GitHub Releases.</summary>
     public static string ResolveFeed(string configured)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return Environment.ExpandEnvironmentVariables(configured.Trim());
-        var envFeed = Environment.GetEnvironmentVariable("EMILY_LAUNCHER_FEED");
+        var envFeed = Environment.GetEnvironmentVariable("ELAUNCHER_FEED")
+            ?? Environment.GetEnvironmentVariable("EMILY_LAUNCHER_FEED");
         if (!string.IsNullOrWhiteSpace(envFeed)) return Environment.ExpandEnvironmentVariables(envFeed.Trim());
         return DefaultFeed;
     }

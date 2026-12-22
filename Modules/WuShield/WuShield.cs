@@ -530,6 +530,12 @@ internal sealed class WuShieldModule : ILauncherModule
         finally { CloseServiceHandle(scm); }
     }
 
+    public static WuRebootState InspectReboot()
+    {
+        using var hklm64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        return InspectReboot(hklm64);
+    }
+
     private static WuRebootState InspectReboot(RegistryKey hklm64)
     {
         bool wuReboot = false, cbsPending = false, fileRename = false;

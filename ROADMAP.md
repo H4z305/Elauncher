@@ -1,6 +1,6 @@
 # Elauncher Roadmap
 
-Current release: **v2.0.2** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
+Current release: **v2.0.3** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
 
 ## Shipped in v2
 
@@ -15,14 +15,14 @@ Current release: **v2.0.2** (Universal open-source Windows launcher — built wi
 
 ## Planned / Exploring
 
-1. **Optional auto-download & staged installer** — pre-verify installer in background when idle so clicking **Update** swaps immediately.
-2. **WinGet / Scoop community manifest** — publish Elauncher directly to WinGet & Scoop alongside GitHub Releases.
-3. **Inline Spotlight Extensions** — calculator, unit/currency converter, and color conversions straight from the search box.
-4. **Audio / Brightness Quick Controls** — per-device volume mixer and display brightness sliders in Quick Actions.
+1. **Contextual Spotlight Pin (`#btnKeep`) — Implemented** — automatically hidden in default Taskbar mode and appears dynamically whenever Spotlight click-away mode (`hideOnBlur = true`) is enabled; default updater blocklist protects `onedrive` + `python` and warns on `dev-runtime` packages.
+2. **Optional auto-download & staged installer** — pre-verify installer in background when idle so clicking **Update** swaps immediately.
+3. **WinGet / Scoop community manifest** — publish Elauncher directly to WinGet & Scoop alongside GitHub Releases.
+4. **Expanded Spotlight Extensions** — unit converter, color swatches, Live Window Switcher, Audio/Brightness controls, and File Locksmith-lite.
 5. **Custom Plugin Hooks** — lightweight JSON/script action packs with sandboxed timeouts and permission manifests.
 
 ## Design Principles
 
 - **Clean Desktop First:** Shortcuts are moved safely into `%LOCALAPPDATA%\Elauncher\Shortcuts` with full undo history, never destroyed.
-- **No Silent Telemetry or Bloat:** Everything lives locally in `%APPDATA%\EmilyLauncher`; only explicit AI queries or GitHub update checks touch the network.
+- **No Silent Telemetry or Bloat:** Everything lives locally in `%APPDATA%\Elauncher`; only explicit AI queries, optional live currency rate refreshes, or GitHub update checks touch the network.
 - **Safe by Construction:** Shell inputs are never interpolated, secrets stay DPAPI-encrypted, and UAC actions route through an allowlisted elevation broker.
