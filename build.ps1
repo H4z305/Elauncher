@@ -42,13 +42,25 @@ if ($Package) {
     & $iscc "/DAppVersion=$ver" "/DAppNumericVersion=$numVer" "/Qp" (Join-Path $root 'installer\Elauncher.iss')
     if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
 
-    $setup = Join-Path $root "releases\Elauncher-Setup-$ver.exe"
-    $sha   = (Get-FileHash $setup -Algorithm SHA256).Hash
-    $feed  = [ordered]@{ version = $ver; url = (Split-Path $setup -Leaf); sha256 = $sha; notes = $Notes; built = (Get-Date).ToString('s') }
+    $setup  = Join-Path $root "releases\Elauncher-Setup-$ver.exe"
+    $sha    = (Get-FileHash $setup -Algorithm SHA256).Hash
+    $exeSha = (Get-FileHash $exe -Algorithm SHA256).Hash
+    $dll    = Join-Path $dist 'Elauncher.dll'
+    $dllSha = if (Test-Path $dll) { (Get-FileHash $dll -Algorithm SHA256).Hash } else { '' }
+    $sums   = @(
+        "$($sha.ToLowerInvariant())  $(Split-Path $setup -Leaf)"
+        "$($exeSha.ToLowerInvariant())  Elauncher.exe"
+    )
+    if ($dllSha) { $sums += "$($dllSha.ToLowerInvariant())  Elauncher.dll" }
+    $sumsPath = Join-Path $root 'releases\SHA256SUMS.txt'
+    [IO.File]::WriteAllText($sumsPath, (($sums -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+
+    $feed  = [ordered]@{ version = $ver; url = (Split-Path $setup -Leaf); sha256 = $sha; exeSha256 = $exeSha; dllSha256 = $dllSha; notes = $Notes; built = (Get-Date).ToString('s') }
     $json  = $feed | ConvertTo-Json
     [IO.File]::WriteAllText((Join-Path $root 'releases\latest.json'), $json, (New-Object Text.UTF8Encoding $false))
     Write-Host ("packaged: {0}  ({1:N1} MB)  sha256 {2}" -f $setup, ((Get-Item $setup).Length / 1MB), $sha.Substring(0, 12))
     Write-Host "feed:     $(Join-Path $root 'releases\latest.json')"
+    Write-Host "sums:     $sumsPath"
     return
 }
 

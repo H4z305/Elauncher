@@ -51,6 +51,21 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 
 Your settings and catalog live purely locally in `%APPDATA%\Elauncher` with daily rolling backups (`backups\config-YYYYMMDD.json`) and portable theme/keymap/layout export (`.elprofile.json`, free of machine paths or secrets).
 
+### Verify Your Download (SHA-256)
+
+Every official release publishes checksums in **`SHA256SUMS.txt`** (and **`latest.json`**) on the [GitHub Release page](https://github.com/H4z305/Elauncher/releases/latest) and lists them directly in the release notes so you can verify both the installer before running it and the installed app binary afterward:
+
+```powershell
+# 1. Verify the downloaded installer before running
+(Get-FileHash "$env:USERPROFILE\Downloads\Elauncher-Setup-2.0.7.exe" -Algorithm SHA256).Hash
+
+# 2. Verify the installed official app binary + core assembly after install
+Get-FileHash "$env:LOCALAPPDATA\Programs\Elauncher\Elauncher.exe", "$env:LOCALAPPDATA\Programs\Elauncher\Elauncher.dll" -Algorithm SHA256 | Format-Table Path, Hash
+
+# 3. Compare directly against the official GitHub SHA256SUMS.txt
+Invoke-RestMethod "https://github.com/H4z305/Elauncher/releases/latest/download/SHA256SUMS.txt"
+```
+
 ---
 
 ## Keyboard Shortcuts
