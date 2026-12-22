@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     private const double DefaultW = 940, DefaultH = 640, CompactW = 400, CompactH = 640;
 
     private readonly bool _devtools;
-    private readonly string? _pendingImportPack;
+    private string? _pendingImportPack;
     private readonly ModuleHost _modules = new();
     private ServicesModule? _services;
     private EditionBranding? _editionBranding;
@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _pkgScanTimer = new() { Interval = TimeSpan.FromHours(1) };
     private readonly DispatcherTimer _restartGuardTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _restTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly DispatcherTimer _answerTimer = new() { Interval = TimeSpan.FromSeconds(20) };
     private int _lastDeskCount = -1;
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
@@ -74,6 +75,7 @@ public partial class MainWindow : Window
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveCatalog(); };
         _deskTimer.Tick += async (_, _) => { _deskTimer.Stop(); await OnDesktopChanged(); };
         _restTimer.Tick += async (_, _) => await RestAsync();
+        _answerTimer.Tick += (_, _) => ReplacePage("no answer after opening");
     }
 
     /// <summary>Text for native windows and the tray. The page translates its own, and what we send it, in ui/ar.js.</summary>
@@ -243,6 +245,8 @@ public partial class MainWindow : Window
     public void Summon()
     {
         _restTimer.Stop();
+        if (_pageLost) { _replacedAt.Clear(); ReplacePage("opened without a page"); }
+        else if (_askedAt is { } asked && DateTime.UtcNow - asked > TimeSpan.FromSeconds(5)) ReplacePage("no answer to the last opening");
         bool wasPreloading = _preloading;
         if (_preloading) { _preloading = false; ShowActivated = true; }
         bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
@@ -264,6 +268,7 @@ public partial class MainWindow : Window
         _runTimer.Start();
         PollRunning();
         Post("shown", new { });
+        if (_uiReady) { _askedAt ??= DateTime.UtcNow; _answerTimer.Start(); }   // the page answers "shown"; see OnMessage
     }
 
     public void HideLauncher()
@@ -271,6 +276,7 @@ public partial class MainWindow : Window
         if (!IsVisible) return;
         CaptureGeometry();
         _runTimer.Stop();
+        _answerTimer.Stop();
         Hide();
         ShowInTaskbar = false;
         Native.ApplyTaskbarStyle(_hwnd, false);
@@ -292,19 +298,77 @@ public partial class MainWindow : Window
     private async Task RestAsync()
     {
         _restTimer.Stop();
-        if (IsVisible || _quitting || Browser.CoreWebView2 is not { } core) return;
+        if (_resting) { RestSoon(); return; }                          // pausing can take a while on a busy PC
+        if (IsVisible || _quitting || !_uiReady) return;
+        _resting = true;
+        int posted = _posted;
         try
         {
+            var core = Browser.CoreWebView2;
             await core.TrySuspendAsync();
             await Task.Delay(1000);                                    // the paused page tidies up after itself first
-            if ((IsVisible || _restTimer.IsEnabled) && core.IsSuspended) core.Resume();   // shown, or a message arrived, meanwhile
-            if (IsVisible || _quitting || _restTimer.IsEnabled) return;
+            if (_quitting || core != Browser.CoreWebView2) return;
+            if (IsVisible || posted != _posted)                        // shown, or a message arrived, meanwhile
+            {
+                if (core.IsSuspended) core.Resume();
+                return;
+            }
 
             GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
             // This environment has its own data folder, so these processes are all ours.
             Native.TrimMemory(core.Environment.GetProcessInfos().Select(p => p.ProcessId).Append(Environment.ProcessId));
         }
         catch (Exception ex) { Log.Error("rest", ex); }
+        finally { _resting = false; }
+    }
+
+    // ================================================================== a lost page
+
+    private bool _resting, _pageLost, _loadedOnce;
+    private int _posted;
+    private DateTime? _askedAt;                                        // when an opening began to wait for the page's answer
+    private readonly List<string> _unsent = new();                     // for a page that is still being replaced
+    private readonly Queue<DateTime> _replacedAt = new();
+
+    /// <summary>
+    /// Starts over with a new web view after its process ended or it stopped answering. Done at once, also while
+    /// hidden, because messages for the page may be waiting. If it keeps failing, the next opening tries again.
+    /// </summary>
+    private void ReplacePage(string why)
+    {
+        _askedAt = null;
+        _answerTimer.Stop();
+        _restTimer.Stop();
+        if (_quitting) return;
+        _uiReady = false;
+        while (_replacedAt.Count > 0 && DateTime.UtcNow - _replacedAt.Peek() > TimeSpan.FromMinutes(1)) _replacedAt.Dequeue();
+        _pageLost = _replacedAt.Count >= 3;
+        Log.Info($"page lost ({why}), " + (_pageLost ? "waiting for the next opening" : "starting a new one"));
+        if (_pageLost) return;
+        _replacedAt.Enqueue(DateTime.UtcNow);
+
+        // The new page starts with nothing remembered.
+        _keepOpen = false;
+        _gpuSig = "";
+        _backdrop = null;
+
+        var old = Browser;
+        var host = (System.Windows.Controls.Panel)old.Parent;
+        host.Children.Remove(old);
+        Browser = new Microsoft.Web.WebView2.Wpf.WebView2 { AllowExternalDrop = true };
+        ApplyBackdrop();
+        host.Children.Add(Browser);
+        try { old.Dispose(); } catch (Exception ex) { Log.Error("old web view", ex); }
+        _ = InitWebAsync();
+    }
+
+    private void OnProcessFailed(Microsoft.Web.WebView2.Wpf.WebView2 browser, CoreWebView2ProcessFailedEventArgs a)
+    {
+        Log.Error($"webview process failed: {a.ProcessFailedKind}, {a.Reason}, exit code {a.ExitCode} {a.ProcessDescription} {a.FailureSourceModulePath}".TrimEnd());
+        // WebView2 restarts its other processes by itself.
+        if (a.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+        var why = a.ProcessFailedKind.ToString();
+        Dispatcher.BeginInvoke(new Action(() => { if (browser == Browser) ReplacePage(why); }));   // not inside its own event
     }
 
     private void HandleCloseRequest(string? forcedAction = null)
@@ -422,13 +486,15 @@ public partial class MainWindow : Window
 
     private async Task InitWebAsync()
     {
+        var browser = Browser;
         try
         {
             Directory.CreateDirectory(Store.WebViewDir);
             Directory.CreateDirectory(Store.IconDir);
             var env = await CoreWebView2Environment.CreateAsync(null, Store.WebViewDir);
-            await Browser.EnsureCoreWebView2Async(env);
-            var core = Browser.CoreWebView2;
+            await browser.EnsureCoreWebView2Async(env);
+            if (browser != Browser) return;                            // replaced while starting
+            var core = browser.CoreWebView2;
 
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
@@ -452,13 +518,15 @@ public partial class MainWindow : Window
                 // The launcher UI never navigates away from its own origin.
                 if (!a.Uri.StartsWith("https://elauncher.local/", StringComparison.OrdinalIgnoreCase)) a.Cancel = true;
             };
-            core.ProcessFailed += (_, a) => Log.Error("webview process failed: " + a.ProcessFailedKind);
+            core.ProcessFailed += (_, a) => OnProcessFailed(browser, a);
 
             core.Navigate("https://elauncher.local/index.html");
         }
         catch (Exception ex)
         {
             Log.Error("WebView2 init failed", ex);
+            if (browser != Browser) return;
+            if (_loadedOnce && !IsVisible) { _pageLost = true; return; }   // it worked before: try again on the next opening
             System.Windows.MessageBox.Show(
                 $"{BrandName} couldn't start its UI (WebView2 runtime problem).\n\n" + ex.Message,
                 BrandName, MessageBoxButton.OK, MessageBoxImage.Error);
@@ -477,21 +545,29 @@ public partial class MainWindow : Window
         }
         try
         {
-            if (!_uiReady && type != "init") return;
+            var json = JsonSerializer.Serialize(new { type, data }, WireJson);
+            if (!_uiReady)
+            {
+                if (_loadedOnce && _unsent.Count < 200) _unsent.Add(json);
+                return;
+            }
             var core = Browser.CoreWebView2;
             if (core is null) return;
-            if (!IsVisible && _uiReady)
+            _posted++;
+            if (!IsVisible)
             {
                 if (core.IsSuspended) core.Resume();
                 RestSoon();
             }
-            core.PostWebMessageAsJson(JsonSerializer.Serialize(new { type, data }, WireJson));
+            core.PostWebMessageAsJson(json);
         }
         catch (Exception ex) { Log.Error("post " + type, ex); }
     }
 
     private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        _askedAt = null;
+        _answerTimer.Stop();
         try
         {
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
@@ -718,6 +794,10 @@ public partial class MainWindow : Window
             currencySnapshot = CurrencyRates.GetCachedOrBaseline(),
             update = _lastUpdateStatus,
         });
+        bool first = !_loadedOnce;
+        _loadedOnce = true;
+        foreach (var json in _unsent) Browser.CoreWebView2.PostWebMessageAsJson(json);
+        _unsent.Clear();
         PublishPersistence();
         _ = ReportDesktop();
         if (!_devtools)
@@ -732,6 +812,7 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(_pendingImportPack))
         {
             OpenPackConsent(_pendingImportPack);
+            _pendingImportPack = null;
             Summon();
         }
         else if (_preloading)
@@ -745,7 +826,7 @@ public partial class MainWindow : Window
 
         await RefreshIconsAndRepair();
         GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);   // loading leaves over 10 MB of garbage
-        if (!_devtools)
+        if (first && !_devtools)
         {
             _ = Task.Run(async () =>
             {

@@ -265,7 +265,7 @@ public sealed class KinlinkTests : IDisposable
             Assert.Equal(Path.Combine(_dir, "kinlink.exe"), _launched[^1].FileName);
             Assert.False(_launched[^1].UseShellExecute);
         }
-        Assert.Equal(10, _launched.Count);
+        Assert.Equal(12, _launched.Count);
     }
 
     [Theory]
@@ -274,12 +274,12 @@ public sealed class KinlinkTests : IDisposable
     [InlineData("circle --dev-owner")]
     [InlineData("--home")]
     [InlineData("")]
-    public async Task Open_UnknownScreen_OpensThePlainWindow(string screen)
+    public async Task Open_UnknownScreen_OpensHome(string screen)
     {
         var mod = Module();
         await mod.PollAsync(null);
         await mod.HandleAsync("open", Args(new { screen }), default);
-        Assert.Empty(Assert.Single(_launched).ArgumentList);
+        Assert.Equal(["--open", "home"], Assert.Single(_launched).ArgumentList);
     }
 
     [Fact]

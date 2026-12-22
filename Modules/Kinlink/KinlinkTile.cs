@@ -33,7 +33,7 @@ public sealed record KinlinkTile(
 
     public static readonly IReadOnlySet<string> Screens = new HashSet<string>(StringComparer.Ordinal)
     {
-        "home", "friends", "decisions", "majlis", "projects", "workers", "shelf", "workspace", "settings", "circle",
+        "home", "friends", "decisions", "majlis", "projects", "workers", "shelf", "workspace", "settings", "circle", "pairing", "feedback",
     };
 
     private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal)

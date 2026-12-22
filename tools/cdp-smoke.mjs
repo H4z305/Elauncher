@@ -304,6 +304,40 @@ async function waitForExit(child, timeoutMs = 4000) {
   });
 }
 
+// What happened and when. Printed and saved only when the test fails.
+const events = [];
+function note(what) { events.push(`${new Date().toISOString().slice(11, 23)}  ${what}`); }
+
+function watchConnection(browser, page, name) {
+  browser.on("disconnected", () => note(`${name}: debugger disconnected`));
+  page.on("close", () => note(`${name}: page closed`));
+  page.on("crash", () => note(`${name}: page crashed`));
+}
+
+function launcherProcesses(dataDir, appPid) {
+  const query = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq ${appPid} -or ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*${path.basename(dataDir)}*') } |
+    ForEach-Object { "$($_.ProcessId) $($_.Name) $(if ($_.CommandLine -match '--type=([\\w-]+)') { $Matches[1] } elseif ($_.Name -eq 'msedgewebview2.exe') { 'browser' }) started $($_.CreationDate.ToString('HH:mm:ss'))" }`;
+  const out = spawnSync("powershell.exe", ["-NoProfile", "-Command", query], { encoding: "utf8", timeout: 20000 });
+  return (out.stdout || "").trim().split(/\r?\n/).filter(Boolean);
+}
+
+// Runs before the launcher is ended and its temp folder is removed. The app's log also names WebView2 process failures.
+function saveEvidence(outDir, dataDir, child, err) {
+  const dir = path.join(outDir, "failure");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const alive = child ? launcherProcesses(dataDir, child.pid) : [];
+  const app = !child ? "never started" : child.exitCode !== null || child.signalCode ? `ended, exit code ${child.exitCode} ${child.signalCode || ""}` : `running, PID ${child.pid}`;
+  for (const name of ["launcher.log", "logs", "config.json", "webview/EBWebView/Crashpad/reports"]) {
+    try { fs.cpSync(path.join(dataDir, name), path.join(dir, path.basename(name)), { recursive: true }); } catch {}
+  }
+  let log = "";
+  try { log = fs.readFileSync(path.join(dataDir, "launcher.log"), "utf8").trim(); } catch {}
+  const text = [`${err && err.stack}`, "", `App: ${app}`, "Processes:", ...alive.map((x) => `  ${x}`), "Events:", ...events.map((x) => `  ${x}`), "launcher.log:", log].join("\n");
+  fs.writeFileSync(path.join(dir, "evidence.txt"), text + "\n");
+  console.error(`Evidence saved in ${dir}\n${text}\n`);
+}
+
 async function main() {
   const opts = parseArgs(process.argv);
   if (!fs.existsSync(opts.exe)) {
@@ -342,6 +376,8 @@ async function main() {
       stdio: "ignore",
       windowsHide: false,
     });
+    note(`app started, PID ${child.pid}`);
+    child.on("exit", (code, signal) => note(`app ended, exit code ${code} ${signal || ""}`));
 
     await waitForCdpReady(port);
     for (let attempt = 1; ; attempt++) {
@@ -354,6 +390,7 @@ async function main() {
       }
     }
     page = await findLauncherPage(browser);
+    watchConnection(browser, page, "first connection");
 
     const take = page.screenshot.bind(page);
     page.screenshot = (options) => saveScreenshot(page, take, options);
@@ -694,19 +731,48 @@ async function main() {
       setInterval(() => { window.__gap = Math.max(window.__gap, Date.now() - last); last = Date.now(); }, 100);
       window.EL.send("hide", {});
     });
+    note("hide sent; disconnecting on purpose");
     await browser.close();   // disconnects only; a connected debugger keeps the page awake
     page = null;
     await new Promise((r) => setTimeout(r, 12000));
     const launcher = (args) => spawnSync(opts.exe, args, { env: { ...process.env, ELAUNCHER_DATA: tempDataDir }, encoding: "utf8", timeout: 15000 });
+    note("pinning from outside");
     const pin = launcher(["--pin", "wiztree"]);
     if (pin.status !== 0) throw new Error(`--pin failed while hidden: ${pin.stdout}${pin.stderr}`);
+    note("reconnecting");
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     page = await findLauncherPage(browser);
-    const rested = await page.waitForFunction(() => window.EL.state.cfg.apps.find((a) => a.id === "wiztree").pinned && window.__gap, null, { timeout: 10000 });
+    watchConnection(browser, page, "second connection");
+    note("page found");
+    // Polled by time: a hidden page draws no frames, so the default polling would look only once.
+    const rested = await page.waitForFunction(() => window.EL.state.cfg.apps.find((a) => a.id === "wiztree").pinned && window.__gap, null, { timeout: 10000, polling: 100 });
     const gap = await rested.jsonValue();
     if (gap < 3000) throw new Error(`The page kept running in the tray (longest pause ${gap} ms)`);
     launcher([]);
-    await page.waitForFunction(() => document.visibilityState === "visible" && window.EL.state.view === "home", null, { timeout: 10000 });
+    await page.waitForFunction(() => document.visibilityState === "visible" && window.EL.state.view === "home", null, { timeout: 10000, polling: 100 });
+
+    // 5. The page's own process ends while it rests. A change sent meanwhile still arrives, and the next opening works.
+    const system = await browser.newBrowserCDPSession();
+    const renderer = (await system.send("SystemInfo.getProcessInfo")).processInfo.find((p) => p.type === "renderer").id;
+    await page.evaluate(() => window.EL.send("hide", {}));
+    note("hide sent again; disconnecting on purpose");
+    await browser.close();
+    page = null;
+    await new Promise((r) => setTimeout(r, 7500));
+    process.kill(renderer);
+    note(`ended the page's process on purpose, PID ${renderer}`);
+    const unpin = launcher(["--unpin", "wiztree"]);
+    if (unpin.status !== 0) throw new Error(`--unpin failed after the page was lost: ${unpin.stdout}${unpin.stderr}`);
+    launcher([]);
+    note("opened after the loss");
+    await new Promise((r) => setTimeout(r, 3000));
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    page = await findLauncherPage(browser);
+    watchConnection(browser, page, "third connection");
+    await page.waitForFunction(() => {
+      const app = window.EL && window.EL.state && window.EL.state.cfg.apps.find((a) => a.id === "wiztree");
+      return app && !app.pinned && document.visibilityState === "visible" && document.querySelector("#main .card");
+    }, null, { timeout: 15000, polling: 100 });
 
     // Ask the launcher to quit cleanly via its bridge, then close CDP.
     const pid = child.pid;
@@ -736,6 +802,8 @@ async function main() {
     fs.writeFileSync(path.join(opts.outDir, "cdp-report.json"), JSON.stringify(report, null, 2));
     console.log(`OK: CDP smoke passed (${shots.length} screenshots, 0 console/page errors, cleanExit=${exitedCleanly}).`);
   } catch (err) {
+    note(`failed: ${String(err && err.message).split("\n")[0]}`);
+    saveEvidence(opts.outDir, tempDataDir, child, err);
     if (page) await page.screenshot({ path: path.join(opts.outDir, "failure.png"), timeout: 5000 }).catch(() => {});
     throw err;
   } finally {

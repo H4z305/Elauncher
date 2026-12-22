@@ -77,7 +77,7 @@ Do not weaken any of these:
 6. **Non-Blocking Saves:** `MainWindow` UI updates can come from background threads; mutate/save config cleanly via Dispatcher / `SaveCatalog`.
 7. **Live State Safety:** Isolated tests and CDP smoke scripts MUST override `ELAUNCHER_DATA` to a temporary directory — never mutate `%APPDATA%\Elauncher\config.json` or `secrets.bin` during verification.
 
-8. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden.
+8. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden. If the page's process ends or it stops answering, `ReplacePage` starts a new one at once and delivers what was posted meanwhile, so a new page must work from `init` alone.
 
 ---
 

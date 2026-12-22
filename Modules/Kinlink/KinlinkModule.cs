@@ -247,10 +247,11 @@ internal sealed class KinlinkModule : ILauncherModule
         var psi = new ProcessStartInfo(gui) { UseShellExecute = false };
 
         // Kinlink before 0.7 exits silently on --open, so it is passed only once `tile` has answered.
-        if (_tileSupported == true && KinlinkTile.Screens.Contains(screen))
+        // Always name a screen then: a plain start opens a second window that cannot load the profile in use.
+        if (_tileSupported == true)
         {
             psi.ArgumentList.Add("--open");
-            psi.ArgumentList.Add(screen);
+            psi.ArgumentList.Add(KinlinkTile.Screens.Contains(screen) ? screen : "home");
         }
         try
         {
