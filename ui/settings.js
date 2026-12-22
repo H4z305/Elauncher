@@ -234,7 +234,11 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.3")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.0.4")}</span>
+          <div class="settings-nav-links">
+            <button type="button" class="btn small" id="set-nav-fb">${esc(t("Feedback", "ملاحظات"))}</button>
+            <button type="button" class="btn small" id="set-nav-star">${esc(t("★ Star", "★ نجمة"))}</button>
+          </div>
         </div>
       </aside>
       <div class="settings-panel" role="tabpanel" aria-labelledby="set-tab-${activeTab.id}" tabindex="0" id="set-panel">
@@ -320,6 +324,17 @@
         ${sw("compact", s.compact, "lbl-sw-comp")}</div>
       <div class="set"><div class="lbl"><b><label for="set-stale">${esc(t("Mark entries unused after (days)", "تمييز العناصر غير المستخدمة بعد (أيام)"))}</label></b><small>${esc(t("Apps not opened within this period appear under Unused.", "التطبيقات التي لم تُفتح خلال هذه المدة تظهر في غير مستخدم."))}</small></div>
         <input class="in" id="set-stale" type="number" min="14" max="720" value="${fmtNum(s.staleDays || 90)}" style="width:96px"></div>
+      <div class="setgroup">${esc(t("Feedback & GitHub", "الملاحظات و GitHub"))}</div>
+      <div class="set"><div class="lbl"><b>${esc(t("Send feedback or report a bug", "إرسال ملاحظات أو بلاغ عطل"))}</b><small>${esc(t("Opens an in-app form that pre-fills a GitHub issue with safe version and OS details.", "يفتح نموذجاً يجهّز بلاغ GitHub تلقائياً بمعلومات الإصدار والنظام الآمنة فقط."))}</small></div>
+        <button type="button" class="btn primary" id="set-feedback">${esc(t("Send feedback…", "إرسال ملاحظات…"))}</button></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Star H4z305/Elauncher on GitHub", "منح H4z305/Elauncher نجمة على GitHub"))}</b><small>${esc(t("Support the open-source project, browse open issues, or view release notes.", "ادعم المشروع مفتوح المصدر أو تصفح البلاغات وسجل الإصدارات."))}</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn small" id="set-issues">${esc(t("Issues", "البلاغات"))}</button>
+          <button type="button" class="btn small" id="set-releases">${esc(t("Releases", "الإصدارات"))}</button>
+          <button type="button" class="btn small primary" id="set-star">${esc(t("★ Star on GitHub", "★ نجمة على GitHub"))}</button>
+        </div></div>
+
+      <div class="setgroup">${esc(t("Account & Exit", "الهوية والإنهاء"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Edition Key (optional)", "مفتاح الإصدار (اختياري)"))}</b><small>${esc(EL.state.editionActive ? t(`Active edition: ${EL.state.brandName || "Unlocked"} — persists automatically across updates.`, `الإصدار نشط: ${EL.state.brandName || "مفعّل"} — محفوظ مع التحديثات.`) : t("Enter an optional key to unlock private branding (persists across future updates).", "أدخل مفتاحاً لتفعيل هوية مخصصة (يبقى مفعّلاً مع كل تحديث)."))}</small></div>
         <div style="display:flex;gap:6px;align-items:center">
           <input class="in" id="set-ed-key" type="password" placeholder="${esc(t("Enter edition key…", "أدخل المفتاح…"))}" style="width:175px;font-family:var(--mono)">
@@ -649,7 +664,7 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.3")}</b><small id="up-status">${esc(upLine)}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.0.4")}</b><small id="up-status">${esc(upLine)}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
           <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>
@@ -1076,6 +1091,19 @@
     if (staleIn) staleIn.onchange = () => { s.staleDays = Math.max(14, parseInt(staleIn.value, 10) || 90); EL.commit(); EL.render(); };
     const clAct = mainEl.querySelector("#set-close-act");
     if (clAct) clAct.onchange = () => { s.closeAction = clAct.value; EL.commit(); EL.render(); };
+    const navFb = mainEl.querySelector("#set-nav-fb");
+    if (navFb) navFb.onclick = () => { if (EL.openFeedback) EL.openFeedback(); };
+    const navStar = mainEl.querySelector("#set-nav-star");
+    if (navStar) navStar.onclick = () => { if (EL.starRepo) EL.starRepo(); };
+    const fbBtn = mainEl.querySelector("#set-feedback");
+    if (fbBtn) fbBtn.onclick = () => { if (EL.openFeedback) EL.openFeedback(); };
+    const issBtn = mainEl.querySelector("#set-issues");
+    if (issBtn) issBtn.onclick = () => { if (EL.openRepoUrl) EL.openRepoUrl(EL.GITHUB_ISSUES_URL); };
+    const relBtn = mainEl.querySelector("#set-releases");
+    if (relBtn) relBtn.onclick = () => { if (EL.openRepoUrl) EL.openRepoUrl(EL.GITHUB_RELEASES_URL); };
+    const starBtn = mainEl.querySelector("#set-star");
+    if (starBtn) starBtn.onclick = () => { if (EL.starRepo) EL.starRepo(); };
+
     const edAct = mainEl.querySelector("#set-ed-act");
     const edIn = mainEl.querySelector("#set-ed-key");
     if (edAct) edAct.onclick = () => {

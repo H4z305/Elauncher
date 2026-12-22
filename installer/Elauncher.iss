@@ -1,10 +1,10 @@
 ; Elauncher — per-user installer (no admin needed). Built by `build.ps1 -Package`.
 #define AppName "Elauncher"
 #ifndef AppVersion
-  #define AppVersion "2.0.3"
+  #define AppVersion "2.0.4"
 #endif
 #ifndef AppNumericVersion
-  #define AppNumericVersion "2.0.3.0"
+  #define AppNumericVersion "2.0.4.0"
 #endif
 
 [Setup]

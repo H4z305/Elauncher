@@ -70,7 +70,7 @@
     exists: {}, running: new Set(), icons: {}, covers: {},
     view: "home", q: "", sel: -1, items: [],
     startMenu: null, newProgs: null, games: null, desk: null, deskCount: 0, iconsVisible: true,
-    hotkeyStatus: "off", version: "", configDir: "",
+    hotkeyStatus: "off", version: "", configDir: "", systemInfo: "",
     brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false, modules: [],
     currency: {
       source: "built-in baseline", updatedAtUtc: "", isLive: false,
@@ -88,6 +88,21 @@
     keepOpen: false, modal: null, pickTarget: null, capturing: false, animate: true,
     imp: null, update: null, ownerPins: {}, pendingConfig: false,
   };
+
+  const GITHUB_REPO_URL = "https://github.com/H4z305/Elauncher";
+  const GITHUB_ISSUES_URL = "https://github.com/H4z305/Elauncher/issues";
+  const GITHUB_NEW_ISSUE_URL = "https://github.com/H4z305/Elauncher/issues/new";
+  const GITHUB_RELEASES_URL = "https://github.com/H4z305/Elauncher/releases";
+
+  function openRepoUrl(url) {
+    if (PREVIEW) return toast("Preview — would open " + url);
+    send("openExternalUrl", { url });
+  }
+
+  function starRepo() {
+    openRepoUrl(GITHUB_REPO_URL);
+    if (!PREVIEW) toast(tr("Opened GitHub — click the ★ Star button at the top right!", "تم فتح GitHub — اضغط زر ★ Star في أعلى الصفحة!"));
+  }
 
   // ───────────────────────────── helpers ─────────────────────────────
   function slug(s) {
@@ -634,6 +649,11 @@
       }
     }
 
+    if (/^(feedback|bug|report|issue|suggest|feature|star|github|ملاحظات|بلاغ|عطل|نجمة)$/i.test(t)) {
+      const isStar = /^(star|github|نجمة)$/i.test(t);
+      return { kind: "feedback", defaultAction: isStar ? "star" : "feedback" };
+    }
+
     return null;
   }
 
@@ -669,7 +689,20 @@
     }
 
     if (spot.kind === "currency") {
-      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
+      if (spot.kind === "feedback") {
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <div>
+          <b>${esc(tr("Feedback & GitHub", "الملاحظات و GitHub"))}</b>
+          <div class="hint" style="padding:2px 0 0">${esc(tr("Open the quick report form or give H4z305/Elauncher a star on GitHub.", "افتح نموذج الملاحظات السريع أو امنح H4z305/Elauncher نجمة على GitHub."))}</div>
+        </div>
+        <div class="sc-bulk">
+          <button type="button" class="btn small ${spot.defaultAction === "feedback" ? "primary" : ""}" id="spot-feedback">${esc(tr("Send feedback…", "إرسال ملاحظات…"))}</button>
+          <button type="button" class="btn small ${spot.defaultAction === "star" ? "primary" : ""}" id="spot-star">${esc(tr("★ Star on GitHub", "★ نجمة على GitHub"))}</button>
+        </div>
+      </div>`;
+    }
+
+    return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
         <div>
           <div class="hint">${esc(fmtCurVal(spot.amount))} ${esc(spot.from)} = <span class="chip ${rateInfo.isLive ? "ok" : "dim"}">${esc(badge)}</span></div>
           <b style="font-size:1.25rem;color:var(--accent-soft)">${esc(fmtCurVal(spot.result))} ${esc(spot.to)}</b>
@@ -691,6 +724,19 @@
         </div>
         <div class="sc-bulk">
           <button type="button" class="btn small primary" id="spot-copy">${esc(tr("Copy", "نسخ"))} ${esc(spot.to)}</button>
+        </div>
+      </div>`;
+    }
+
+    if (spot.kind === "feedback") {
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
+        <div>
+          <b>${esc(tr("Feedback & GitHub", "الملاحظات و GitHub"))}</b>
+          <div class="hint" style="padding:2px 0 0">${esc(tr("Open the quick report form or give H4z305/Elauncher a star on GitHub.", "افتح نموذج الملاحظات السريع أو امنح H4z305/Elauncher نجمة على GitHub."))}</div>
+        </div>
+        <div class="sc-bulk">
+          <button type="button" class="btn small ${spot.defaultAction === "feedback" ? "primary" : ""}" id="spot-feedback">${esc(tr("Send feedback…", "إرسال ملاحظات…"))}</button>
+          <button type="button" class="btn small ${spot.defaultAction === "star" ? "primary" : ""}" id="spot-star">${esc(tr("★ Star on GitHub", "★ نجمة على GitHub"))}</button>
         </div>
       </div>`;
     }
@@ -1003,6 +1049,10 @@
       };
       const cRef = main.querySelector("#cur-refresh");
       if (cRef) cRef.onclick = () => { if (!PREVIEW) send("refreshCurrencyRates"); else toast("Preview — baseline rates active"); };
+      const spotFb = main.querySelector("#spot-feedback");
+      if (spotFb) spotFb.onclick = () => openFeedback();
+      const spotStar = main.querySelector("#spot-star");
+      if (spotStar) spotStar.onclick = () => starRepo();
     }
     if (!q && state.view === "home" && EL.views.kinlink) EL.views.kinlink.bindTile(main);
     const allCatBtn = main.querySelector("#all-categorise");
@@ -1050,6 +1100,16 @@
     $("#btnDesk").classList.toggle("on", !state.iconsVisible);
     $("#btnSettings").classList.toggle("on", state.view === "settings" && !state.q);
     $("#btnDesk").title = state.iconsVisible ? tr("Hide desktop icons", "إخفاء أيقونات سطح المكتب") : tr("Show desktop icons", "إظهار أيقونات سطح المكتب");
+    const fbChip = $("#feedbackChip");
+    if (fbChip) {
+      fbChip.textContent = tr("Feedback", "ملاحظات");
+      fbChip.title = tr("Send feedback, feature ideas, or bug reports", "إرسال ملاحظات أو أفكار أو بلاغ عطل");
+    }
+    const starChip = $("#starChip");
+    if (starChip) {
+      starChip.textContent = tr("★ Star", "★ نجمة");
+      starChip.title = tr("Star H4z305/Elauncher on GitHub", "منح Elauncher نجمة على GitHub");
+    }
     document.body.classList.toggle("compact", !!s.compact);
     renderChips();
   }
@@ -2033,6 +2093,11 @@
       const i = state.sel >= 0 ? state.sel : (qt && state.items.length ? 0 : -1);
       const id = state.items[i];
       if (id) return launch(id, { admin: e.shiftKey, focus: ctrl });
+      if (state.spot && state.spot.kind === "feedback") {
+        if (state.spot.defaultAction === "star") starRepo();
+        else openFeedback();
+        return;
+      }
       if (state.spot && state.spot.copyText) {
         try { navigator.clipboard.writeText(state.spot.copyText); toast(`Copied ${state.spot.copyText}`); } catch (_) { }
         return;
@@ -2241,6 +2306,10 @@
     });
     const pkgUpdChip = $("#pkgUpdChip");
     if (pkgUpdChip) pkgUpdChip.addEventListener("click", () => setView("updates"));
+    const feedbackChip = $("#feedbackChip");
+    if (feedbackChip) feedbackChip.addEventListener("click", () => openFeedback());
+    const starChip = $("#starChip");
+    if (starChip) starChip.addEventListener("click", () => starRepo());
     $("#btnAdd").onclick = () => openAdd();
     $("#btnSettings").onclick = () => {
       if (state.view === "settings" && !state.q && EL.views.settings) EL.views.settings.close();
@@ -2340,6 +2409,7 @@
       state.hotkeyStatus = d.hotkeyStatus || "off";
       state.version = d.version || "";
       state.configDir = d.configDir || "";
+      state.systemInfo = d.systemInfo || "";
       state.iconsVisible = d.iconsVisible !== false;
       state.monitors = d.monitors || 1;
       state.captureStatus = d.captureHotkeyStatus || "off";
@@ -2790,6 +2860,104 @@
     state.q = ""; $("#search").value = ""; render();
   }
 
+  function openFeedback(prefill) {
+    prefill = prefill || {};
+    const kinds = [
+      { id: "bug", label: "bug", en: "Bug / Broken", ar: "عطل / خلل", prefix: "[Bug] " },
+      { id: "feature", label: "enhancement", en: "Feature idea", ar: "فكرة ميزة", prefix: "[Feature] " },
+      { id: "general", label: "feedback", en: "Feedback / UX", ar: "ملاحظة / تجربة", prefix: "[Feedback] " },
+    ];
+    let curKind = prefill.kind || "bug";
+    const s = (state.cfg && state.cfg.settings) || {};
+    const sysLine = `Elauncher v${state.version || "2.0.4"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+
+    openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
+      <header>
+        <h2>${esc(tr("Send Feedback to Elauncher", "إرسال ملاحظات إلى Elauncher"))}</h2>
+        <button type="button" class="x" data-close>×</button>
+      </header>
+      <div class="content">
+        <div class="fb-kinds" role="group" aria-label="${esc(tr("Feedback type", "نوع الملاحظة"))}">
+          ${kinds.map((k) => `<button type="button" class="btn small ${k.id === curKind ? "primary" : ""}" data-fb-kind="${k.id}">${esc(tr(k.en, k.ar))}</button>`).join("")}
+        </div>
+        <label class="f">
+          <span>${esc(tr("Summary", "الملخص"))}</span>
+          <input id="fb-title" class="in" type="text" maxlength="140" placeholder="${esc(tr("e.g. Scanner missed my portable apps folder", "مثال: لم يتعرف الماسح على مجلد برامجي المحمولة"))}" value="${esc(prefill.title || "")}">
+        </label>
+        <label class="f">
+          <span>${esc(tr("Details (optional)", "التفاصيل (اختياري)"))}</span>
+          <textarea id="fb-body" class="in" rows="5" placeholder="${esc(tr("What happened, steps to reproduce, or what you'd like to see improved…", "ماذا حدث أو ما التحسين الذي تقترحه…"))}" style="resize:vertical">${esc(prefill.body || "")}</textarea>
+        </label>
+        <label class="chk">
+          <input type="checkbox" id="fb-sys" checked>
+          <span>${esc(tr("Include safe system info (no file paths, usernames, or app lists)", "إرفاق معلومات النظام الآمنة فقط (بدون مسارات أو أسماء أو قائمة تطبيقات)"))}</span>
+        </label>
+        <div class="fb-diag" id="fb-diag-line">${esc(sysLine)}</div>
+      </div>
+      <footer>
+        <button type="button" class="btn small" id="fb-star">${esc(tr("★ Star on GitHub", "★ نجمة على GitHub"))}</button>
+        <button type="button" class="btn small" id="fb-issues">${esc(tr("Open issues", "تصفح البلاغات"))}</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="fb-copy">${esc(tr("Copy Markdown", "نسخ Markdown"))}</button>
+        <button type="button" class="btn primary" id="fb-submit">${esc(tr("Submit on GitHub →", "إرسال عبر GitHub ←"))}</button>
+      </footer>
+    </div>`, (ov) => {
+      const titleEl = ov.querySelector("#fb-title");
+      const bodyEl = ov.querySelector("#fb-body");
+      const sysEl = ov.querySelector("#fb-sys");
+      const diagEl = ov.querySelector("#fb-diag-line");
+
+      ov.querySelectorAll("[data-fb-kind]").forEach((b) => {
+        b.onclick = () => {
+          curKind = b.dataset.fbKind;
+          ov.querySelectorAll("[data-fb-kind]").forEach((x) => x.classList.toggle("primary", x === b));
+        };
+      });
+      sysEl.onchange = () => { diagEl.style.opacity = sysEl.checked ? "1" : ".45"; };
+
+      const buildPayload = () => {
+        const meta = kinds.find((k) => k.id === curKind) || kinds[0];
+        const rawTitle = (titleEl.value || "").trim();
+        const details = (bodyEl.value || "").trim();
+        const fullTitle = meta.prefix + rawTitle;
+        const sections = [
+          "### Summary\n" + rawTitle,
+          details ? "### Details\n" + details : "",
+          sysEl.checked ? "### Environment\n- " + sysLine : "",
+        ].filter(Boolean);
+        return { label: meta.label, rawTitle, fullTitle, markdown: sections.join("\n\n") };
+      };
+
+      ov.querySelector("#fb-star").onclick = () => starRepo();
+      ov.querySelector("#fb-issues").onclick = () => openRepoUrl(GITHUB_ISSUES_URL);
+      ov.querySelector("#fb-copy").onclick = () => {
+        const p = buildPayload();
+        if (!p.rawTitle) { titleEl.focus(); return toast(tr("Enter a brief summary first.", "أدخل ملخصاً قصيراً أولاً."), true); }
+        const text = `# ${p.fullTitle}\n\n${p.markdown}`;
+        try { navigator.clipboard.writeText(text); toast(tr("Copied feedback Markdown to clipboard", "تم نسخ نص الملاحظة إلى الحافظة")); }
+        catch (_) { toast(tr("Couldn't copy to clipboard", "تعذر النسخ إلى الحافظة"), true); }
+      };
+      ov.querySelector("#fb-submit").onclick = () => {
+        const p = buildPayload();
+        if (!p.rawTitle) { titleEl.focus(); return toast(tr("Enter a brief summary first.", "أدخل ملخصاً قصيراً أولاً."), true); }
+        const buildUrl = (b) => `${GITHUB_NEW_ISSUE_URL}?labels=${encodeURIComponent(p.label)}&title=${encodeURIComponent(p.fullTitle)}&body=${encodeURIComponent(b)}`;
+        let url = buildUrl(p.markdown);
+        let clipped = false;
+        if (url.length > 7200) {
+          clipped = true;
+          try { navigator.clipboard.writeText(p.markdown); } catch (_) { }
+          url = buildUrl(p.markdown.slice(0, 3200) + "\n\n...(truncated; full details copied to clipboard)");
+        }
+        openRepoUrl(url);
+        closeModal();
+        toast(clipped
+          ? tr("Opened GitHub — full details copied to clipboard if needed.", "تم فتح GitHub — ونسخ النص الكامل للحافظة.")
+          : tr("Opened GitHub with your feedback pre-filled — click Create to send!", "تم فتح GitHub مع تعبئة الملاحظة — اضغط Create للإرسال!"));
+      };
+      setTimeout(() => titleEl.focus(), 40);
+    });
+  }
+
   function openCapture(prefill) {
     openModal(`<div class="modal" style="width:min(560px,100%)">
       <header><h2>Quick capture</h2><button class="x" data-close>×</button></header>
@@ -2978,6 +3146,7 @@
       recents(d) { showRecents(d); },
       noteSaved(d) { toast("Saved note: " + d.name); },
       openCapture() { if (state.modal) closeModal(); openCapture(); },
+      openFeedback(d) { if (state.modal) closeModal(); openFeedback(d); },
       captureHotkeyStatus(d) {
         state.captureStatus = d.status;
         if (EL.views.wizard && EL.views.wizard.isActive()) EL.views.wizard.refresh();
@@ -3020,6 +3189,7 @@
   Object.assign(window.EL, {
     PREVIEW, state, send, mod, $, esc, toast, openModal, closeModal, confirmModal, render,
     applyAccent, fmtHotkey, commit, openImport, undoImport, activateProfile, resetCatalog, openSettings,
+    openFeedback, openRepoUrl, starRepo, GITHUB_REPO_URL, GITHUB_ISSUES_URL, GITHUB_RELEASES_URL,
     catOrder, catStyle, defaultRail, ensureRail, RAIL_OPTIONAL_TABS, moveCategory, renameCategory, openRenameCategory,
     toggleRailCategory, resetRail,
   });
@@ -3038,12 +3208,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.3", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.4", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.3", latest: "2.0.3", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.0.4", latest: "2.0.4", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

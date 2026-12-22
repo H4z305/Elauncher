@@ -577,6 +577,9 @@ public partial class MainWindow : Window
                     ScheduleSave();
                     Post("settingsChanged", _cfg.Settings);
                     break;
+                case "openExternalUrl":
+                    OpenExternalUrl(S("url"));
+                    break;
                 case "log": Log.Info("ui: " + S("msg")); break;
             }
         }
@@ -652,6 +655,7 @@ public partial class MainWindow : Window
             layoutHotkeyStatuses = _layoutHotkeyStatuses,
             configDir = Store.Dir,
             version = DisplayVersion(),
+            systemInfo = GithubLinks.SafeOsSummary(),
             devtools = _devtools,
             iconsVisible = Desktop.IconsVisible(),
             modules = _modules.ToWire(),
@@ -1454,6 +1458,24 @@ public partial class MainWindow : Window
         Post("fileResults", new { seq, hits, error = err });
     }
 
+    private void OpenExternalUrl(string url)
+    {
+        if (!GithubLinks.IsAllowedRepoUrl(url))
+        {
+            Log.Info($"blocked external url: {url}");
+            Post("toast", new { kind = "err", text = "Blocked unsupported external URL." });
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Post("toast", new { kind = "err", text = ex.Message });
+        }
+    }
+
     private void OpenFile(string path, bool reveal)
     {
         try
@@ -2131,6 +2153,14 @@ public partial class MainWindow : Window
         var cfgDir = new System.Windows.Forms.ToolStripMenuItem("Open config folder");
         cfgDir.Click += (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Store.Dir}\"") { UseShellExecute = true });
         menu.Items.Add(cfgDir);
+
+        var feedbackItem = new System.Windows.Forms.ToolStripMenuItem("Send feedback…");
+        feedbackItem.Click += (_, _) => { Summon(); Post("openFeedback", new { }); };
+        menu.Items.Add(feedbackItem);
+
+        var starItem = new System.Windows.Forms.ToolStripMenuItem("★ Star on GitHub");
+        starItem.Click += (_, _) => OpenExternalUrl(GithubLinks.RepoUrl);
+        menu.Items.Add(starItem);
 
         var quit = new System.Windows.Forms.ToolStripMenuItem("Quit");
         quit.Click += (_, _) => Quit();

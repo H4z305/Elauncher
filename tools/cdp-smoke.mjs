@@ -363,6 +363,16 @@ async function main() {
       await page.waitForTimeout(150);
     }
 
+    // 2b. Feedback modal & GitHub star status bar chips
+    await page.click("#feedbackChip");
+    await page.waitForSelector("#fb-modal #fb-submit", { timeout: 10000 });
+    await page.waitForTimeout(150);
+    await assertLayoutHealthy(page, "feedback-modal");
+    await page.screenshot({ path: path.join(opts.outDir, "feedback.png") });
+    shots.push("feedback.png");
+    await page.click('#fb-modal [data-close]');
+    await page.waitForTimeout(150);
+
     // 3. Arabic RTL main views (Home + Settings) on Amber Terminal
     await page.evaluate(() => {
       const back = document.querySelector("#set-back");

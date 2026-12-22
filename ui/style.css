@@ -603,6 +603,11 @@ button.chip2 { cursor: pointer; }
 .chip2.ok { color: var(--ok); border-color: rgba(95, 211, 141, .45); }
 .chip2.warn, .chip2.busy { color: #f0b84a; border-color: rgba(240, 184, 74, .55); }
 .chip2.bad { color: var(--danger); border-color: rgba(224, 100, 90, .6); }
+button.chip2:hover { border-color: var(--accent-soft); color: var(--text); background: var(--hover); }
+.chip2.star { color: var(--accent-text); border-color: rgba(var(--accent-rgb), .48); }
+.chip2.star:hover { background: var(--accent-wash); color: var(--accent-text); border-color: var(--accent); }
+body.compact #feedbackChip, body.compact #starChip { padding: 1px 6px; }
+@media (max-width: 460px) { #feedbackChip { display: none; } }
 #statusRight { gap: 10px; }
 
 /* fleet */
@@ -1282,6 +1287,25 @@ body.settings-open #main { padding: 0; overflow: hidden; display: flex; }
   font-family: var(--mono);
   font-size: .7rem;
   color: var(--muted-2);
+}
+.settings-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.settings-nav-links .btn.small { padding: 2px 8px; font-size: .7rem; }
+.fb-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.fb-diag {
+  font-family: var(--mono);
+  font-size: .72rem;
+  color: var(--muted-2);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin-top: 6px;
+  user-select: text;
 }
 
 .settings-panel {

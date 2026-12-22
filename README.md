@@ -29,6 +29,7 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 - **Games Shelf & File Search** — Steam & Epic discovery with cover art and Steam playtime, GPU busy warnings before launching heavy AI tools during gaming, and instant Everything file search via bundled `es.exe` (`/` prefix or inline).
 - **AI Hub & Smart Catalog Organiser** — passive discovery of Ollama, LM Studio, custom OpenAI-compatible endpoints (DPAPI-encrypted keys), MCP & skill inventories, inline `?` / `??` Ask, and privacy-safe category organization (local paths and usernames stripped before any AI prompt).
 - **SHA-256 Verified Auto-Updates** — checks [GitHub Releases](https://github.com/H4z305/Elauncher/releases) automatically on startup and every 6 hours, notifies in the status bar and tray, and verifies installer SHA-256 checksums before updating cleanly in place.
+- **Built-in Feedback & GitHub Star** — click **Feedback** (or type `feedback` / `bug`) anywhere in the footer, Settings, or tray menu to compose a report with safe system info that pre-fills a GitHub issue in one click, or click **★ Star** to support the repo.
 
 ---
 
@@ -44,7 +45,7 @@ Most Windows launchers only open apps. **Elauncher** replaces desktop clutter, s
 
 ## Install
 
-1. Download **`Elauncher-Setup-2.0.3.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
+1. Download **`Elauncher-Setup-2.0.4.exe`** from the [latest GitHub Release](https://github.com/H4z305/Elauncher/releases/latest).
 2. Run the per-user installer (no administrator privileges required, installs to `%LOCALAPPDATA%\Programs\Elauncher`, Start Menu shortcut only — keeps your desktop clean).
 3. Prerequisite: **.NET 10 Desktop Runtime (x64)** (the installer prompts if missing).
 
@@ -127,7 +128,8 @@ See [AUDIT-V2-SECURITY.md](AUDIT-V2-SECURITY.md) for the security design and tes
 
 ---
 
-## Roadmap & License
+## Feedback, Roadmap & License
 
+- Share feedback or report bugs directly inside Elauncher (**Feedback** in the footer, **Settings → General**, tray menu, or Spotlight search `feedback` / `bug`) or open an issue on [GitHub Issues](https://github.com/H4z305/Elauncher/issues). If Elauncher saves you time, giving the repo a **★ Star** helps others discover it.
 - Planned improvements: [ROADMAP.md](ROADMAP.md)
 - License: [MIT](LICENSE)

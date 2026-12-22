@@ -1,0 +1,24 @@
+name: Bug report
+description: Report broken behavior or unexpected errors in Elauncher
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Clear description of what broke and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Optional steps so we can reproduce the issue quickly.
+      placeholder: |
+        1. Open Elauncher
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Elauncher & Windows version
+      placeholder: "v2.0.4 on Windows 11 x64"
