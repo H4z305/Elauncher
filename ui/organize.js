@@ -12,9 +12,18 @@
     selectedGroups: new Set(),
     selectedArchives: new Set(),
     selectedShortcuts: new Set(),
-    providerId: "ollama",
+    providerId: "",
     error: "",
   };
+
+  function effectiveProviderId() {
+    const askList = (EL.state && EL.state.askProviders) || [{ id: "ollama", name: "Local (Ollama)" }];
+    if (orgState.providerId && askList.some((p) => p.id === orgState.providerId)) return orgState.providerId;
+    const s = (EL.state && EL.state.cfg && EL.state.cfg.settings) || {};
+    const pref = (s.ai && s.ai.defaultAsk) || s.askBackend || "ollama";
+    if (askList.some((p) => p.id === pref)) return pref;
+    return (askList[0] && askList[0].id) || "ollama";
+  }
 
   function isAr() {
     return EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.language === "ar";
@@ -24,6 +33,7 @@
   function fmtNum(n) { return String(Number(n) || 0); }
 
   function analyze(useAi) {
+    const provId = effectiveProviderId();
     orgState.analyzing = true;
     orgState.error = "";
     if (EL.state.view === "organize") EL.render();
@@ -39,7 +49,7 @@
       return;
     }
 
-    EL.mod("ai", "organize", { useAi: !!useAi, providerId: orgState.providerId || "ollama" });
+    EL.mod("ai", "organize", { useAi: !!useAi, providerId: provId });
   }
 
   function previewPlan(useAi) {
@@ -71,6 +81,8 @@
     const { esc } = EL;
     const plan = orgState.plan;
     const askList = EL.state.askProviders || [{ id: "ollama", name: "Local (Ollama)" }];
+    const activeProvId = effectiveProviderId();
+    const usedProvObj = plan && plan.aiProviderId ? askList.find((p) => p.id === plan.aiProviderId) : null;
 
     let html = `<section class="section org-wrap">
       <div class="sechead">
@@ -80,10 +92,11 @@
 
       <div class="org-toolbar">
         <button type="button" class="btn" id="org-run-rules" ${orgState.analyzing ? "disabled" : ""}>${esc(t("Analyse with Rules", "تحليل بالقواعد"))}</button>
-        <select class="in sc-select" id="org-prov">
-          ${askList.map((p) => `<option value="${esc(p.id)}" ${orgState.providerId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
+        <select class="in sc-select" id="org-prov" aria-label="${esc(t("AI provider", "مزود الذكاء"))}">
+          ${askList.map((p) => `<option value="${esc(p.id)}" ${activeProvId === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}
         </select>
         <button type="button" class="btn primary" id="org-run-ai" ${orgState.analyzing ? "disabled" : ""}>${esc(orgState.analyzing ? t("Analysing…", "جارٍ التحليل…") : t("Analyse with AI", "تحليل بالذكاء"))}</button>
+        ${plan && plan.usedAi ? `<span class="chip ok">${esc((usedProvObj && usedProvObj.name) || plan.aiProviderId || "AI")}</span>` : ""}
         ${orgState.lastBatchId ? `<button type="button" class="btn" id="org-undo" style="margin-inline-start:auto">${esc(t("Undo organise", "تراجع عن التنظيم"))}</button>` : ""}
       </div>`;
 

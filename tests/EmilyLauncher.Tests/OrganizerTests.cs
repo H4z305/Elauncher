@@ -350,4 +350,70 @@ public sealed class OrganizerTests
 
         return list;
     }
+
+    [Fact]
+    public void PayloadSanitizer_HandlesPathsWithSpacesAndUrlsWithoutFailingFinalGate()
+    {
+        var items = new[]
+        {
+            new OrganizeAppInput(
+                "item-0",
+                Organizer.SanitizeField(@"Tool (C:\Program Files (x86)\Vendor Name\tool.exe)"),
+                Organizer.SanitizeField(@"https://example.com/vendor Oracle\Sun"),
+                "app",
+                "Apps"),
+        };
+
+        var prompt = Organizer.SerializeSafePrompt(items, [.. Organizer.DefaultCategories, @"Custom\Cat"]);
+        Assert.DoesNotContain(@"\\", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(@":/", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(@":\", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ProgramScanner_CategorizeScanItemsWithAi_UsesSurrogateKeysAndNeverFailsFinalPrivacyGate()
+    {
+        var scanner = new EmilyLauncher.Modules.Scanner.ProgramScanner();
+        var inputJson = JsonDocument.Parse("""
+            {
+              "providerId": "cli:claude",
+              "items": [
+                {
+                  "key": "exe:c:\\program files\\oracle\\virtualbox\\virtualbox.exe",
+                  "name": "Oracle VirtualBox 7.2",
+                  "publisher": "Oracle Corporation https://virtualbox.org",
+                  "kind": "app",
+                  "cat": "Apps",
+                  "exe": "C:\\Program Files\\Oracle\\VirtualBox\\virtualbox.exe"
+                },
+                {
+                  "key": "exe:e:\\games - anti anti\\me3\\bin\\me3.exe",
+                  "name": "Mod Engine 3 for Alice",
+                  "publisher": "",
+                  "kind": "app",
+                  "cat": "Other",
+                  "exe": "E:\\Games - Anti Anti\\me3\\bin\\me3.exe"
+                }
+              ]
+            }
+            """).RootElement;
+
+        var stub = new StubAiOrganizerProvider(new Dictionary<string, string>
+        {
+            ["item-0"] = "Dev",
+            ["item-1"] = "Game tools",
+        });
+
+        var res = await scanner.CategorizeScanItemsWithAiAsync(inputJson, CancellationToken.None, stub);
+        var json = JsonSerializer.Serialize(res);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("", root.GetProperty("error").GetString());
+        var moves = root.GetProperty("moves").EnumerateArray().ToList();
+        Assert.Equal(2, moves.Count);
+        Assert.Contains(moves, m => m.GetProperty("key").GetString() == @"exe:c:\program files\oracle\virtualbox\virtualbox.exe" && m.GetProperty("cat").GetString() == "Dev");
+        Assert.Contains(moves, m => m.GetProperty("key").GetString() == @"exe:e:\games - anti anti\me3\bin\me3.exe" && m.GetProperty("cat").GetString() == "Game tools");
+    }
 }

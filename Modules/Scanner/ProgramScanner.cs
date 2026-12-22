@@ -267,11 +267,12 @@ internal sealed partial class ProgramScanner : ILauncherModule
         return new { error = $"Unknown scanner verb '{verb}'." };
     }
 
-    private async Task<object> CategorizeScanItemsWithAiAsync(JsonElement args, CancellationToken ct)
+    internal async Task<object> CategorizeScanItemsWithAiAsync(JsonElement args, CancellationToken ct, Ai.Providers.IAskProvider? providerOverride = null)
     {
         var cfg = _ctx?.Config() ?? new Config();
         var mapped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var aiInputs = new List<Ai.OrganizeAppInput>();
+        var surrogateToRawKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var packRules = _getPackRules?.Invoke();
 
         if (args.TryGetProperty("items", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
@@ -287,12 +288,11 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 var rawCat = E("cat");
                 var rawWinget = E("wingetId");
                 var rawAumid = E("aumid");
-                var key = Ai.Organizer.SanitizeField(rawKey);
                 var name = Ai.Organizer.SanitizeField(rawName);
                 var pub = Ai.Organizer.SanitizeField(rawPub);
                 var kind = Ai.Organizer.SanitizeField(rawKind);
                 var cat = Ai.Organizer.SanitizeField(rawCat);
-                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(name)) continue;
+                if (string.IsNullOrWhiteSpace(rawKey) || string.IsNullOrWhiteSpace(name)) continue;
 
                 var resolvedKind = string.IsNullOrWhiteSpace(kind) ? "app" : kind;
                 var localCat = Categorizer.Categorize(rawName, rawExe, "", resolvedKind, rawPub, null, packRules, rawWinget, rawAumid);
@@ -300,10 +300,19 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     !localCat.Equals("Other", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!localCat.Equals(cat, StringComparison.OrdinalIgnoreCase))
-                        mapped[key] = localCat;
+                        mapped[rawKey] = localCat;
                     continue;
                 }
-                aiInputs.Add(new Ai.OrganizeAppInput(key, name, pub, resolvedKind, string.IsNullOrWhiteSpace(cat) ? "Apps" : cat));
+
+                // Never send rawKey (often "exe:c:\...") to AI; map via an opaque surrogate key instead.
+                var surrogateId = $"item-{aiInputs.Count}";
+                surrogateToRawKey[surrogateId] = rawKey;
+                aiInputs.Add(new Ai.OrganizeAppInput(
+                    surrogateId,
+                    name,
+                    pub,
+                    resolvedKind,
+                    string.IsNullOrWhiteSpace(cat) ? "Apps" : cat));
             }
         }
 
@@ -312,19 +321,28 @@ internal sealed partial class ProgramScanner : ILauncherModule
 
         var cats = Ai.Organizer.BuildCategoryList(cfg, packRules);
         var aiErr = "";
+        var usedProviderId = "";
         if (aiInputs.Count > 0)
         {
             var provId = args.TryGetProperty("providerId", out var pEl) && pEl.ValueKind == JsonValueKind.String
-                ? pEl.GetString() ?? ""
-                : (cfg.Settings.Ai?.DefaultAsk ?? "ollama");
-            var provider = Ai.AiHub.ResolveAskProvider(cfg, provId, null);
+                ? (pEl.GetString() ?? "").Trim()
+                : "";
+            if (string.IsNullOrWhiteSpace(provId))
+                provId = !string.IsNullOrWhiteSpace(cfg.Settings.Ai?.DefaultAsk)
+                    ? cfg.Settings.Ai!.DefaultAsk
+                    : cfg.Settings.AskBackend;
+            if (string.IsNullOrWhiteSpace(provId)) provId = "ollama";
+
+            var provider = providerOverride ?? Ai.AiHub.ResolveAskProvider(cfg, provId, null);
             if (provider is null)
             {
+                aiErr = $"AI provider '{provId}' is unavailable. Pick an available provider in AI Hub.";
                 if (mapped.Count == 0)
-                    return new { @event = "categorized", ok = false, moves = Array.Empty<object>(), error = "No local AI provider is available (set Ollama/provider in AI Hub)." };
+                    return new { @event = "categorized", ok = false, moves = Array.Empty<object>(), error = aiErr };
             }
             else
             {
+                usedProviderId = provider.Id;
                 var fakeApps = aiInputs.Select(i => new AppEntry { Id = i.Key, Name = i.Name, Cat = i.CurrentCat, Kind = i.Kind }).ToList();
                 try
                 {
@@ -334,8 +352,9 @@ internal sealed partial class ProgramScanner : ILauncherModule
                         var raw = await provider.AskAsync(prompt, null, ct).ConfigureAwait(false);
                         foreach (var res in Ai.Organizer.ParseAiResponse(raw, fakeApps, cats))
                         {
+                            var targetKey = surrogateToRawKey.TryGetValue(res.Key, out var origKey) ? origKey : res.Key;
                             if (!string.IsNullOrWhiteSpace(res.Cat))
-                                mapped[res.Key] = res.Cat;
+                                mapped[targetKey] = res.Cat;
                         }
                     }
                 }
@@ -347,7 +366,7 @@ internal sealed partial class ProgramScanner : ILauncherModule
         }
 
         var outMoves = mapped.Select(kv => new { key = kv.Key, cat = kv.Value }).ToList();
-        return new { @event = "categorized", ok = true, moves = outMoves, error = aiErr };
+        return new { @event = "categorized", ok = string.IsNullOrEmpty(aiErr) || outMoves.Count > 0, moves = outMoves, error = aiErr, providerId = usedProviderId };
     }
 
     public async Task<ProgramScanResult> ScanAsync(

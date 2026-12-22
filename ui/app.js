@@ -2875,7 +2875,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.0.5"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.0.6"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -3214,12 +3214,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.5", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.0.6", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.0.5", latest: "2.0.5", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.0.6", latest: "2.0.6", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

@@ -97,6 +97,9 @@ internal static partial class Organizer
         "conhost.exe", "rundll32.exe", "msiexec.exe", "wscript.exe", "cscript.exe",
     };
 
+    [GeneratedRegex(@"https?://[^\s,;""']+", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlRegex();
+
     [GeneratedRegex(@"[A-Za-z]:[\\/][^\s,;""']*")]
     private static partial Regex DrivePathRegex();
 
@@ -116,6 +119,7 @@ internal static partial class Organizer
     {
         if (string.IsNullOrWhiteSpace(value)) return "";
         var s = value.Trim();
+        s = UrlRegex().Replace(s, "");
         s = DrivePathRegex().Replace(s, "");
         s = UncPathRegex().Replace(s, "");
         s = UsersSegmentRegex().Replace(s, "");
@@ -126,7 +130,9 @@ internal static partial class Organizer
         if (user.Length >= 2)
             s = Regex.Replace(s, $@"\b{Regex.Escape(user)}\b", "", RegexOptions.IgnoreCase);
 
-        s = Regex.Replace(s, @"\s{2,}", " ").Trim(' ', '-', '|', '/', '\\');
+        // Strip any residual path separators or :/-style fragments left when DrivePathRegex stops at spaces.
+        s = s.Replace(":\\", " ").Replace(":/", " ").Replace('\\', ' ').Replace('/', ' ');
+        s = Regex.Replace(s, @"\s{2,}", " ").Trim(' ', '-', '|', ':');
         return s;
     }
 
@@ -204,7 +210,13 @@ internal static partial class Organizer
         foreach (var item in payload)
             ValidateItemSafe(item, username);
 
-        var body = JsonSerializer.Serialize(new { categories, apps = payload }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var safeCategories = categories
+            .Select(c => SanitizeField(c, username))
+            .Where(c => !string.IsNullOrWhiteSpace(c) && !ContainsSensitiveToken(c, username))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var body = JsonSerializer.Serialize(new { categories = safeCategories, apps = payload }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         if (ContainsSensitiveToken(body, username))
             throw new InvalidOperationException("AI payload failed final privacy gate.");
 
@@ -251,7 +263,14 @@ internal static partial class Organizer
         {
             try
             {
-                var payload = BuildSanitizedPayload(activeApps.Where(a => a.Kind != "group"));
+                var nonGroupApps = activeApps.Where(a => a.Kind != "group").ToList();
+                var payload = BuildSanitizedPayload(nonGroupApps);
+                var safeKeyToApp = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
+                foreach (var app in nonGroupApps)
+                {
+                    var sk = SanitizeField(app.Id);
+                    if (!string.IsNullOrWhiteSpace(sk)) safeKeyToApp.TryAdd(sk, app);
+                }
                 if (payload.Count > 0)
                 {
                     var categories = BuildCategoryList(cfg, packRules);
@@ -260,13 +279,15 @@ internal static partial class Organizer
                     {
                         var prompt = SerializeSafePrompt(chunk, categories);
                         var raw = await aiProvider.AskAsync(prompt, null, ct).ConfigureAwait(false);
-                        allParsed.AddRange(ParseAiResponse(raw, activeApps, categories));
+                        var validAppsForParse = chunk.Select(c => new AppEntry { Id = c.Key, Name = c.Name, Cat = c.CurrentCat, Kind = c.Kind }).ToList();
+                        allParsed.AddRange(ParseAiResponse(raw, validAppsForParse, categories));
                     }
                     aiUsed = true;
 
                     foreach (var p in allParsed)
                     {
-                        var app = activeApps.FirstOrDefault(x => x.Id.Equals(p.Key, StringComparison.OrdinalIgnoreCase));
+                        var app = activeApps.FirstOrDefault(x => x.Id.Equals(p.Key, StringComparison.OrdinalIgnoreCase))
+                            ?? (safeKeyToApp.TryGetValue(p.Key, out var mappedApp) ? mappedApp : null);
                         if (app is null) continue;
                         var cat = string.IsNullOrWhiteSpace(p.Cat) ? (ruleCats.TryGetValue(app.Id, out var rc) ? rc : app.Cat) : p.Cat;
                         var changedCat = !string.Equals(app.Cat, cat, StringComparison.OrdinalIgnoreCase);

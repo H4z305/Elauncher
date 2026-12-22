@@ -19,8 +19,18 @@
     devRoots: [],
     initializedDefaults: false,
     mode: "view", // "view" | "wizard"
+    aiProviderId: "",
     onChange: null,
   };
+
+  function effectiveAiProviderId() {
+    const askList = (EL.state && EL.state.askProviders) || [{ id: "ollama", name: "Local (Ollama)" }];
+    if (scanState.aiProviderId && askList.some((p) => p.id === scanState.aiProviderId)) return scanState.aiProviderId;
+    const s = (EL.state && EL.state.cfg && EL.state.cfg.settings) || {};
+    const pref = (s.ai && s.ai.defaultAsk) || s.askBackend || "ollama";
+    if (askList.some((p) => p.id === pref)) return pref;
+    return (askList[0] && askList[0].id) || "ollama";
+  }
 
   function isAr() {
     return EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.language === "ar";
@@ -113,9 +123,10 @@
 
     if (data.event === "categorized") {
       scanState.aiCategorizing = false;
-      if (!data.ok && data.error) {
+      if (data.error) {
         scanState.error = data.error;
-      } else {
+      }
+      if (data.moves && data.moves.length) {
         const moveMap = new Map((data.moves || []).map((m) => [m.key, m.cat]));
         let changed = 0;
         for (const it of scanState.items) {
@@ -124,9 +135,13 @@
             changed++;
           }
         }
-        EL.toast(changed
-          ? t(`Categorised ${fmtNum(changed)} uncategorised app(s)`, `تم تصنيف ${fmtNum(changed)} تطبيق`)
-          : t("No additional categories changed", "لا توجد تغييرات تصنيف إضافية"));
+        if (!data.error) {
+          EL.toast(changed
+            ? t(`Categorised ${fmtNum(changed)} uncategorised app(s)`, `تم تصنيف ${fmtNum(changed)} تطبيق`)
+            : t("No additional categories changed", "لا توجد تغييرات تصنيف إضافية"));
+        }
+      } else if (!data.error) {
+        EL.toast(t("No additional categories changed", "لا توجد تغييرات تصنيف إضافية"));
       }
       notifyOrRender();
       return;
@@ -201,6 +216,9 @@
       ).join("")}</div>`;
     }
 
+    const askList = (EL.state && EL.state.askProviders) || [{ id: "ollama", name: "Local (Ollama)" }];
+    const activeAiProv = effectiveAiProviderId();
+
     html += `<div class="sc-cats">
       <button type="button" class="pchip small ${scanState.filterCat === "all" ? "on" : ""}" data-sc-cat="all">${esc(t("All", "الكل"))} (${fmtNum(addableCount)})</button>
       ${cats.map(([c, count]) =>
@@ -222,7 +240,7 @@
         <span class="muted">${esc(t(`${fmtNum(rows.length)} shown · ${fmtNum(selectedItems.length)} selected`, `عرض ${fmtNum(rows.length)} · محدد ${fmtNum(selectedItems.length)}`))}
           ${scanState.wingetLoading ? ` · ${esc(t("matching winget IDs…", "جارٍ مطابقة معرفات winget…"))}` : scanState.totalMs ? ` · ${fmtNum(scanState.totalMs)} ms` : ""}</span>
         <div class="sc-bulk">
-          ${!isWizard ? `<button type="button" class="btn small" id="sc-cat-ai" ${scanState.aiCategorizing || scanState.loading ? "disabled" : ""}>${esc(scanState.aiCategorizing ? t("Categorising…", "جارٍ التصنيف…") : t("Categorise all w/ AI", "تصنيف المتبقي بالذكاء"))}</button>` : ""}
+          ${!isWizard ? `<select class="in sc-select" id="sc-ai-prov" aria-label="${esc(t("AI provider", "مزود الذكاء"))}" ${scanState.aiCategorizing ? "disabled" : ""}>${askList.map((p) => `<option value="${esc(p.id)}" ${activeAiProv === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select><button type="button" class="btn small" id="sc-cat-ai" ${scanState.aiCategorizing || scanState.loading ? "disabled" : ""}>${esc(scanState.aiCategorizing ? t("Categorising…", "جارٍ التصنيف…") : t("Categorise all w/ AI", "تصنيف المتبقي بالذكاء"))}</button>` : ""}
           <button type="button" class="btn small" id="sc-sel-vis">${esc(t("Select visible", "تحديد الظاهر"))}</button>
           <button type="button" class="btn small" id="sc-sel-none">${esc(t("Clear", "مسح التحديد"))}</button>
           ${!isWizard ? `<button type="button" class="btn small" id="sc-block-sel" ${selectedItems.length ? "" : "disabled"}>${esc(t(`Block updates (${fmtNum(selectedItems.length)})`, `حظر تحديثات (${fmtNum(selectedItems.length)})`))}</button>` : ""}
@@ -351,6 +369,11 @@
       blockSel.onclick = () => blockSelectedUpdates();
     }
 
+    const aiProvSel = container.querySelector("#sc-ai-prov");
+    if (aiProvSel) {
+      aiProvSel.onchange = (e) => { scanState.aiProviderId = e.target.value; };
+    }
+
     const catAiBtn = container.querySelector("#sc-cat-ai");
     if (catAiBtn) {
       catAiBtn.onclick = () => {
@@ -369,7 +392,7 @@
           setTimeout(() => onScanResult({ event: "categorized", ok: true, moves: todo.map((x) => ({ key: x.key, cat: "System" })) }), 200);
           return;
         }
-        EL.mod("scanner", "categorizeAi", { items: todo });
+        EL.mod("scanner", "categorizeAi", { items: todo, providerId: effectiveAiProviderId() });
       };
     }
 
