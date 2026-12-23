@@ -139,10 +139,11 @@ internal static class Desktop
                 var dst = Path.Combine(folder, name);
                 for (int n = 2; File.Exists(dst); n++)
                     dst = Path.Combine(folder, Path.GetFileNameWithoutExtension(name) + $" ({n})" + Path.GetExtension(name));
-                File.Move(f, dst);
-                r.To = dst;
+                // Written first: if anything stops between the two steps, Undo still knows where the shortcut went.
                 Directory.CreateDirectory(Store.Dir);
                 File.AppendAllText(LogPath, $"{batch}\t{f}\t{dst}{Environment.NewLine}");
+                File.Move(f, dst);
+                r.To = dst;
             }
             catch (Exception ex) { r.Error = ex.Message; }
             res.Add(r);
@@ -160,6 +161,7 @@ internal static class Desktop
         {
             var p = line.Split('\t');
             if (p.Length < 3 || p[0] != batch) { keep.Add(line); continue; }
+            if (!File.Exists(p[2]) && File.Exists(p[1])) continue;   // was never moved, or is back already
             var r = new MoveResult { From = p[2], To = p[1] };
             try
             {
@@ -169,6 +171,7 @@ internal static class Desktop
                 else r.Error = "something with that name is on the desktop already";
             }
             catch (Exception ex) { r.Error = ex.Message; }
+            if (r.Error.Length > 0 && File.Exists(p[2])) keep.Add(line);   // still in the tidy folder: the next Undo tries again
             res.Add(r);
         }
         try { File.WriteAllLines(LogPath, keep); } catch { }

@@ -35,7 +35,7 @@
       activeProfile: "", profiles: [], staleDays: 90, gamesSort: "last",
       setupDone: false, language: "en", modules: {}, theme: {}, rail: defaultRail(), keymap: {}, layouts: [],
       ai: { providers: [], defaultAsk: "ollama", deepAsk: "", workspaceRoot: "", lastPlanId: "" },
-      updater: { sources: {}, excludedIds: [], holds: {}, blocklist: ["onedrive", "python"], cadence: "weekly", preventAutoRestart: true, preventAutoLaunch: true }, packs: [],
+      updater: { sources: {}, excludedIds: [], holds: {}, blocklist: ["onedrive", "python"], cadence: "weekly", preventAutoRestart: true, preventAutoLaunch: false, autoCloseRev: 1 }, packs: [],
     };
   }
 
@@ -876,7 +876,7 @@
     h += '<div class="railsep"></div>';
     h += tab("settings", tr("Settings", "الإعدادات"));
     const brandFoot = (state.brandName || "Elauncher").toLowerCase();
-    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.1.0")}</div>`;
+    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.1.1")}</div>`;
     $("#rail").innerHTML = h;
   }
 
@@ -2493,6 +2493,7 @@
       render();
       if (d.visible && EL.views.kinlink) EL.views.kinlink.poll(state.view === "home");
       if (!state.cfg.settings.setupDone && !PREVIEW && EL.views.wizard) EL.views.wizard.open();
+      else if (d.visible) explainAutoClose();
     },
     meta(d) {
       if (d.config) {
@@ -2627,6 +2628,7 @@
       const s = $("#search"); s.focus(); s.select();
       state.animate = true; render();
       fxShown();
+      explainAutoClose();
     },
     hidden() {
       hideCtx();
@@ -2636,6 +2638,23 @@
       render();
     },
   };
+
+  // Once, after the update to 2.1.1: a setting that was on by default is off now.
+  function explainAutoClose() {
+    const u = state.cfg && state.cfg.settings.updater;
+    if (!u || !u.autoCloseNotice || state.modal || !state.cfg.settings.setupDone) return;
+    openModal(`<div class="modal" id="autoclose-note" style="width:min(480px,100%)">
+      <header><h2>${te("A setting was turned off for you", "أوقفنا إعداداً نيابة عنك")}</h2></header>
+      <div class="content">
+        <p style="margin:0 0 10px">${te("Until now, “Close apps opened by installers” was on from the start. While programs were being updated, it could also close programs you had just opened yourself, without saving. That was our mistake.", "كان إعداد «إغلاق التطبيقات التي تفتحها المثبتات» يعمل من البداية. وأثناء تحديث البرامج كان يمكن أن يغلق أيضاً برامج فتحتها أنت للتو، دون حفظ عملك. كان ذلك خطأً منّا.")}</p>
+        <p style="margin:0">${te("It is off now. If you turn it on again under Settings → Updates & WU, it closes only background apps that an installer started, never a program with a window, and never by force.", "الإعداد متوقف الآن. وإن شغّلته من جديد من الإعدادات ← التحديثات، فلن يغلق إلا تطبيقات الخلفية التي شغّلها مثبّت، ولن يغلق برنامجاً له نافذة، ولن يغلق شيئاً بالقوة.")}</p>
+      </div>
+      <footer><span class="spacer"></span><button class="btn primary" id="ac-ok" autofocus>${te("OK", "حسناً")}</button></footer>
+    </div>`, (ov) => {
+      ov.onmousedown = null;   // read once, so not closed by a stray click
+      ov.querySelector("#ac-ok").onclick = () => { state.cfg.settings.updater.autoCloseNotice = false; mod("updater", "autoCloseNoticeSeen", {}); closeModal(); };
+    });
+  }
 
   function onHostMessage(e) {
     const m = e.data;
@@ -2941,7 +2960,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.1.0"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.1.1"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -3232,8 +3251,8 @@
         openModal(`<div class="modal" style="width:min(480px,100%)">
           <header><h2>${te(`Import “${d.name || "catalog"}”`, `استيراد «${d.name || "الفهرس"}»`)}</h2><button class="x" data-close>×</button></header>
           <div class="content"><p style="margin:0">${isAr()
-            ? `يحتوي على <b>${cnt((imp.apps || []).length, "entry", true)}</b>. <b>الدمج</b> يضيف ما ليس لديك، و<b>الاستبدال</b> يُحلّه محل فهرسك وإعداداتك كلها (مع الاحتفاظ بنسخة احتياطية).`
-            : `It has <b>${(imp.apps || []).length}</b> entries. <b>Merge</b> adds the ones you don't have. <b>Replace</b> swaps your whole catalog and settings for it (a backup is kept).`}</p></div>
+            ? `يحتوي على <b>${cnt((imp.apps || []).length, "entry", true)}</b>. <b>الدمج</b> يضيف ما ليس لديك، و<b>الاستبدال</b> يُحلّه محل فهرسك ومظهرك (مع الاحتفاظ بنسخة احتياطية). لا تتغير في الحالتين وجهة التحديثات ولا الحزم المعتمدة ولا مزودو الذكاء ومفاتيحهم ولا مسارات البرامج. تستطيع العناصر تشغيل برامج، فلا تستورد إلا من شخص تثق به.`
+            : `It has <b>${(imp.apps || []).length}</b> entries. <b>Merge</b> adds the ones you don't have. <b>Replace</b> swaps your catalog and look for it (a backup is kept). Either way, your update address, approved packs, AI providers and keys, and program paths stay as they are. Entries can start programs, so only import from people you trust.`}</p></div>
           <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn" id="im-merge">${te("Merge", "دمج")}</button><button class="btn danger" id="im-repl">${te("Replace", "استبدال")}</button></footer>
         </div>`, (ov) => {
           ov.querySelector("#im-merge").onclick = () => { const n = mergeCatalog(imp); commit(); closeModal(); state.animate = true; render(); toast(tr(`Merged ${n} new entries`, `تم دمج ${cnt(n, "entry", true)}`)); };
@@ -3286,12 +3305,12 @@
         obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
       exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.1.0", configDir: "%APPDATA%\\Elauncher",
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.1.1", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.1.0", latest: "2.1.0", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ current: "2.1.1", latest: "2.1.1", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner

@@ -180,10 +180,10 @@ public sealed class RestartGuardTests
     }
 
     [Fact]
-    public void PreventAutoLaunch_DefaultTrue_ProtectsCriticalAndHostProcesses()
+    public void AutoClose_IsOffByDefault_AndSparesCriticalAndHostProcesses()
     {
         var cfg = new Config();
-        Assert.True(cfg.Settings.Updater.PreventAutoLaunch);
+        Assert.False(cfg.Settings.Updater.PreventAutoLaunch);
 
         // Protected: Session 0 services, system paths, launcher itself, terminals, Orca, browsers
         Assert.False(SetupUpdater.ShouldCloseAutoLaunchedProcess("Plex Tuner Service", @"C:\Program Files\Plex\Plex Media Server\Plex Tuner Service.exe", 0));

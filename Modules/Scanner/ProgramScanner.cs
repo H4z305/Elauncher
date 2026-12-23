@@ -144,110 +144,81 @@ internal sealed partial class ProgramScanner : ILauncherModule
 
             case "uninstallInspect":
             {
-                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                var name = S("name").Trim();
-                var exe = S("exe").Trim();
-                var pub = S("publisher").Trim();
-                var wingetId = S("wingetId").Trim();
-                var aumid = S("aumid").Trim();
-                var kind = S("kind").Trim();
-                var info = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
-                var startup = CleanUninstaller.FindStartupEntries(info);
-                var residues = CleanUninstaller.ScanResidues(info);
-                var revo = CleanUninstaller.DetectRevoPath();
-                return new { @event = "uninstallInfo", ok = true, target = info, startup, residues, revoPath = revo ?? "" };
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()?.Trim() ?? "" : "";
+                var name = S("name");
+                var target = CleanUninstaller.InspectTarget(name, S("exe"), S("publisher"), S("wingetId"), S("aumid"), S("kind"));
+                // Another name than the one clicked, or the same name in another place: ask before anything else happens.
+                bool sure = !target.PathDiffers &&
+                    NormalizeName(ShortName(target.DisplayName)) == NormalizeName(ShortName(name));
+                _uninstall = new UninstallSession(name, target) { Confirmed = sure };
+                return UninstallReply("uninstallInfo", _uninstall);
+            }
+
+            // From here on everything is about the program found above. It is never searched for again: once it is
+            // uninstalled, a second search would find the next program with a similar name.
+            case "uninstallConfirm":
+            case "uninstallRescan":
+            {
+                if (SessionOf(args) is not { } session) return SessionLost;
+                if (verb == "uninstallConfirm") session.Confirmed = true;
+                return UninstallReply("uninstallInfo", session);
             }
 
             case "uninstallRun":
             {
-                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+                if (SessionOf(args) is not { } session) return SessionLost;
+                if (!session.Confirmed) return UninstallReply("uninstallInfo", session);
                 bool quiet = args.TryGetProperty("quiet", out var qEl) && qEl.ValueKind == JsonValueKind.True;
-                var name = S("name").Trim();
-                var exe = S("exe").Trim();
-                var pub = S("publisher").Trim();
-                var wingetId = S("wingetId").Trim();
-                var aumid = S("aumid").Trim();
-                var kind = S("kind").Trim();
-                var target = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
-                var (ok, code, hasCmd, msg) = await CleanUninstaller.RunOfficialUninstallerAsync(target, quiet, ct).ConfigureAwait(false);
-                var refreshed = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
-                if (string.IsNullOrWhiteSpace(refreshed.InstallLocation) && !string.IsNullOrWhiteSpace(target.InstallLocation))
-                    refreshed = refreshed with { InstallLocation = target.InstallLocation };
-                if (string.IsNullOrWhiteSpace(refreshed.Publisher) && !string.IsNullOrWhiteSpace(target.Publisher))
-                    refreshed = refreshed with { Publisher = target.Publisher };
-                var startup = CleanUninstaller.FindStartupEntries(refreshed);
-                var residues = CleanUninstaller.ScanResidues(refreshed);
-                var revo = CleanUninstaller.DetectRevoPath();
-                return new { @event = "uninstallRan", ok, exitCode = code, hasCommand = hasCmd, message = msg, target = refreshed, startup, residues, revoPath = revo ?? "" };
+                var (ok, code, hasCmd, msg) = await PcEdge.Uninstaller(session.Target, quiet, ct).ConfigureAwait(false);
+                return UninstallReply("uninstallRan", session, new { ok, exitCode = code, hasCommand = hasCmd, message = msg });
             }
 
             case "uninstallClean":
             {
-                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                var appId = S("appId").Trim();
-                var appName = S("appName").Trim();
+                if (SessionOf(args) is not { } session) return SessionLost;
+                if (!session.Confirmed) return UninstallReply("uninstallInfo", session);
+                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()?.Trim() ?? "" : "";
+                var appId = S("appId");
                 bool removeFromCatalog = args.TryGetProperty("removeFromCatalog", out var rEl) && rEl.ValueKind == JsonValueKind.True;
-                var exe = S("exe").Trim();
-                var pub = S("publisher").Trim();
-                var wingetId = S("wingetId").Trim();
-                var aumid = S("aumid").Trim();
-                var kind = S("kind").Trim();
 
-                var items = new List<ResidueItem>();
-                if (args.TryGetProperty("items", out var arrEl) && arrEl.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var el in arrEl.EnumerateArray())
-                    {
-                        string E(string k) => el.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                        var id = E("id");
-                        var itemKind = E("kind");
-                        var label = E("label");
-                        var path = E("path");
-                        bool reqAdmin = (el.TryGetProperty("requiresAdmin", out var raEl) && raEl.ValueKind == JsonValueKind.True) ||
-                            CleanUninstaller.RequiresAdminForItem(id, itemKind, path);
-                        if (!string.IsNullOrWhiteSpace(id))
-                            items.Add(new ResidueItem(id, itemKind, label, path, 0, true, reqAdmin));
-                    }
-                }
+                // The page names items by ID only. They must be from the list it was shown, and a fresh look must still find them.
+                var wanted = new HashSet<string>(StringComparer.Ordinal);
+                if (args.TryGetProperty("ids", out var idsEl) && idsEl.ValueKind == JsonValueKind.Array)
+                    foreach (var el in idsEl.EnumerateArray())
+                        if (el.ValueKind == JsonValueKind.String) wanted.Add(el.GetString()!);
+                var shown = session.Items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+                var now = CleanUninstaller.Scan(session.Target, KnownExes());
+                var fresh = now.Items;
+                // What goes is what was shown. If the program is back, or an item is no longer the same, the user gets the new list first.
+                if (wanted.Count > 0 && (now.Gone != session.Gone ||
+                    session.Items.Any(was => wanted.Contains(was.Id) && fresh.FirstOrDefault(i => i.Id == was.Id) is { } it && !it.IsAsShown(was))))
+                    return UninstallReply("uninstallInfo", session, new { changed = true });
+                var items = fresh.Where(i => wanted.Contains(i.Id) && shown.Contains(i.Id)).ToList();
+                var found = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
 
-                var outcomes = await CleanUninstaller.CleanResiduesAsync(
-                    items,
-                    string.IsNullOrWhiteSpace(appName) ? appId : appName,
-                    ct).ConfigureAwait(false);
+                var outcomes = (await CleanUninstaller.CleanResiduesAsync(items, session.Target.DisplayName, ct).ConfigureAwait(false))
+                    .Concat(wanted.Where(id => !found.Contains(id)).Select(id => new CleanOutcomeItem(id, "", id, false, "Left alone: it is not in the current list."))).ToList();
                 int okCount = outcomes.Count(o => o.Ok);
                 int failCount = outcomes.Count(o => !o.Ok);
 
                 bool removed = false;
-                if (removeFromCatalog && _ctx is not null && !string.IsNullOrWhiteSpace(appId))
+                if (removeFromCatalog && _ctx is not null && appId.Length > 0)
                 {
-                    var cfg = _ctx.Config();
-                    int before = cfg.Apps.Count;
-                    cfg.Apps.RemoveAll(a => a.Id.Equals(appId, StringComparison.OrdinalIgnoreCase));
-                    if (cfg.Apps.Count != before)
-                    {
-                        _ctx.Save();
-                        removed = true;
-                    }
+                    removed = _ctx.Config().Apps.RemoveAll(a => a.Id.Equals(appId, StringComparison.OrdinalIgnoreCase)) > 0;
+                    if (removed) _ctx.Save();
                 }
 
-                var target = CleanUninstaller.InspectTarget(appName, exe, pub, wingetId, aumid, kind);
-                var remainingResidues = CleanUninstaller.ScanResidues(target);
-                var remainingStartup = CleanUninstaller.FindStartupEntries(target);
-                var revo = CleanUninstaller.DetectRevoPath();
-                return new
+                bool backedUp = outcomes.Any(o => o.Ok && (o.Id.StartsWith("reg", StringComparison.Ordinal) || o.Kind == "task"));
+                return UninstallReply("uninstallCleaned", session, new
                 {
-                    @event = "uninstallCleaned",
                     ok = failCount == 0,
                     okCount,
                     failCount,
                     outcomes,
                     removedFromCatalog = removed,
                     config = removed ? _ctx?.Config() : null,
-                    target,
-                    residues = remainingResidues,
-                    startup = remainingStartup,
-                    revoPath = revo ?? "",
-                };
+                    backupDir = backedUp ? CleanUninstaller.BackupDir : "",
+                });
             }
 
             case "uninstallOpenRevo":
@@ -262,38 +233,66 @@ internal sealed partial class ProgramScanner : ILauncherModule
             case "startupList":
                 return new { @event = "startupList", ok = true, items = CleanUninstaller.ScanAllStartupEntries() };
 
-            case "startupDisable":
+            case "startupSet":
             {
-                string S(string k) => args.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
-                var id = S("id").Trim();
-                var all = CleanUninstaller.ScanAllStartupEntries();
-                var entry = all.FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+                var id = args.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : "";
+                bool on = args.TryGetProperty("on", out var onEl) && onEl.ValueKind == JsonValueKind.True;
+                var entry = CleanUninstaller.ScanAllStartupEntries().FirstOrDefault(x => x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
                 if (entry is null)
-                    return new { @event = "startupDisabled", ok = false, message = "Startup entry no longer exists." };
-                var (ok, msg) = await CleanUninstaller.DisableStartupEntryAsync(entry, ct).ConfigureAwait(false);
-                var name = S("name").Trim();
-                var exe = S("exe").Trim();
-                var pub = S("publisher").Trim();
-                var wingetId = S("wingetId").Trim();
-                var aumid = S("aumid").Trim();
-                var kind = S("kind").Trim();
-                var target = CleanUninstaller.InspectTarget(name, exe, pub, wingetId, aumid, kind);
-                var revo = CleanUninstaller.DetectRevoPath();
-                return new
-                {
-                    @event = "startupDisabled",
-                    ok,
-                    message = msg,
-                    target,
-                    startup = CleanUninstaller.FindStartupEntries(target),
-                    allStartup = CleanUninstaller.ScanAllStartupEntries(),
-                    residues = CleanUninstaller.ScanResidues(target),
-                    revoPath = revo ?? "",
-                };
+                    return new { @event = "startupSet", ok = false, message = "Startup entry no longer exists.", allStartup = CleanUninstaller.ScanAllStartupEntries() };
+                var (ok, message) = await CleanUninstaller.SwitchStartupAsync(entry, on, ct).ConfigureAwait(false);
+                return new { @event = "startupSet", ok, message, allStartup = CleanUninstaller.ScanAllStartupEntries() };
             }
         }
 
         return new { error = $"Unknown scanner verb '{verb}'." };
+    }
+
+    // ------------------------------------------------------------------ clean uninstall: one program at a time
+
+    private sealed class UninstallSession(string asked, UninstallTargetInfo target)
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public string Asked { get; } = asked;
+        public UninstallTargetInfo Target { get; } = target;
+        public bool Confirmed { get; set; }
+        public bool Gone { get; set; }
+        public IReadOnlyList<ResidueItem> Items { get; set; } = [];
+    }
+
+    private UninstallSession? _uninstall;
+
+    private static object SessionLost => new { error = "This list is out of date. Open Clean Uninstall again." };
+
+    private UninstallSession? SessionOf(JsonElement args) =>
+        _uninstall is { } s && args.TryGetProperty("session", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() == s.Id ? s : null;
+
+    private IEnumerable<string> KnownExes() =>
+        _ctx?.Config().Apps.Where(a => a.Kind == "app").Select(a => Catalog.Expand(a.Path)).Where(Path.IsPathRooted).ToList() ?? [];
+
+    /// <summary>Looks at the PC again and answers with the whole state. Until the program is confirmed, nothing is listed.</summary>
+    private Dictionary<string, object?> UninstallReply(string evt, UninstallSession session, object? extra = null)
+    {
+        var report = session.Confirmed ? CleanUninstaller.Scan(session.Target, KnownExes()) : new ScanReport([], [], false);
+        (session.Items, session.Gone) = (report.Items, report.Gone);
+        var listed = report.Items.Where(i => i.Kind == "startup").Select(i => i.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reply = new Dictionary<string, object?>
+        {
+            ["event"] = evt,
+            ["ok"] = true,
+            ["session"] = session.Id,
+            ["asked"] = session.Asked,
+            ["needsConfirm"] = !session.Confirmed,
+            ["target"] = session.Target,
+            ["gone"] = report.Gone,
+            ["residues"] = report.Items,
+            ["leftAlone"] = report.LeftAlone,
+            ["startup"] = CleanUninstaller.ScanAllStartupEntries().Where(s => listed.Contains(s.Id) || listed.Contains("startup:" + s.ValueNameOrFile)).ToList(),
+            ["revoPath"] = CleanUninstaller.DetectRevoPath() ?? "",
+        };
+        if (extra is not null)
+            foreach (var p in extra.GetType().GetProperties()) reply[p.Name] = p.GetValue(extra);
+        return reply;
     }
 
     internal async Task<object> CategorizeScanItemsWithAiAsync(JsonElement args, CancellationToken ct, Ai.Providers.IAskProvider? providerOverride = null)
@@ -778,6 +777,18 @@ internal sealed partial class ProgramScanner : ILauncherModule
 
     internal static string StripVersionSuffix(string name) =>
         VersionSuffixRegex().Replace(name.Trim(), "").Trim();
+
+    /// <summary>"Foo (x64) version 2.2.0" is Foo. Strips every such ending, for Clean Uninstall.</summary>
+    internal static string ShortName(string name)
+    {
+        for (var s = name.Trim(); ;)
+        {
+            var next = StripVersionSuffix(s);
+            if (next.EndsWith(" version", StringComparison.OrdinalIgnoreCase)) next = next[..^8].TrimEnd();
+            if (next.Length == 0 || next == s) return s;
+            s = next;
+        }
+    }
 
     private static string ExtractExeStem(string? exe)
     {

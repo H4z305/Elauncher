@@ -290,15 +290,16 @@ internal static class Catalog
 
     // ------------------------------------------------------------------ shortcuts
 
-    private static readonly Dictionary<string, (string Target, string Args)> LnkCache =
+    private static readonly Dictionary<string, (DateTime Written, (string Target, string Args) Leads)> LnkCache =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Target + arguments of a .lnk (cached; empty strings when it can't be read).</summary>
+    /// <summary>Target + arguments of a .lnk (cached until the file changes; empty strings when it can't be read).</summary>
     public static (string Target, string Args) ResolveShortcut(string lnk)
     {
         lock (LnkCache)
         {
-            if (LnkCache.TryGetValue(lnk, out var c)) return c;
+            var written = File.GetLastWriteTimeUtc(lnk);
+            if (LnkCache.TryGetValue(lnk, out var c) && c.Written == written) return c.Leads;
             (string, string) r = ("", "");
             try
             {
@@ -311,7 +312,7 @@ internal static class Catalog
                 }
             }
             catch { }
-            LnkCache[lnk] = r;
+            LnkCache[lnk] = (written, r);
             return r;
         }
     }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using EmilyLauncher.Core;
 
 namespace EmilyLauncher;
 
@@ -124,8 +125,8 @@ internal static class SysActions
                 case "lock": LockWorkStation(); return (true, "Locked.");
                 case "sleep": return SetSuspendState(false, false, false) ? (true, "Sleeping…") : (false, "Sleep failed (hibernation settings?).");
                 case "display-off": SendMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); return (true, "Display off.");
-                case "restart-pc": Hidden("shutdown.exe", "/r /t 10 /c \"Elauncher: restarting in 10 s (shutdown /a cancels)\""); return (true, "Restarting in 10 s — run  shutdown /a  to cancel.");
-                case "shutdown-pc": Hidden("shutdown.exe", "/s /t 10 /c \"Elauncher: shutting down in 10 s (shutdown /a cancels)\""); return (true, "Shutting down in 10 s — run  shutdown /a  to cancel.");
+                case "restart-pc": PcEdge.ShutdownTool("/r /t 10 /c \"Elauncher: restarting in 10 s (shutdown /a cancels)\"")?.Dispose(); return (true, "Restarting in 10 s — run  shutdown /a  to cancel.");
+                case "shutdown-pc": PcEdge.ShutdownTool("/s /t 10 /c \"Elauncher: shutting down in 10 s (shutdown /a cancels)\"")?.Dispose(); return (true, "Shutting down in 10 s — run  shutdown /a  to cancel.");
                 case "mute": Key(VK_VOLUME_MUTE); return (true, "Mute toggled.");
                 case "vol-up": Key(VK_VOLUME_UP, 2); return (true, "Volume up.");
                 case "vol-down": Key(VK_VOLUME_DOWN, 2); return (true, "Volume down.");

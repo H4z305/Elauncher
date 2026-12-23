@@ -15,7 +15,7 @@ internal static class Paths
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppDataFolderName);
 
     public static string LocalDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);
+        Path.Combine(PcEdge.Folder(Environment.SpecialFolder.LocalApplicationData), ProductFolderName);
 
     public static string ToolsDir => Path.Combine(AppContext.BaseDirectory, "tools");
 

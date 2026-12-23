@@ -75,7 +75,7 @@ public sealed class CleanUninstallerTests
     public void ElevatedTryParseArgs_AcceptsValidCleanUninstallManifestInJobsDir()
     {
         var manifestPath = Path.Combine(Paths.JobsDir, "clean-abc123_XYZ.json");
-        var args = new[] { "--elevated", "clean-uninstall", "--job", "job_clean_1", "--manifest", manifestPath };
+        var args = new[] { "--elevated", "clean-uninstall", "--job", "job_clean_1", "--manifest", manifestPath, "--sha256", new string('a', 64) };
 
         bool ok = Elevated.TryParseArgs(args, out var cmd, out var err);
 
@@ -97,7 +97,7 @@ public sealed class CleanUninstallerTests
         var manifestArg = (!combineWithJobsDir || Path.IsPathRooted(candidate))
             ? candidate
             : Path.Combine(Paths.JobsDir, candidate);
-        var args = new[] { "--elevated", "clean-uninstall", "--job", "job_clean_bad", "--manifest", manifestArg };
+        var args = new[] { "--elevated", "clean-uninstall", "--job", "job_clean_bad", "--manifest", manifestArg, "--sha256", new string('a', 64) };
 
         bool ok = Elevated.TryParseArgs(args, out _, out _);
         Assert.False(ok);
@@ -161,34 +161,21 @@ public sealed class CleanUninstallerTests
     }
 
     [Fact]
-    public void ScanResidues_And_CleanResidues_HandlesTempInstallFolderSafely()
+    public void Scan_And_CleanResidues_RemoveAPortableAppsOwnFolder()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "ElauncherTest_" + Guid.NewGuid().ToString("N")[..8]);
-        var exePath = Path.Combine(tempRoot, "unique_sample_tool.exe");
-        try
-        {
-            Directory.CreateDirectory(tempRoot);
-            File.WriteAllText(exePath, "dummy");
+        using var pc = new FakePc();
+        var folder = Path.Combine(pc.Profile, "Tools", "UniqueSampleTool_9911");
+        var target = CleanUninstaller.InspectTarget("UniqueSampleTool_9911", pc.File_(folder, "unique_sample_tool.exe"));
+        Assert.Equal("portable", target.AppKind);
 
-            var target = CleanUninstaller.InspectTarget("UniqueSampleTool_9911", exePath);
-            Assert.Equal("portable", target.AppKind);
+        var item = Assert.Single(CleanUninstaller.Scan(target).Items, r => r.Kind == "folder");
+        Assert.Equal(folder, item.Path);
+        Assert.False(item.RequiresAdmin);
+        Assert.Equal(1, item.FileCount);
 
-            var residues = CleanUninstaller.ScanResidues(target);
-            var folderResidue = residues.FirstOrDefault(r =>
-                r.Kind == "folder" &&
-                string.Equals(r.Path.TrimEnd('\\'), tempRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
-
-            Assert.NotNull(folderResidue);
-            Assert.False(folderResidue!.RequiresAdmin);
-
-            var outcomes = CleanUninstaller.CleanResidues(new[] { folderResidue }, target.DisplayName);
-            Assert.Single(outcomes);
-            Assert.True(outcomes[0].Ok, outcomes[0].Message);
-            Assert.False(Directory.Exists(tempRoot));
-        }
-        finally
-        {
-            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
-        }
+        var outcome = Assert.Single(CleanUninstaller.CleanResidues([item], target.DisplayName));
+        Assert.True(outcome.Ok, outcome.Message);
+        Assert.Equal(new[] { folder }, pc.Recycled);
+        Assert.False(Directory.Exists(folder));
     }
 }

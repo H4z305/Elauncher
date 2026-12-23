@@ -142,7 +142,12 @@ public sealed class UpdaterSettings
     public string Cadence { get; set; } = "weekly";
     public string LastCheckUtc { get; set; } = "";
     public bool PreventAutoRestart { get; set; } = true;
-    public bool PreventAutoLaunch { get; set; } = true;
+    /// <summary>Asks background apps that an installer started to close. Off unless the user turns it on.</summary>
+    public bool PreventAutoLaunch { get; set; }
+    /// <summary>Missing in files written before 2.1.1, where the setting was on without the user having chosen it.</summary>
+    public int AutoCloseRev { get; set; } = 1;
+    /// <summary>True until the user has read, once, why the setting was turned off.</summary>
+    public bool AutoCloseNotice { get; set; }
 }
 
 public sealed class PackRef
@@ -246,8 +251,21 @@ public static class Store
         if (document.RootElement.ValueKind != JsonValueKind.Object ||
             !document.RootElement.TryGetProperty("apps", out var apps) || apps.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("This file is not a Launcher catalog.");
-        return Normalize(JsonSerializer.Deserialize<Config>(document.RootElement.GetRawText(), Json)
+        var cfg = Normalize(JsonSerializer.Deserialize<Config>(document.RootElement.GetRawText(), Json)
             ?? throw new InvalidDataException("The catalog is empty."));
+        TurnOffOldAutoClose(cfg, document.RootElement);
+        return cfg;
+    }
+
+    /// <summary>Until 2.1.0 "Close apps opened by installers" was on by default and could close the user's own programs.
+    /// Nobody chose that, so it goes off once, with an explanation.</summary>
+    private static void TurnOffOldAutoClose(Config cfg, JsonElement root)
+    {
+        if (!root.TryGetProperty("settings", out var settings) || settings.ValueKind != JsonValueKind.Object ||
+            !settings.TryGetProperty("updater", out var updater) || updater.ValueKind != JsonValueKind.Object ||
+            updater.TryGetProperty("autoCloseRev", out _) || !cfg.Settings.Updater.PreventAutoLaunch) return;
+        cfg.Settings.Updater.PreventAutoLaunch = false;
+        cfg.Settings.Updater.AutoCloseNotice = true;
     }
 
     private static string? LatestBackup()

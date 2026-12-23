@@ -81,7 +81,8 @@ public sealed record WuShieldStatus(
     IReadOnlyList<WuEventEntry> Events,
     string EvidenceLine,
     IReadOnlyList<string> Snapshots,
-    string? LatestSnapshot);
+    string? LatestSnapshot,
+    string? OriginalSnapshot);
 
 internal sealed class WuShieldModule : ILauncherModule
 {
@@ -139,7 +140,7 @@ internal sealed class WuShieldModule : ILauncherModule
     public IEnumerable<SysAction> Actions()
     {
         yield return new SysAction("wushield:open", "Windows Update Shield", "Inspect WU policies, mode & revert", "System", false);
-        yield return new SysAction("wushield:apply", "Check & install Windows updates", "Manual Windows Update install (UAC)", "System", true);
+        yield return new SysAction("wushield:apply", "Check for Windows updates", "Shows what is pending, then you choose", "System", false);
     }
 
     public IEnumerable<StatusChip> Chips()
@@ -373,7 +374,9 @@ internal sealed class WuShieldModule : ILauncherModule
             Events: events,
             EvidenceLine: evidence,
             Snapshots: snapshots,
-            LatestSnapshot: snapshots.FirstOrDefault());
+            LatestSnapshot: snapshots.FirstOrDefault(),
+            // taken before the very first change: what the user had themselves
+            OriginalSnapshot: snapshots.Count > 1 ? snapshots[^1] : null);
     }
 
     public static (string Mode, string Classification, bool OwnedByLauncher, bool RevertedByWindows) ClassifyStatus(
@@ -670,6 +673,11 @@ internal sealed class WuShieldModule : ILauncherModule
         AppendRegValue(sb, snap.OwnedValues, "WindowsUpdate\\AU\\NoAutoUpdate", "NoAutoUpdate");
         AppendRegValue(sb, snap.OwnedValues, "WindowsUpdate\\AU\\AUOptions", "AUOptions");
         AppendRegValue(sb, snap.OwnedValues, "WindowsUpdate\\AU\\NoAutoRebootWithLoggedOnUsers", "NoAutoRebootWithLoggedOnUsers");
+        sb.AppendLine();
+
+        // Without this, Windows Update would stay disabled after "Full Disable". Takes effect after a restart.
+        sb.AppendLine(@"[HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\wuauserv]");
+        sb.AppendLine($"\"Start\"=dword:{snap.WuauservStart:x8}");
         sb.AppendLine();
 
         return sb.ToString();

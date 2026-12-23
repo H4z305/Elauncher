@@ -146,7 +146,7 @@ async function assertArabicUi(page, label) {
 
 // Lists English left in the Arabic UI. Skips what is data, not text: names, notes, paths, IDs, keys and code.
 const DATA = "kbd,code,pre,script,style,datalist,bdi,#wordmark,.railfoot,.nm,.nt,.pn,.pp,.gn,.gl,.in-name,.in-sub,.fb-diag,#gpuChip,.sc-row,.up-row,.wiz-pill,.up-ver,[data-set-lang]";
-const NAMES = /\b(?:Elauncher|Kinlink|Windows|Microsoft|WebView2|GitHub|Steam|Epic|TcNo|Ollama|LM Studio|OpenAI|Claude Code|Codex|Gemini|Antigravity|Defender|DPAPI|[Ww]in[Gg]et|Chocolatey|Scoop|Cargo|Astral|[Tt]opgrade(?:-rs)?|Everything|onedrive|python|p?npm|pip|Windows Update|Win|Mica|Acrylic|Markdown|Wi-Fi|Bluetooth|Home|Pro|Enterprise|Core|EditionID|WindowsUpdateClient|wuauserv|UsoSvc|WaaSMedicSvc|SHA-256|GPU|CPU|CLIs?|MCP|API|HTTP|URL|UAC|RTL|PATH|JSON|Ctrl|Alt|Shift|Enter|Esc|Space|Comma|Click)\b|\S*[\\/%@:]\S*|\S+\.\w+|-\w+/g;
+const NAMES = /\b(?:Elauncher|VS Revo Group|Revo Uninstaller|Kinlink|Windows|Microsoft|WebView2|GitHub|Steam|Epic|TcNo|Ollama|LM Studio|OpenAI|Claude Code|Codex|Gemini|Antigravity|Defender|DPAPI|[Ww]in[Gg]et|Chocolatey|Scoop|Cargo|Astral|[Tt]opgrade(?:-rs)?|Everything|onedrive|python|p?npm|pip|Windows Update|Win|Mica|Acrylic|Markdown|Wi-Fi|Bluetooth|Home|Pro|Enterprise|Core|EditionID|WindowsUpdateClient|wuauserv|UsoSvc|WaaSMedicSvc|SHA-256|GPU|CPU|CLIs?|MCP|API|HTTP|URL|UAC|RTL|PATH|JSON|Ctrl|Alt|Shift|Enter|Esc|Space|Comma|Click)\b|\S*[\\/%@:]\S*|\S+\.\w+|\.reg|-\w+/g;
 async function leftoverEnglish(page) {
   return page.evaluate(([skip, names]) => {
     const re = new RegExp(names, "g"), found = new Set();
@@ -188,7 +188,8 @@ function installStubKinlink(dataDir, engine) {
   fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({
     version: 2,
     apps: [],
-    settings: { onboardCliPath: engine, modules: { kinlink: { enabled: false, values: { home, cliPath: cli } } } },
+    // as 2.1.0 left it: the old default is switched off and explained once
+    settings: { updater: { preventAutoLaunch: true }, onboardCliPath: engine, modules: { kinlink: { enabled: false, values: { home, cliPath: cli } } } },
   }));
   return {
     cli,
@@ -632,10 +633,17 @@ async function main() {
     await page.waitForSelector("#sc-startup-open", { timeout: 10000 });
     await page.waitForSelector("[data-sc-uninst]", { timeout: 20000 });
     await page.click("[data-sc-uninst]");
-    await page.waitForSelector("#un-clean", { timeout: 20000 });
+    await page.waitForSelector("#un-clean, #un-confirm", { timeout: 20000 });
+    if (await page.$("#un-confirm")) {   // the first program on this PC has another name or place than its uninstall entry
+      await assertLayoutHealthy(page, "clean-uninstall-confirm");
+      await page.click("#un-confirm");
+      await page.waitForSelector("#un-clean", { timeout: 20000 });
+    }
     await page.waitForSelector("#un-rescan", { timeout: 20000 });
     await page.waitForTimeout(200);
     await assertLayoutHealthy(page, "clean-uninstall");
+    const ticked = await page.$$eval("[data-un-res]:checked", (n) => n.length);
+    if (ticked) throw new Error(`Clean Uninstall ticks ${ticked} item(s) of a program that is still installed`);
     await page.screenshot({ path: path.join(opts.outDir, "clean-uninstall.png") });
     shots.push("clean-uninstall.png");
     await page.click("#un-x");
@@ -716,6 +724,69 @@ async function main() {
       await noEnglish(label);
       await page.evaluate(() => window.EL.closeModal());
     }
+    // 3c. The windows of 2.1.1, filled with made-up data: Clean Uninstall in its states, a pack's shortcuts, an import, the one-time note.
+    const shoot211 = async (name) => {
+      await noEnglish(name);
+      await assertArabicUi(page, name);
+      await page.screenshot({ path: path.join(opts.outDir, `ar-${name}.png`) });
+      shots.push(`ar-${name}.png`);
+    };
+    const fromHost = (type, data) => page.evaluate((m) => window.chrome.webview.dispatchEvent(new MessageEvent("message", { data: m })), { type, data });
+    const program = { displayName: "مفكرة", publisher: "شركة", version: "1.0", installLocation: "C:\\X\\N", pathDiffers: true, exePath: "C:\\X\\N\\n.exe", uninstallCommand: "x", foundInRegistry: true, appKind: "win32" };
+    const residues = [
+      { id: "folder:1", kind: "folder", label: "Install folder", path: "C:\\X\\N", sizeBytes: 5e9, sizeIsMinimum: false, fileCount: 12, files: ["مشروع.docx", "2.txt", "3.txt"], checkedByDefault: false },
+      { id: "shortcut:1", kind: "shortcut", label: "Shortcut (مفكرة)", path: "C:\\X\\N.lnk", sizeBytes: 900, checkedByDefault: true },
+      { id: "appdata:1", kind: "appdata", label: "AppData (Roaming): N", path: "C:\\Y\\N", sizeBytes: 3e6, sizeIsMinimum: true, fileCount: 4000, files: ["1.db"], checkedByDefault: false },
+    ];
+    const leftAlone = ["other", "vendor", "path", "shared", "deep", "unsure"].map((reason, i) => ({ path: `C:\\Z${i}`, reason, other: "برنامج" }));
+    const feed = (data) => page.evaluate((d) => window.EL.views.uninstall.onMessage(d), { ok: true, session: "s", asked: "مفكرتي", target: program, residues, leftAlone, startup: [], ...data });
+    await page.evaluate(() => { const mod = window.EL.mod; window.EL.mod = () => {}; window.EL.views.uninstall.open({ name: "مفكرة" }); window.EL.mod = mod; });
+    await feed({ event: "uninstallInfo", needsConfirm: true, residues: [], leftAlone: [] });
+    await page.waitForSelector("#un-confirm");
+    if (await page.$("#un-clean, #un-run")) throw new Error("Clean Uninstall offers to run before the program is confirmed");
+    await shoot211("uninstall-confirm");
+    await feed({ event: "uninstallInfo", residues: residues.map((r) => ({ ...r, checkedByDefault: false })), gone: false });
+    await shoot211("uninstall-installed");
+    await feed({ event: "uninstallRan", hasCommand: true, message: "Uninstaller finished.", gone: true });
+    await page.waitForSelector("#un-left");
+    await page.click("#un-sel-all");
+    if (await page.$eval('[data-un-res="appdata:1"]', (c) => c.checked)) throw new Error("“All” ticks the user's own data");
+    if (await page.$eval('[data-un-res="folder:1"]', (c) => c.checked)) throw new Error("“All” ticks a folder that still holds files");
+    if ((await page.$$eval("[data-un-files]", (n) => n.map((x) => x.textContent).join())).match(/12 ملفاً.*أكثر من 4000 ملف/s) === null) throw new Error("The list does not say how many files are left");
+    await page.click("#un-clean");   // the first click only asks
+    if (/ملفاً/.test(await page.textContent("#un-ask"))) throw new Error("The last question speaks of files that are not ticked");
+    await page.click('[data-un-res="folder:1"]');
+    await page.click("#un-clean");
+    if (!/12 ملفاً.*مشروع\.docx/s.test(await page.textContent("#un-ask"))) throw new Error("The last question does not name the files that go too");
+    if (!(await page.$eval("#un-clean", (b) => /نعم/.test(b.textContent)))) throw new Error("Clean Uninstall does not ask before removing");
+    await shoot211("uninstall-ask");
+    await feed({ event: "uninstallInfo", changed: true, gone: false, residues: residues.map((r) => ({ ...r, checkedByDefault: false })) });
+    if (!(await page.$(".modal .sc-error"))) throw new Error("A changed list is not announced");
+    await shoot211("uninstall-changed");
+    await feed({ event: "uninstallCleaned", okCount: 1, failCount: 1, backupDir: "C:\\B", residues: [], gone: true, outcomes: [
+      { id: "folder:1", kind: "folder", path: "C:\\X\\N", ok: true, message: "Moved to Recycle Bin." },
+      { id: "x", kind: "folder", path: "C:\\X\\M", ok: false, message: "Left alone: it is too large for the Recycle Bin, so it could not be brought back." }] });
+    await page.waitForSelector("#un-backups");
+    await shoot211("uninstall-done");
+    await page.click("#un-x");
+
+    await fromHost("packConsent", { id: "p", name: "حزمة", version: "1", path: "C:\\p.pack.json", sha256: "00", vars: {}, commands: [], pathsAndTargets: [], shortcuts: ["متصفح → powershell.exe -WindowStyle Hidden"] });
+    await page.waitForSelector("#pk-cuts");
+    await shoot211("pack-shortcuts");
+    await page.evaluate(() => window.EL.closeModal());
+    await fromHost("imported", { name: "ملف", config: { apps: [], settings: {} } });
+    await page.waitForSelector("#im-repl");
+    await shoot211("import");
+    await page.evaluate(() => window.EL.closeModal());
+
+    await fromHost("shown", {});
+    await page.waitForSelector("#autoclose-note");
+    await shoot211("autoclose-note");
+    await page.click("#ac-ok");
+    await fromHost("shown", {});
+    if (await page.$("#autoclose-note")) throw new Error("The note about the changed setting appears twice");
+    await page.waitForFunction(() => window.EL.state.cfg.settings.updater.preventAutoLaunch === false, null, { timeout: 5000 });
+
     if (english.length) throw new Error(`English left in the Arabic UI:\n  ${[...new Set(english)].join("\n  ")}`);
 
     if (consoleErrors.length > 0 || pageErrors.length > 0) {

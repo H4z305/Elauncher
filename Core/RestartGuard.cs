@@ -238,8 +238,6 @@ internal static class RestartGuard
     private const uint TokenAdjustPrivileges = 0x0020;
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x00000002;
-    private const int ErrorAccessDenied = 5;
-    private const int ErrorNoShutdownInProgress = 1116;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct LUID
@@ -304,27 +302,20 @@ internal static class RestartGuard
         }
     }
 
+    internal static bool AbortNow()
+    {
+        EnsureShutdownPrivilege();
+        return AbortSystemShutdown(null);
+    }
+
     /// <summary>
     /// Fast, process-free Win32 check that aborts any pending OS restart timer.
     /// Returns true only when Windows actually had an active shutdown countdown that was cancelled.
     /// </summary>
     public static bool TryAbortPendingShutdownWin32()
     {
-        try
-        {
-            EnsureShutdownPrivilege();
-            if (AbortSystemShutdown(null))
-                return true;
-
-            int err = Marshal.GetLastWin32Error();
-            if (err == ErrorNoShutdownInProgress)
-                return false;
-
-            if (err == ErrorAccessDenied)
-                return false;
-        }
-        catch { }
-        return false;
+        try { return PcEdge.AbortShutdown(); }
+        catch { return false; }
     }
 
     public static bool TryAbortPendingShutdownWithFallback()
@@ -334,12 +325,7 @@ internal static class RestartGuard
 
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("shutdown.exe", "/a")
-            {
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false,
-            });
+            using var p = PcEdge.ShutdownTool("/a");
             if (p is not null)
             {
                 p.WaitForExit(3000);
@@ -374,12 +360,7 @@ internal static class RestartGuard
         {
             int sec = Math.Clamp(delaySeconds, 5, 300);
             Instance.MarkRestartApproved(delaySeconds: sec);
-            Process.Start(new ProcessStartInfo("shutdown.exe", $"/r /t {sec} /c \"Restarting PC as requested after setup updates.\"")
-            {
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false,
-            })?.Dispose();
+            PcEdge.ShutdownTool($"/r /t {sec} /c \"Restarting PC as requested after setup updates.\"")?.Dispose();
             return (true, $"Restarting PC in {sec} s — click Cancel restart to abort.");
         }
         catch (Exception ex)

@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -23,7 +25,12 @@ public sealed record StartupEntryInfo(
     string Command,
     string Location,
     string Hive,
-    string ValueNameOrFile);
+    string ValueNameOrFile)
+{
+    /// <summary>Whether Windows runs it at sign-in, and whether that can be switched.</summary>
+    public bool On => StartupSwitch.IsOn(this);
+    public bool CanSwitch => StartupSwitch.IdFor(this, true) is not null;
+}
 
 public sealed record UninstallTargetInfo(
     string DisplayName,
@@ -39,7 +46,9 @@ public sealed record UninstallTargetInfo(
     bool FoundInRegistry,
     string WingetId = "",
     string PackageFullName = "",
-    string AppKind = "win32")
+    string AppKind = "win32",
+    bool LocationNamed = false,
+    bool PathDiffers = false)
 {
     public bool HasUninstallCommand =>
         !string.IsNullOrWhiteSpace(UninstallCommand) ||
@@ -55,7 +64,18 @@ public sealed record ResidueItem(
     string Path,
     long SizeBytes,
     bool CheckedByDefault,
-    bool RequiresAdmin = false);
+    bool RequiresAdmin = false,
+    bool SizeIsMinimum = false,
+    int FileCount = 0,
+    IReadOnlyList<string>? Files = null)
+{
+    /// <summary>Whether this is still what the user was shown: the same thing, with the same files in it.</summary>
+    public bool IsAsShown(ResidueItem was) =>
+        Path == was.Path && CheckedByDefault == was.CheckedByDefault && FileCount == was.FileCount && SizeIsMinimum == was.SizeIsMinimum;
+}
+
+/// <summary>What one look at the PC found. <paramref name="Gone"/>: the program itself is really no longer there.</summary>
+internal sealed record ScanReport(IReadOnlyList<ResidueItem> Items, IReadOnlyList<LeftAloneItem> LeftAlone, bool Gone);
 
 public sealed record CleanOutcomeItem(
     string Id,
@@ -68,7 +88,9 @@ internal sealed record CleanManifestItem(
     string Id,
     string Kind,
     string Label,
-    string Path);
+    string Path,
+    int FileCount = 0,
+    bool SizeIsMinimum = false);
 
 internal sealed record CleanManifest(
     string AppName,
@@ -111,13 +133,17 @@ internal static partial class CleanUninstaller
     private static readonly HashSet<string> ReservedRegistryRoots = new(StringComparer.OrdinalIgnoreCase)
     {
         "Microsoft", "Classes", "Policies", "Clients", "RegisteredApplications",
-        "Wow6432Node", "Windows", "CurrentVersion", "ODBC",
+        "Wow6432Node", "Windows", "Windows NT", "CurrentVersion", "ODBC", "Khronos", "OpenSSH", "Partner", "Setup", "Volatile",
     };
 
     private static readonly HashSet<string> GenericHostExes = new(StringComparer.OrdinalIgnoreCase)
     {
         "explorer.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe",
-        "msiexec.exe", "rundll32.exe", "wscript.exe", "cscript.exe", "javaw.exe", "java.exe",
+        "msiexec.exe", "rundll32.exe", "wscript.exe", "cscript.exe", "mshta.exe", "mmc.exe", "javaw.exe", "java.exe",
+        "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "dotnet.exe", "electron.exe", "wsl.exe", "wslg.exe", "bash.exe",
+        // browsers and stores: their web apps and games start through them
+        "chrome_proxy.exe", "chrome.exe", "msedge_proxy.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe", "firefox.exe", "pwahelper.exe",
+        "steam.exe", "epicgameslauncher.exe", "dosbox.exe", "retroarch.exe",
     };
 
     private static readonly HashSet<string> GenericTokens = new(StringComparer.OrdinalIgnoreCase)
@@ -128,6 +154,11 @@ internal static partial class CleanUninstaller
         "software", "system", "bin", "core", "common", "x64", "x86", "64bit", "32bit",
     };
 
+    internal static bool IsGenericName(string normalized) => GenericTokens.Contains(normalized);
+
+    /// <summary>A program that starts other programs. Its path says nothing about which one is meant.</summary>
+    private static bool IsHost(string exe) => exe.Length > 0 && GenericHostExes.Contains(Path.GetFileName(exe));
+
     public static bool IsValidPackageFullName(string? fullName) =>
         !string.IsNullOrWhiteSpace(fullName) && SafePackageFullNameRegex().IsMatch(fullName);
 
@@ -135,9 +166,9 @@ internal static partial class CleanUninstaller
     {
         foreach (var cand in new[]
         {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"VS Revo Group\Revo Uninstaller\RevoUnin.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"VS Revo Group\Revo Uninstaller\RevoUnin.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"VS Revo Group\Revo Uninstaller Pro\RevoUninPro.exe"),
+            Path.Combine(PcEdge.Folder(Environment.SpecialFolder.ProgramFiles), @"VS Revo Group\Revo Uninstaller\RevoUnin.exe"),
+            Path.Combine(PcEdge.Folder(Environment.SpecialFolder.ProgramFilesX86), @"VS Revo Group\Revo Uninstaller\RevoUnin.exe"),
+            Path.Combine(PcEdge.Folder(Environment.SpecialFolder.ProgramFiles), @"VS Revo Group\Revo Uninstaller Pro\RevoUninPro.exe"),
         })
         {
             if (File.Exists(cand)) return cand;
@@ -154,6 +185,8 @@ internal static partial class CleanUninstaller
         string appKindHint = "")
     {
         var expandedExe = ExpandClean(exePath);
+        if (expandedExe.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))   // a tidied shortcut: its folder is ours, not the program's
+            expandedExe = ExpandClean(Catalog.ResolveShortcut(expandedExe).Target);
         var exeDir = (!string.IsNullOrWhiteSpace(expandedExe) && File.Exists(expandedExe))
             ? (Path.GetDirectoryName(expandedExe) ?? "")
             : "";
@@ -198,82 +231,53 @@ internal static partial class CleanUninstaller
             }
         }
 
-        UninstallTargetInfo? best = null;
-        int bestScore = 0;
-
-        foreach (var (hive, hiveName) in new[] { (Registry.CurrentUser, "HKCU"), (Registry.LocalMachine, "HKLM") })
+        var installed = ReadInstalled();
+        var (entry, pathDiffers) = FindEntry(name, expandedExe, publisherHint, installed);
+        if (entry is not null)
         {
-            foreach (var subPath in UninstallSubKeys)
+            var home = entry.Location;
+            bool named = home.Length > 0;
+            if (!named && entry.Home.Length > 0)
             {
-                try
-                {
-                    using var root = hive.OpenSubKey(subPath, writable: false);
-                    if (root is null) continue;
-                    foreach (var keyName in root.GetSubKeyNames())
-                    {
-                        try
-                        {
-                            using var sub = root.OpenSubKey(keyName, writable: false);
-                            if (sub is null) continue;
-                            var dn = (sub.GetValue("DisplayName") as string ?? "").Trim();
-                            if (string.IsNullOrWhiteSpace(dn)) continue;
-
-                            var loc = ExpandClean(sub.GetValue("InstallLocation") as string ?? "");
-                            var icon = CleanExeFromIcon(sub.GetValue("DisplayIcon") as string ?? "");
-                            var uninst = (sub.GetValue("UninstallString") as string ?? "").Trim();
-                            var quiet = (sub.GetValue("QuietUninstallString") as string ?? "").Trim();
-                            var pub = (sub.GetValue("Publisher") as string ?? "").Trim();
-                            var ver = (sub.GetValue("DisplayVersion") as string ?? "").Trim();
-
-                            int score = ScoreMatch(name, expandedExe, exeDir, publisherHint, dn, loc, icon, uninst, pub);
-                            if (score > bestScore)
-                            {
-                                bestScore = score;
-                                best = new UninstallTargetInfo(
-                                    DisplayName: dn,
-                                    Publisher: pub,
-                                    Version: ver,
-                                    InstallLocation: !string.IsNullOrWhiteSpace(loc) ? loc : (!string.IsNullOrWhiteSpace(icon) ? (Path.GetDirectoryName(icon) ?? "") : exeDir),
-                                    ExePath: !string.IsNullOrWhiteSpace(expandedExe) ? expandedExe : icon,
-                                    UninstallCommand: uninst,
-                                    QuietUninstallCommand: quiet,
-                                    RegistryHive: hiveName,
-                                    RegistryKeyPath: $@"{subPath}\{keyName}",
-                                    NeedsAdmin: hiveName == "HKLM",
-                                    FoundInRegistry: true,
-                                    WingetId: validWingetId,
-                                    PackageFullName: "",
-                                    AppKind: "win32");
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
+                // The entry names no folder. The one its icon or uninstaller is in counts only if it carries the program's name.
+                var probe = new UninstallTargetInfo(entry.Name, entry.Publisher, "", entry.Home, entry.IconExe, "", "", entry.Hive, entry.KeyPath, false, true);
+                named = new Ownership(probe, installed, []).NameIs(Path.GetFileName(entry.Home));
+                if (named) home = entry.Home;
             }
-        }
-
-        if (best is not null && bestScore >= 40)
-        {
-            if (string.IsNullOrWhiteSpace(best.UninstallCommand) && string.IsNullOrWhiteSpace(best.QuietUninstallCommand))
+            var found = new UninstallTargetInfo(
+                DisplayName: entry.Name,
+                Publisher: entry.Publisher,
+                Version: entry.Version,
+                InstallLocation: home,
+                // In another place, the clicked exe is another copy. From here on it is about the registered one.
+                ExePath: !string.IsNullOrWhiteSpace(expandedExe) && !pathDiffers ? expandedExe : entry.IconExe,
+                UninstallCommand: entry.Uninstall,
+                QuietUninstallCommand: entry.QuietUninstall,
+                RegistryHive: entry.Hive,
+                RegistryKeyPath: entry.KeyPath,
+                NeedsAdmin: entry.Hive == "HKLM",
+                FoundInRegistry: true,
+                WingetId: validWingetId,
+                PackageFullName: "",
+                AppKind: "win32",
+                LocationNamed: named,
+                PathDiffers: pathDiffers);
+            if (string.IsNullOrWhiteSpace(found.UninstallCommand) && string.IsNullOrWhiteSpace(found.QuietUninstallCommand))
             {
-                var local = FindLocalUninstallerExe(best.InstallLocation);
+                var local = named && new Ownership(found, installed, []).NotItsFolder(home) is null ? FindLocalUninstallerExe(home) : "";
                 if (!string.IsNullOrWhiteSpace(local))
-                    return best with { UninstallCommand = $"\"{local}\"" };
+                    return found with { UninstallCommand = $"\"{local}\"" };
                 if (!string.IsNullOrWhiteSpace(validWingetId))
-                {
-                    return best with
-                    {
-                        UninstallCommand = $"winget uninstall --id {validWingetId} -e",
-                        AppKind = "winget",
-                    };
-                }
+                    return found with { UninstallCommand = $"winget uninstall --id {validWingetId} -e", AppKind = "winget" };
             }
-            return best;
+            return found;
         }
 
-        var fallbackLoc = InferAppFolder(name, exeDir);
-        var localUnins = FindLocalUninstallerExe(fallbackLoc);
+        // Not registered. The folder is only a candidate; Ownership decides whether it is offered.
+        var fallbackLoc = exeDir;
+        var unregistered = new UninstallTargetInfo(name, publisherHint, "", exeDir, expandedExe, "", "", "", "", false, false);
+        var localUnins = exeDir.Length > 0 && !IsHost(expandedExe) && new Ownership(unregistered, installed, []).NotItsFolder(exeDir) is null
+            ? FindLocalUninstallerExe(exeDir) : "";
         bool needsAdminFolder = RequiresAdminToDelete(fallbackLoc);
 
         if (!string.IsNullOrWhiteSpace(localUnins))
@@ -304,8 +308,11 @@ internal static partial class CleanUninstaller
 
         if (!string.IsNullOrWhiteSpace(validWingetId))
         {
+            // WinGet IDs are attached to scan results by name. Unless the ID carries the name, the user is asked first.
+            var normId = ProgramScanner.NormalizeName(validWingetId);
+            var normName = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(name));
             return new UninstallTargetInfo(
-                DisplayName: name,
+                DisplayName: normName.Length >= 3 && normId.Contains(normName) ? name : validWingetId,
                 Publisher: publisherHint,
                 Version: "",
                 InstallLocation: fallbackLoc,
@@ -336,6 +343,82 @@ internal static partial class CleanUninstaller
             WingetId: "",
             PackageFullName: "",
             AppKind: "portable");
+    }
+
+    /// <summary>Everything Windows lists as installed, for this user and for all users.</summary>
+    internal static List<InstalledEntry> ReadInstalled()
+    {
+        var list = new List<InstalledEntry>();
+        foreach (var hiveName in new[] { "HKCU", "HKLM" })
+        {
+            foreach (var subPath in UninstallSubKeys)
+            {
+                try
+                {
+                    using var root = PcEdge.Hive(hiveName).OpenSubKey(subPath, writable: false);
+                    if (root is null) continue;
+                    foreach (var keyName in root.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            using var sub = root.OpenSubKey(keyName, writable: false);
+                            string S(string value) => (sub?.GetValue(value)?.ToString() ?? "").Trim();
+                            var dn = S("DisplayName");
+                            if (dn.Length == 0) continue;
+                            var loc = ExpandClean(S("InstallLocation")).TrimEnd('\\');
+                            if (loc.Length > 0 && File.Exists(loc)) loc = Path.GetDirectoryName(loc) ?? "";
+                            if (PathGuard.Real(loc) is { Length: > 0 } real) loc = real;
+                            list.Add(new InstalledEntry(hiveName, $@"{subPath}\{keyName}", dn, S("Publisher"), S("DisplayVersion"),
+                                loc, CleanExeFromIcon(S("DisplayIcon")), S("UninstallString"), S("QuietUninstallString")));
+                        }
+                        catch (Exception ex) when (IsReadProblem(ex)) { }
+                    }
+                }
+                catch (Exception ex) when (IsReadProblem(ex)) { }
+            }
+        }
+        return list;
+    }
+
+    private static bool IsReadProblem(Exception ex) => ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException;
+
+    /// <summary>
+    /// The uninstall entry of the clicked program: the same name, or the folder its exe is in. Part of a name is never
+    /// enough, and two equally good entries mean none. PathDiffers: the name fits, but the entry lives somewhere else.
+    /// </summary>
+    private static (InstalledEntry? Entry, bool PathDiffers) FindEntry(string name, string exe, string publisher, List<InstalledEntry> installed)
+    {
+        var plainName = ProgramScanner.NormalizeName(name);
+        var shortName = ProgramScanner.NormalizeName(ProgramScanner.ShortName(name));
+        var path = Path.IsPathRooted(exe) && !IsHost(exe) ? PathGuard.Real(exe) : "";
+
+        var ranked = new List<(int Rank, int Depth, bool Elsewhere, InstalledEntry Entry)>();
+        foreach (var e in installed)
+        {
+            bool inside = path.Length > 0 && PathGuard.IsInside(path, e.Location);
+            bool inFolder = inside && !PathGuard.IsProtected(e.Location) &&
+                // a game below steamapps is not Steam
+                !path[e.Location.Length..].Contains(@"\steamapps\", StringComparison.OrdinalIgnoreCase);
+            bool atPath = inFolder || (path.Length > 0 && PathGuard.Same(path, PathGuard.Real(e.IconExe)));
+            bool elsewhere = path.Length > 0 && !atPath && !inside && e.Location.Length > 0;
+
+            bool sameName = plainName.Length >= 2 && ProgramScanner.NormalizeName(e.Name) == plainName;
+            // "Studio" fits "Studio 2.1" when it is the only Studio, but "Studio 1.0" does not.
+            bool sameShortName = !sameName && plainName == shortName && shortName.Length >= 2 && !elsewhere &&
+                ProgramScanner.NormalizeName(ProgramScanner.ShortName(e.Name)) == shortName;
+
+            int rank = atPath && sameName ? 5 : atPath && sameShortName ? 4 : sameName ? 3 : atPath ? 2 : sameShortName ? 1 : 0;
+            if (rank > 0) ranked.Add((rank, inFolder ? e.Location.Length : 0, elsewhere, e));
+        }
+        if (ranked.Count == 0) return (null, false);
+
+        var best = ranked.OrderByDescending(r => r.Rank).ThenByDescending(r => r.Depth)
+            .ThenByDescending(r => publisher.Length > 0 && r.Entry.Publisher.Contains(publisher, StringComparison.OrdinalIgnoreCase)).ToList();
+        var first = best[0];
+        bool unclear = best.Skip(1).Any(r => r.Rank == first.Rank && r.Depth == first.Depth &&
+            !(r.Entry.Name.Equals(first.Entry.Name, StringComparison.OrdinalIgnoreCase) &&
+              (r.Entry.Location.Length == 0 || first.Entry.Location.Length == 0 || PathGuard.Same(r.Entry.Location, first.Entry.Location))));
+        return unclear ? (null, false) : (first.Entry, first.Elsewhere);
     }
 
     private static UninstallTargetInfo? TryInspectAppx(
@@ -443,16 +526,11 @@ internal static partial class CleanUninstaller
         return (slash > 0 ? rest[..slash] : rest).Trim();
     }
 
-    public static IReadOnlyList<StartupEntryInfo> FindStartupEntries(UninstallTargetInfo target) =>
-        ScanAllStartupEntries()
-            .Where(s => MatchesStartup(s, target))
-            .ToList();
-
     public static IReadOnlyList<StartupEntryInfo> ScanAllStartupEntries()
     {
         var list = new List<StartupEntryInfo>();
 
-        foreach (var (hive, hiveName) in new[] { (Registry.CurrentUser, "HKCU"), (Registry.LocalMachine, "HKLM") })
+        foreach (var (hive, hiveName) in new[] { (PcEdge.Hive("HKCU"), "HKCU"), (PcEdge.Hive("HKLM"), "HKLM") })
         {
             foreach (var subPath in RunSubKeys)
             {
@@ -479,8 +557,8 @@ internal static partial class CleanUninstaller
 
         foreach (var dir in new[]
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+            PcEdge.Folder(Environment.SpecialFolder.Startup),
+            PcEdge.Folder(Environment.SpecialFolder.CommonStartup),
         })
         {
             try
@@ -512,6 +590,9 @@ internal static partial class CleanUninstaller
         return list;
     }
 
+    /// <summary>"I have started a restart of Windows." Only then is one cancelled: any other may be the user's own.</summary>
+    private const int StartedRestart = 1641;
+
     public static async Task<(bool Ok, int ExitCode, bool HasUninstallCommand, string Message)> RunOfficialUninstallerAsync(
         UninstallTargetInfo target,
         bool preferQuiet,
@@ -523,7 +604,7 @@ internal static partial class CleanUninstaller
             if (!IsValidPackageFullName(target.PackageFullName))
                 return (false, -1, false, "Invalid AppX package full name.");
 
-            var ps = Catalog.OnPath("powershell.exe") ?? Catalog.OnPath("powershell") ?? "powershell.exe";
+            var ps = Elevated.HelperTool("powershell")!;
             var psiAppx = new ProcessStartInfo(ps)
             {
                 UseShellExecute = false,
@@ -536,7 +617,7 @@ internal static partial class CleanUninstaller
             psiAppx.ArgumentList.Add("-Command");
             psiAppx.ArgumentList.Add($"try {{ Remove-AppxPackage -Package '{target.PackageFullName}' -ErrorAction Stop }} catch {{ Write-Error $_; exit 1 }}");
 
-            return await RunCapturedUninstallerAsync(psiAppx, "AppX package removed. Scanning for leftovers...", "AppX removal", ct)
+            return await RunCapturedUninstallerAsync(psiAppx, "AppX package removed.", "AppX removal", ct)
                 .ConfigureAwait(false);
         }
 
@@ -565,7 +646,7 @@ internal static partial class CleanUninstaller
                 psiWg.ArgumentList.Add("--disable-interactivity");
             }
 
-            return await RunCapturedUninstallerAsync(psiWg, "WinGet uninstaller finished. Scanning for leftovers...", "WinGet uninstaller", ct)
+            return await RunCapturedUninstallerAsync(psiWg, "WinGet uninstaller finished.", "WinGet uninstaller", ct)
                 .ConfigureAwait(false);
         }
 
@@ -574,7 +655,7 @@ internal static partial class CleanUninstaller
             : target.UninstallCommand;
 
         if (string.IsNullOrWhiteSpace(raw))
-            return (false, -1, false, "No built-in uninstaller command registered for this app — use Scan residues.");
+            return (false, -1, false, "No built-in uninstaller command registered for this app.");
 
         var (exe, args) = ParseCommandLine(raw);
         if (string.IsNullOrWhiteSpace(exe))
@@ -591,9 +672,15 @@ internal static partial class CleanUninstaller
             args = NormalizeInnoUninstallArgs(args, preferQuiet);
         }
 
+        if (!Path.IsPathRooted(exe))   // "MsiExec.exe /X{…}": the one in System32, whatever else PATH offers
+        {
+            var inSystem = Path.Combine(PcEdge.Folder(Environment.SpecialFolder.System), Path.GetExtension(exe).Length > 0 ? exe : exe + ".exe");
+            if (File.Exists(inSystem)) exe = inSystem;
+        }
+
         bool needAdmin = target.NeedsAdmin ||
-            exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase) ||
-            exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), StringComparison.OrdinalIgnoreCase);
+            exe.StartsWith(PcEdge.Folder(Environment.SpecialFolder.ProgramFiles), StringComparison.OrdinalIgnoreCase) ||
+            exe.StartsWith(PcEdge.Folder(Environment.SpecialFolder.ProgramFilesX86), StringComparison.OrdinalIgnoreCase);
 
         var psi = new ProcessStartInfo(exe)
         {
@@ -604,16 +691,16 @@ internal static partial class CleanUninstaller
 
         try
         {
-            using var proc = Process.Start(psi);
+            using var proc = needAdmin ? PcEdge.StartElevated(psi) : Process.Start(psi);
             if (proc is null)
                 return (false, -1, true, "Failed to start uninstaller.");
 
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-            RestartGuard.TryAbortPendingShutdownWithFallback();
-            bool ok = proc.ExitCode is 0 or 3010 or 1641;
+            if (proc.ExitCode == StartedRestart) RestartGuard.TryAbortPendingShutdownWithFallback();
+            bool ok = proc.ExitCode is 0 or 3010 or StartedRestart;
             return (ok, proc.ExitCode, true, ok
-                ? "Uninstaller finished. Scanning for leftovers..."
-                : $"Uninstaller exited with code {proc.ExitCode}. You can still scan & clean residues.");
+                ? "Uninstaller finished."
+                : $"Uninstaller exited with code {proc.ExitCode}. The program may still be installed.");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
@@ -643,15 +730,15 @@ internal static partial class CleanUninstaller
             var stdout = await stdoutTask.ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
 
-            RestartGuard.TryAbortPendingShutdownWithFallback();
-            bool ok = proc.ExitCode is 0 or 3010 or 1641;
+            if (proc.ExitCode == StartedRestart) RestartGuard.TryAbortPendingShutdownWithFallback();
+            bool ok = proc.ExitCode is 0 or 3010 or StartedRestart;
             if (ok)
                 return (true, proc.ExitCode, true, successMessage);
 
             var detail = !string.IsNullOrWhiteSpace(stderr) ? stderr.Trim() : stdout.Trim();
             if (detail.Length > 260) detail = detail[..260] + "...";
             var msg = string.IsNullOrWhiteSpace(detail)
-                ? $"{toolLabel} exited with code {proc.ExitCode}. You can still scan & clean residues."
+                ? $"{toolLabel} exited with code {proc.ExitCode}. The program may still be installed."
                 : $"{toolLabel} failed ({proc.ExitCode}): {detail}";
             return (false, proc.ExitCode, true, msg);
         }
@@ -665,323 +752,313 @@ internal static partial class CleanUninstaller
         }
     }
 
-    public static IReadOnlyList<ResidueItem> ScanResidues(UninstallTargetInfo target)
+    /// <summary>
+    /// Looks for what this program left behind. Things are ticked only when the program is really gone and they are tied to it
+    /// by its uninstall entry or its path. Never ticked: what was found by name alone, the user's own data, a folder that still
+    /// holds a file, and a shortcut, startup entry or task that still opens something.
+    /// </summary>
+    /// <param name="knownExes">Other programs the launcher knows of, so that a folder they live in is left alone.</param>
+    public static ScanReport Scan(UninstallTargetInfo target, IEnumerable<string>? knownExes = null)
     {
-        var results = new List<ResidueItem>();
-        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var items = new List<ResidueItem>();
+        var alone = new List<LeftAloneItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void AddPathItem(string kind, string label, string path, bool checkedDefault, bool? forceAdmin = null)
+        var installed = ReadInstalled();
+        var shortcuts = ReadShortcuts();
+        // A host such as python.exe counts as the program only when it lies in the program's own, named folder.
+        bool host = IsHost(target.ExePath);
+        var exe = Path.IsPathRooted(target.ExePath) && (!host || (target.LocationNamed && PathGuard.IsInside(target.ExePath, target.InstallLocation))) ? target.ExePath : "";
+        var owner = new Ownership(target, installed, shortcuts.Select(s => s.Target).Concat(knownExes ?? []).ToList());
+        bool gone = IsGone(target, exe, installed);
+        bool tickLinks = gone && !host;   // what runs through a host may be the user's own script
+
+        void Leave(LeftAloneItem item) { if (alone.All(a => !PathGuard.Same(a.Path, item.Path))) alone.Add(item); }
+
+        void AddPath(string kind, string label, string path, bool ticked)
         {
-            var clean = NormalizeFullPath(path);
-            if (string.IsNullOrEmpty(clean) || IsProtectedPath(clean)) return;
-            if (!seenPaths.Add(clean)) return;
-
+            var clean = PathGuard.Real(path);
             bool isDir = Directory.Exists(clean);
-            bool isFile = !isDir && File.Exists(clean);
-            if (!isDir && !isFile) return;
-
-            long size = isDir ? SafeDirSize(clean) : new FileInfo(clean).Length;
-            bool needAdmin = forceAdmin ?? RequiresAdminToDelete(clean);
-            var id = $"{kind}:{clean}";
-            if (!seenIds.Add(id)) return;
-            results.Add(new ResidueItem(
-                Id: id,
-                Kind: kind,
-                Label: label,
-                Path: clean,
-                SizeBytes: size,
-                CheckedByDefault: checkedDefault,
-                RequiresAdmin: needAdmin));
+            if (clean.Length == 0 || (!isDir && !File.Exists(clean)) || seen.Contains(clean)) return;
+            if (isDir ? PathGuard.IsProtected(clean) : !PathGuard.IsShortcutFile(clean)) return;
+            bool needAdmin = RequiresAdminToDelete(clean);
+            if (needAdmin && !(isDir ? PathGuard.HelperMayRemoveFolder(clean) : PathGuard.IsShortcutFile(clean, forEveryone: true)))
+            {
+                Leave(new(clean, "deep"));
+                return;
+            }
+            seen.Add(clean);
+            if (!isDir)
+            {
+                items.Add(new ResidueItem($"{kind}:{clean}", kind, label, clean, new FileInfo(clean).Length, ticked, needAdmin));
+                return;
+            }
+            // Whose files these are cannot be known: the user's, another program's, or rubbish.
+            var inside = FolderContents.Of(clean, PcEdge.SizeCountLimit);
+            items.Add(new ResidueItem($"{kind}:{clean}", kind, label, clean, inside.Bytes, ticked && inside.IsEmpty, needAdmin, !inside.Complete, inside.Files, inside.Names));
         }
 
-        // 1. Install directory (strictly guarded; skip TrustedInstaller-managed WindowsApps for Store packages)
-        if (!string.IsNullOrWhiteSpace(target.InstallLocation) && Directory.Exists(target.InstallLocation))
+        // 1. Its own folder. Store apps are removed by Windows itself.
+        var home = "";
+        if (target.InstallLocation.Length > 0 && Directory.Exists(target.InstallLocation) && target.AppKind != "appx" && (target.LocationNamed || !host))
         {
-            var winAppsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
-            bool inWindowsApps = !string.IsNullOrWhiteSpace(winAppsRoot) &&
-                target.InstallLocation.StartsWith(winAppsRoot, StringComparison.OrdinalIgnoreCase);
-            if (!(target.AppKind.Equals("appx", StringComparison.OrdinalIgnoreCase) && inWindowsApps))
-                AddPathItem("folder", "Install folder", target.InstallLocation, checkedDefault: true);
+            if (owner.NotItsFolder(target.InstallLocation) is { } why) Leave(why);
+            else
+            {
+                home = target.InstallLocation;
+                AddPath("folder", "Install folder", home, ticked: gone && target.LocationNamed);
+            }
+        }
+        else if (target.LocationNamed && target.FoundInRegistry && owner.NotItsFolder(target.InstallLocation) is null)
+        {
+            home = target.InstallLocation;   // already removed; shortcuts and startup entries may still point into it
         }
 
-        // 2. AppData / LocalAppData / ProgramData / LocalAppData\Programs matching app name
-        var appTokens = ExtractSignificantTokens(target.DisplayName, target.InstallLocation);
-        var rootCandidates = new[]
+        // 2. Data folders that carry the program's name: the user's own data, so never ticked.
+        var names = NamesOf(target, home);
+        foreach (var (root, label) in new[]
         {
-            (Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AppData (Roaming)"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AppData (Local)"),
-            (Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ProgramData"),
-            (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"), "Local Programs"),
-        };
-
-        foreach (var (root, label) in rootCandidates)
+            (PcEdge.Folder(Environment.SpecialFolder.ApplicationData), "AppData (Roaming)"),
+            (PcEdge.Folder(Environment.SpecialFolder.LocalApplicationData), "AppData (Local)"),
+            (PcEdge.Folder(Environment.SpecialFolder.CommonApplicationData), "ProgramData"),
+            (Path.Combine(PcEdge.Folder(Environment.SpecialFolder.LocalApplicationData), "Programs"), "Local Programs"),
+        })
         {
-            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
-            ScanMatchingAppFolders(root, label, target.DisplayName, target.Publisher, appTokens, (lbl, dir) =>
-                AddPathItem("appdata", lbl, dir, checkedDefault: true));
+            ScanMatchingAppFolders(root, label, target.Publisher, names, (lbl, dir) =>
+            {
+                if (PathGuard.Same(dir, home) || alone.Any(a => PathGuard.Same(a.Path, dir))) return;
+                if (owner.NotItsData(dir) is { } why) Leave(why);
+                else AddPath("appdata", lbl, dir, ticked: false);
+            });
         }
 
-        // 3. Startup entries
-        foreach (var st in FindStartupEntries(target))
+        // 3. Startup entries: by path, or by name (never ticked)
+        foreach (var st in ScanAllStartupEntries())
         {
+            bool byPath = CommandStartsIn(st.Command, exe, home);
+            if (!byPath && !names.Contains(ProgramScanner.NormalizeName(st.Name))) continue;
+            if (!byPath && owner.SharesName(st.Name) is not null) continue;
+            bool dead = tickLinks && byPath && StartsNothing(st.Command);
             if (st.Id.StartsWith("file:", StringComparison.Ordinal))
-            {
-                AddPathItem("startup", $"Startup shortcut ({st.Name})", st.ValueNameOrFile, checkedDefault: true);
-            }
-            else if (seenIds.Add(st.Id))
-            {
-                results.Add(new ResidueItem(
-                    Id: st.Id,
-                    Kind: "startup",
-                    Label: $"Startup registry ({st.Name})",
-                    Path: $@"{st.Location} :: {st.Name} = {st.Command}",
-                    SizeBytes: 0,
-                    CheckedByDefault: true,
-                    RequiresAdmin: st.Hive == "HKLM"));
-            }
+                AddPath("startup", $"Startup shortcut ({st.Name})", st.ValueNameOrFile, dead);
+            else if (seen.Add(st.Id))
+                items.Add(new ResidueItem(st.Id, "startup", $"Startup registry ({st.Name})", $@"{st.Location} :: {st.Name} = {st.Command}", 0, dead, st.Hive == "HKLM"));
         }
 
-        // 4. Desktop & Start Menu shortcuts pointing into removed exe / install folder
-        var scDirs = new[]
+        // 4. Desktop and Start menu shortcuts that open it
+        foreach (var (lnk, opens) in shortcuts)
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
-        };
-        foreach (var dir in scDirs)
-        {
-            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
-            try
-            {
-                foreach (var lnk in Directory.EnumerateFiles(dir, "*.lnk", SearchOption.AllDirectories))
-                {
-                    if (ShortcutPointsToTarget(lnk, target))
-                        AddPathItem("shortcut", $"Shortcut ({Path.GetFileNameWithoutExtension(lnk)})", lnk, checkedDefault: true);
-                }
-            }
-            catch { }
+            if ((exe.Length > 0 && PathGuard.Same(opens, exe)) || PathGuard.IsInside(opens, home))
+                AddPath("shortcut", $"Shortcut ({Path.GetFileNameWithoutExtension(lnk)})", lnk, tickLinks && IsMissing(opens));
         }
 
-        // 5. Uninstall key (if exe/install folder is already missing) & HKCU/HKLM Software\<App|Publisher\App>
-        bool appGone = (string.IsNullOrWhiteSpace(target.ExePath) || !File.Exists(target.ExePath)) &&
-                       (string.IsNullOrWhiteSpace(target.InstallLocation) || !Directory.Exists(target.InstallLocation));
-        if (target.FoundInRegistry && !string.IsNullOrWhiteSpace(target.RegistryKeyPath))
+        // 5. Its uninstall entry, once the program is gone, and registry keys with its name
+        if (gone && target.FoundInRegistry && installed.Any(e => e.Hive == target.RegistryHive && e.KeyPath.Equals(target.RegistryKeyPath, StringComparison.OrdinalIgnoreCase)))
         {
-            var uninstId = $"regkey:{target.RegistryHive}:{target.RegistryKeyPath}";
-            if (seenIds.Add(uninstId))
-            {
-                results.Add(new ResidueItem(
-                    Id: uninstId,
-                    Kind: "registry",
-                    Label: appGone ? "Orphaned Uninstall registry key" : "Uninstall registry key",
-                    Path: $@"{target.RegistryHive}\{target.RegistryKeyPath}",
-                    SizeBytes: 0,
-                    CheckedByDefault: appGone,
-                    RequiresAdmin: target.RegistryHive == "HKLM"));
-            }
+            items.Add(new ResidueItem($"regkey:{target.RegistryHive}:{target.RegistryKeyPath}", "registry", "Orphaned Uninstall registry key",
+                $@"{target.RegistryHive}\{target.RegistryKeyPath}", 0, true, target.RegistryHive == "HKLM"));
         }
-
-        ScanSoftwareRegistryKeys(target.DisplayName, target.Publisher, appTokens, (id, label, path, requiresAdmin) =>
+        ScanSoftwareRegistryKeys(target.Publisher, names, (id, name, path, requiresAdmin) =>
         {
-            if (seenIds.Add(id))
-                results.Add(new ResidueItem(id, "registry", label, path, 0, CheckedByDefault: true, RequiresAdmin: requiresAdmin));
+            if (owner.SharesName(name) is { } other) Leave(new(path, "other", other));
+            else if (IsAllowedRegistryKeyId(id) && seen.Add(id)) items.Add(new ResidueItem(id, "registry", path, path, 0, false, requiresAdmin));
         });
 
-        // 6. Windows Scheduled Tasks referencing ExePath or InstallLocation
-        ScanScheduledTasks(target, appGone, appTokens, (file, relName, fileSize, checkedDefault) =>
+        // 6. Scheduled tasks that run it
+        ScanScheduledTasks(home, exe, (file, relName, size, dead) =>
         {
-            var clean = NormalizeFullPath(file);
-            if (!seenPaths.Add(clean)) return;
-            var id = $"task:{clean}";
-            if (!seenIds.Add(id)) return;
-            results.Add(new ResidueItem(
-                Id: id,
-                Kind: "task",
-                Label: $"Scheduled Task ({relName})",
-                Path: clean,
-                SizeBytes: fileSize,
-                CheckedByDefault: checkedDefault,
-                RequiresAdmin: true));
+            if (IsAllowedTaskFilePath(file) && seen.Add(file))
+                items.Add(new ResidueItem($"task:{file}", "task", $"Scheduled Task ({relName})", file, size, tickLinks && dead, true));
         });
 
-        return results;
+        return new ScanReport(items, alone, gone);
     }
 
-    public static IReadOnlyList<CleanOutcomeItem> CleanResidues(
-        IReadOnlyList<ResidueItem> selected,
-        string appName) =>
-        CleanResiduesCoreAsync(selected, appName, synchronous: true, CancellationToken.None).GetAwaiter().GetResult();
-
-    public static Task<IReadOnlyList<CleanOutcomeItem>> CleanResiduesAsync(
-        IReadOnlyList<ResidueItem> selected,
-        string appName,
-        CancellationToken ct = default) =>
-        CleanResiduesCoreAsync(selected, appName, synchronous: false, ct);
-
-    private static async Task<IReadOnlyList<CleanOutcomeItem>> CleanResiduesCoreAsync(
-        IReadOnlyList<ResidueItem> selected,
-        string appName,
-        bool synchronous,
-        CancellationToken ct)
+    /// <summary>True only when there is proof: its entry or everything it points to has disappeared, and its exe with it.</summary>
+    private static bool IsGone(UninstallTargetInfo t, string exe, List<InstalledEntry> installed)
     {
-        if (selected.Count == 0)
-            return Array.Empty<CleanOutcomeItem>();
+        if (t.AppKind == "appx") return t.PackageFullName.Length > 0 && !PcEdge.AppxInstalled(t.PackageFullName);
+        if (exe.Length > 0 && File.Exists(exe)) return false;
+        // On a drive that is not there right now, everything looks missing. That proves nothing.
+        if (new[] { exe, t.InstallLocation }.Any(p => p.Length > 0 && !Directory.Exists(Path.GetPathRoot(p)))) return false;
+        if (!t.FoundInRegistry) return exe.Length > 0;
+        var entry = installed.FirstOrDefault(e => e.Hive == t.RegistryHive && e.KeyPath.Equals(t.RegistryKeyPath, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return !installed.Any(e => IsSameProgram(e, t));
+        // Still listed. An orphan only if everything the entry names is missing, its uninstaller first of all. Folders and icons in
+        // an entry may be out of date, and a program removed through Steam or Windows Installer has no uninstaller of its own to look for.
+        var uninstallers = new[] { entry.Uninstall, entry.QuietUninstall }.Where(c => c.Length > 0).Select(c => ParseCommandLine(c).Exe).ToList();
+        bool Tells(string file) => Path.IsPathRooted(file) && Path.HasExtension(file) && !IsHost(file);   // no extension: a path without quotes, cut at a space
+        if (uninstallers.Any(u => !Tells(u) || File.Exists(u))) return false;
+        if (entry.IconExe.Length > 0 && File.Exists(entry.IconExe)) return false;
+        if (entry.Location.Length > 0) return !Directory.Exists(entry.Location);
+        return exe.Length > 0 && entry.IconExe.Length > 0 && uninstallers.Count > 0;
+    }
 
-        BackupRegistryTargets(selected, appName);
+    /// <summary>Another entry for the program whose own entry has disappeared: its "uninstaller" was an update, or it was installed again.</summary>
+    private static bool IsSameProgram(InstalledEntry e, UninstallTargetInfo t)
+    {
+        static string Short(string name) => ProgramScanner.NormalizeName(ProgramScanner.ShortName(name));
+        if (Short(e.Name) != Short(t.DisplayName)) return false;
+        if (e.Home.Length == 0 || PathGuard.IsProtected(e.Home)) return e.Name.Equals(t.DisplayName, StringComparison.OrdinalIgnoreCase);   // no telling where it is
+        return Directory.Exists(e.Home) && (t.InstallLocation.Length == 0 || PathGuard.Same(e.Home, t.InstallLocation) ||
+            PathGuard.IsInside(e.Home, t.InstallLocation) || PathGuard.IsInside(t.InstallLocation, e.Home));
+    }
 
-        var orderedOutcomes = new CleanOutcomeItem?[selected.Count];
-        var elevatedBatch = new List<(int Index, CleanManifestItem ManifestItem)>();
+    private static List<(string Lnk, string Target)> ReadShortcuts()
+    {
+        var list = new List<(string, string)>();
+        foreach (var place in new[]
+        {
+            Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonDesktopDirectory,
+            Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms,
+        })
+        {
+            var dir = PcEdge.Folder(place);
+            if (!Directory.Exists(dir)) continue;
+            var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (var lnk in Directory.EnumerateFiles(dir, "*.lnk", all))
+            {
+                try
+                {
+                    var opens = ExpandClean(Catalog.ResolveShortcut(lnk).Target);
+                    if (Path.IsPathRooted(opens)) list.Add((lnk, opens));
+                }
+                catch (Exception ex) when (ex is COMException || IsReadProblem(ex)) { }
+            }
+        }
+        return list;
+    }
 
+    public static IReadOnlyList<CleanOutcomeItem> CleanResidues(IReadOnlyList<ResidueItem> selected, string appName) =>
+        CleanResiduesAsync(selected, appName).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Removes the chosen items. The registry is backed up first; if that fails, nothing at all is removed.
+    /// Each item passes the same guard again here, whatever the list says.
+    /// </summary>
+    public static async Task<IReadOnlyList<CleanOutcomeItem>> CleanResiduesAsync(IReadOnlyList<ResidueItem> selected, string appName, CancellationToken ct = default)
+    {
+        var outcomes = new CleanOutcomeItem?[selected.Count];
         for (int i = 0; i < selected.Count; i++)
         {
+            if (Refusal(selected[i], helper: false, appName) is { } why)
+                outcomes[i] = new CleanOutcomeItem(selected[i].Id, selected[i].Kind, selected[i].Path, false, why);
+        }
+
+        var allowed = Enumerable.Range(0, selected.Count).Where(i => outcomes[i] is null).ToList();
+        if (!BackupRegistry(allowed.Select(i => selected[i]).ToList(), appName, out var error))
+        {
+            Log.Info("clean uninstall stopped, no backup: " + error);
+            foreach (var i in allowed) outcomes[i] = new CleanOutcomeItem(selected[i].Id, selected[i].Kind, selected[i].Path, false, BackupFailed);
+            return outcomes.Select(o => o!).ToList();
+        }
+
+        var forHelper = new List<int>();
+        foreach (var i in allowed)
+        {
             var item = selected[i];
-            bool needsAdmin = item.RequiresAdmin || RequiresAdminForItem(item.Id, item.Kind, item.Path);
-            if (needsAdmin && !Elevated.IsAdministrator())
-            {
-                elevatedBatch.Add((i, new CleanManifestItem(item.Id, item.Kind, item.Label, item.Path)));
-                continue;
-            }
-
-            var outcome = ExecuteCleanItemDirect(item, elevatedContext: Elevated.IsAdministrator());
-            if (!outcome.Ok && !Elevated.IsAdministrator() && IsPermissionDeniedOutcome(outcome))
-            {
-                elevatedBatch.Add((i, new CleanManifestItem(item.Id, item.Kind, item.Label, item.Path)));
-                continue;
-            }
-
-            orderedOutcomes[i] = outcome;
+            if (!PcEdge.IsAdmin() && (item.RequiresAdmin || RequiresAdminForItem(item.Id, item.Kind, item.Path))) forHelper.Add(i);
+            else outcomes[i] = Execute(item);
         }
 
-        if (elevatedBatch.Count > 0)
+        if (forHelper.Count > 0)
         {
-            var elevatedResults = await RunElevatedCleanBatchAsync(
-                appName,
-                elevatedBatch.Select(x => x.ManifestItem).ToList(),
-                synchronous,
-                ct).ConfigureAwait(false);
-
-            for (int j = 0; j < elevatedBatch.Count; j++)
-            {
-                int origIndex = elevatedBatch[j].Index;
-                var mItem = elevatedBatch[j].ManifestItem;
-                orderedOutcomes[origIndex] = j < elevatedResults.Count
-                    ? elevatedResults[j]
-                    : new CleanOutcomeItem(mItem.Id, mItem.Kind, mItem.Path, false, "Elevated cleanup did not return an outcome.");
-            }
+            var results = await RunElevatedCleanBatchAsync(appName, forHelper.Select(i => ToManifest(selected[i])).ToList(), ct).ConfigureAwait(false);
+            for (int j = 0; j < forHelper.Count; j++) outcomes[forHelper[j]] = results[j];
         }
-
-        return orderedOutcomes.Where(o => o is not null).Select(o => o!).ToList();
+        return outcomes.Select(o => o!).ToList();
     }
 
-    public static (bool Ok, string Message) DisableStartupEntry(StartupEntryInfo entry) =>
-        DisableStartupEntryCoreAsync(entry, synchronous: true, CancellationToken.None).GetAwaiter().GetResult();
+    private const string BackupFailed = "The backup could not be written, so nothing was removed.";
+    private const string MoreFiles = "Left alone: it holds more files now than when the list was shown.";
+    private const string Refused = "Left alone: Elauncher is not allowed to remove this.";
 
-    public static Task<(bool Ok, string Message)> DisableStartupEntryAsync(
-        StartupEntryInfo entry,
-        CancellationToken ct = default) =>
-        DisableStartupEntryCoreAsync(entry, synchronous: false, ct);
+    /// <summary>Where the .reg and task backups go. Shown to the user after cleaning.</summary>
+    public static string BackupDir => Path.Combine(Paths.LogsDir, "uninstall-backups");
 
-    private static async Task<(bool Ok, string Message)> DisableStartupEntryCoreAsync(
-        StartupEntryInfo entry,
-        bool synchronous,
-        CancellationToken ct)
+    private static CleanManifestItem ToManifest(ResidueItem i) => new(i.Id, i.Kind, i.Label, i.Path, i.FileCount, i.SizeIsMinimum);
+
+    internal static CleanOutcomeItem ExecuteCleanItemElevated(CleanManifestItem item, string appName = "")
     {
-        var item = new ResidueItem(
-            Id: entry.Id,
-            Kind: "startup",
-            Label: entry.Name,
-            Path: entry.Id.StartsWith("file:", StringComparison.Ordinal) ? entry.ValueNameOrFile : $@"{entry.Location} :: {entry.Name}",
-            SizeBytes: 0,
-            CheckedByDefault: true,
-            RequiresAdmin: entry.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ||
-                           RequiresAdminToDelete(entry.ValueNameOrFile));
-
-        if (!item.Id.StartsWith("file:", StringComparison.Ordinal) && !item.Id.StartsWith("reg:", StringComparison.Ordinal))
-            return (false, "Unsupported startup entry.");
-
-        var outcomes = await CleanResiduesCoreAsync(new[] { item }, entry.Name, synchronous, ct).ConfigureAwait(false);
-        return outcomes.Count > 0 ? (outcomes[0].Ok, outcomes[0].Message) : (false, "Startup entry was not processed.");
+        var full = new ResidueItem(item.Id, item.Kind, item.Label, item.Path, 0, true, RequiresAdmin: true, item.SizeIsMinimum, item.FileCount);
+        return Refusal(full, helper: true, appName) is { } why ? new CleanOutcomeItem(item.Id, item.Kind, item.Path, false, why) : Execute(full);
     }
 
-    internal static CleanOutcomeItem ExecuteCleanItemElevated(CleanManifestItem item) =>
-        ExecuteCleanItemDirect(
-            new ResidueItem(item.Id, item.Kind, item.Label, item.Path, 0, true, RequiresAdmin: true),
-            elevatedContext: true);
-
-    private static CleanOutcomeItem ExecuteCleanItemDirect(ResidueItem item, bool elevatedContext)
+    /// <summary>Null when this may be removed. The helper runs as administrator and accepts much less than the app itself.</summary>
+    private static string? Refusal(ResidueItem item, bool helper, string appName)
     {
-        if (item.Kind is "task" || item.Id.StartsWith("task:", StringComparison.Ordinal))
-        {
-            var taskPath = item.Id.StartsWith("task:", StringComparison.Ordinal)
-                ? item.Id["task:".Length..]
-                : item.Path;
-            if (!IsAllowedTaskFilePath(taskPath))
-                return new CleanOutcomeItem(item.Id, item.Kind, taskPath, false, "Refused disallowed scheduled task path.");
-
-            var (ok, err) = Native.MoveToRecycleBin(taskPath);
-            return ok
-                ? new CleanOutcomeItem(item.Id, item.Kind, taskPath, true, "Moved to Recycle Bin.")
-                : new CleanOutcomeItem(item.Id, item.Kind, taskPath, false,
-                    !elevatedContext ? $"Needs administrator permission ({err})." : err);
-        }
-
-        if (item.Kind is "folder" or "appdata" or "shortcut" || item.Id.StartsWith("file:", StringComparison.Ordinal))
-        {
-            var targetPath = item.Id.StartsWith("file:", StringComparison.Ordinal)
-                ? item.Id["file:".Length..]
-                : item.Path;
-            if (IsProtectedPath(targetPath))
-                return new CleanOutcomeItem(item.Id, item.Kind, targetPath, false, "Refused protected system path.");
-
-            var (ok, err) = Native.MoveToRecycleBin(targetPath);
-            return ok
-                ? new CleanOutcomeItem(item.Id, item.Kind, targetPath, true, "Moved to Recycle Bin.")
-                : new CleanOutcomeItem(item.Id, item.Kind, targetPath, false,
-                    item.RequiresAdmin && !elevatedContext ? $"Needs administrator permission ({err})." : err);
-        }
-
         if (item.Id.StartsWith("reg:", StringComparison.Ordinal))
-        {
-            if (elevatedContext && !IsAllowedRegistryValueId(item.Id))
-                return new CleanOutcomeItem(item.Id, item.Kind, item.Path, false, "Refused disallowed registry value path.");
-
-            var (ok, msg) = DeleteRegistryValueById(item.Id);
-            return new CleanOutcomeItem(item.Id, item.Kind, item.Path, ok, msg);
-        }
-
+            return IsAllowedRegistryValueId(item.Id) && (!helper || item.Id.StartsWith("reg:HKLM:", StringComparison.Ordinal)) ? null : Refused;
         if (item.Id.StartsWith("regkey:", StringComparison.Ordinal))
+            return IsAllowedRegistryKeyId(item.Id) && (!helper || item.Id.StartsWith("regkey:HKLM:", StringComparison.Ordinal)) ? null : Refused;
+        if (item.Id.StartsWith("switch:", StringComparison.Ordinal))
+            return StartupSwitch.TryParse(item.Id, out var sw) && (!helper || sw.Hive == "HKLM") ? null : Refused;
+
+        switch (item.Kind)
         {
-            if (elevatedContext && !IsAllowedRegistryKeyId(item.Id))
-                return new CleanOutcomeItem(item.Id, item.Kind, item.Path, false, "Refused disallowed registry key path.");
-
-            var (ok, msg) = DeleteRegistryKeyById(item.Id);
-            return new CleanOutcomeItem(item.Id, item.Kind, item.Path, ok, msg);
+            case "task":
+                return IsAllowedTaskFilePath(item.Path) ? null : Refused;
+            case "shortcut" or "startup":
+                return PathGuard.IsShortcutFile(item.Path, forEveryone: helper) || IsMissing(item.Path) ? null : Refused;
+            case "folder" or "appdata":
+                if (helper ? !PathGuard.HelperMayRemoveFolder(item.Path) : PathGuard.IsProtected(item.Path)) return Refused;
+                var inside = ReadInstalled().FirstOrDefault(e => Ownership.LivesIn(e, item.Path) &&
+                    !(e.Name.Equals(appName, StringComparison.OrdinalIgnoreCase) && PathGuard.Same(e.Home, item.Path)));
+                if (inside is not null) return $"Left alone: {inside.Name} is in this folder.";
+                if (item.SizeIsMinimum || !Directory.Exists(item.Path)) return null;   // the user was told that there is more than was counted
+                var now = FolderContents.Of(item.Path, PcEdge.SizeCountLimit);
+                return now.Complete && now.Files <= item.FileCount ? null : MoreFiles;
+            default:
+                return Refused;
         }
-
-        return new CleanOutcomeItem(item.Id, item.Kind, item.Path, false, "Unsupported residue item.");
     }
 
-    private static bool IsPermissionDeniedOutcome(CleanOutcomeItem outcome)
-    {
-        if (outcome.Message.Contains("Requires administrator permission", StringComparison.OrdinalIgnoreCase) ||
-            outcome.Message.Contains("Needs administrator permission", StringComparison.OrdinalIgnoreCase))
-            return true;
+    private static bool IsMissing(string path) => PathGuard.Real(path).Length > 0 && !File.Exists(path) && !Directory.Exists(path);
 
-        if (outcome.Kind is "folder" or "appdata" or "shortcut" or "startup" or "task" &&
-            !string.IsNullOrWhiteSpace(outcome.Path) &&
-            (File.Exists(outcome.Path) || Directory.Exists(outcome.Path)))
+    private static CleanOutcomeItem Execute(ResidueItem item)
+    {
+        var (ok, message) =
+            item.Id.StartsWith("reg:", StringComparison.Ordinal) ? DeleteRegistryValueById(item.Id) :
+            item.Id.StartsWith("regkey:", StringComparison.Ordinal) ? DeleteRegistryKeyById(item.Id) :
+            item.Id.StartsWith("switch:", StringComparison.Ordinal) ? StartupSwitch.Apply(item.Id) :
+            item.Kind == "task" ? RemoveTask(item.Path) :
+            Recycle(item.Path);
+        return new CleanOutcomeItem(item.Id, item.Kind, item.Path, ok, message);
+    }
+
+    private static (bool Ok, string Message) Recycle(string path)
+    {
+        if (IsMissing(path)) return (true, "Already removed.");
+        var (ok, err) = PcEdge.Recycle(path);
+        return (ok, ok && err.Length == 0 ? "Moved to Recycle Bin." : err);
+    }
+
+    private static (bool Ok, string Message) RemoveTask(string file)
+    {
+        try
         {
-            return true;
+            Directory.CreateDirectory(BackupDir);
+            var name = TaskName(file);
+            var backup = Path.Combine(BackupDir, $"{DateTime.Now:yyyyMMdd-HHmmss}-task-{Store.Slug(name)}.xml");
+            var (ok, err) = PcEdge.RemoveTask(name, backup);
+            return (ok, ok ? "Scheduled task removed." : err);
         }
-        return false;
+        catch (Exception ex) when (ex is COMException || IsReadProblem(ex)) { return (false, ex.Message); }
+    }
+
+    /// <summary>Asks Windows to start or stop running a program at sign-in, with the same on/off switch as Task Manager.</summary>
+    public static async Task<(bool Ok, string Message)> SwitchStartupAsync(StartupEntryInfo entry, bool on, CancellationToken ct = default)
+    {
+        var id = StartupSwitch.IdFor(entry, on);
+        if (id is null) return (false, "Windows has no on/off switch for this entry.");
+        var item = new ResidueItem(id, "startup", entry.Name, entry.Name, 0, true, entry.Hive == "HKLM");
+        var outcome = (await CleanResiduesAsync([item], entry.Name, ct).ConfigureAwait(false))[0];
+        return (outcome.Ok, outcome.Message);
     }
 
     private static async Task<IReadOnlyList<CleanOutcomeItem>> RunElevatedCleanBatchAsync(
         string appName,
         IReadOnlyList<CleanManifestItem> batch,
-        bool synchronous,
         CancellationToken ct)
     {
         var jobId = Guid.NewGuid().ToString("N");
@@ -998,8 +1075,8 @@ internal static partial class CleanUninstaller
         try
         {
             Directory.CreateDirectory(Paths.JobsDir);
-            var payload = JsonSerializer.Serialize(new CleanManifest(appName, batch), CleanJsonOptions);
-            File.WriteAllText(manifestPath, payload, new UTF8Encoding(false));
+            var payload = JsonSerializer.SerializeToUtf8Bytes(new CleanManifest(appName, batch), CleanJsonOptions);
+            File.WriteAllBytes(manifestPath, payload);
 
             var psi = new ProcessStartInfo(exePath)
             {
@@ -1013,15 +1090,15 @@ internal static partial class CleanUninstaller
             psi.ArgumentList.Add(jobId);
             psi.ArgumentList.Add("--manifest");
             psi.ArgumentList.Add(manifestPath);
+            // The list lies where other programs can write. The helper acts only on the exact bytes approved here.
+            psi.ArgumentList.Add("--sha256");
+            psi.ArgumentList.Add(Convert.ToHexString(SHA256.HashData(payload)));
 
-            using var proc = Process.Start(psi);
+            using var proc = PcEdge.StartElevated(psi);
             if (proc is null)
                 return batch.Select(b => new CleanOutcomeItem(b.Id, b.Kind, b.Path, false, "Failed to start elevated helper.")).ToList();
 
-            if (synchronous)
-                proc.WaitForExit();
-            else
-                await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
 
             var jobPath = Elevated.GetJobPath(jobId);
             var byId = new Dictionary<string, CleanOutcomeItem>(StringComparer.OrdinalIgnoreCase);
@@ -1135,74 +1212,19 @@ internal static partial class CleanUninstaller
         return updated;
     }
 
-    internal static bool IsProtectedPath(string? rawPath)
-    {
-        if (string.IsNullOrWhiteSpace(rawPath)) return true;
-        string full;
-        try { full = Path.GetFullPath(rawPath).TrimEnd('\\'); }
-        catch { return true; }
+    internal static bool IsProtectedPath(string? path) => PathGuard.IsProtected(path);
 
-        if (full.Length <= 3) return true; // drive root like C:\
+    private static string TasksRoot => Path.Combine(PcEdge.Folder(Environment.SpecialFolder.Windows), "System32", "Tasks");
 
-        var usersRoot = "";
-        try
-        {
-            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (!string.IsNullOrWhiteSpace(profile))
-                usersRoot = Path.GetDirectoryName(profile.TrimEnd('\\')) ?? "";
-        }
-        catch { }
-
-        var protectedSet = new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            Environment.GetFolderPath(Environment.SpecialFolder.SystemX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages"),
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            usersRoot,
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
-            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Microsoft"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks", "Microsoft"),
-        };
-
-        foreach (var p in protectedSet)
-        {
-            if (!string.IsNullOrWhiteSpace(p) &&
-                full.Equals(Path.GetFullPath(p).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
+    /// <summary>The name Task Scheduler knows a task file by.</summary>
+    private static string TaskName(string file) => "\\" + Path.GetFullPath(file)[(TasksRoot.Length + 1)..];
 
     internal static bool IsAllowedTaskFilePath(string? rawPath)
     {
-        if (string.IsNullOrWhiteSpace(rawPath) || IsProtectedPath(rawPath)) return false;
+        if (string.IsNullOrWhiteSpace(rawPath) || !Path.IsPathFullyQualified(rawPath) || rawPath.StartsWith(@"\\", StringComparison.Ordinal)) return false;
         try
         {
-            var tasksRoot = Path.GetFullPath(
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks"))
-                .TrimEnd('\\') + "\\";
+            var tasksRoot = TasksRoot + "\\";
             var msTasksRoot = Path.GetFullPath(Path.Combine(tasksRoot, "Microsoft")).TrimEnd('\\') + "\\";
             var candidate = Path.GetFullPath(rawPath);
             if (!candidate.StartsWith(tasksRoot, StringComparison.OrdinalIgnoreCase))
@@ -1223,7 +1245,7 @@ internal static partial class CleanUninstaller
             return false;
         var rest = id["reg:".Length..];
         int c1 = rest.IndexOf(':');
-        int c2 = rest.LastIndexOf(':');
+        int c2 = c1 < 0 ? -1 : rest.IndexOf(':', c1 + 1);
         if (c1 <= 0 || c2 <= c1) return false;
 
         var hiveName = rest[..c1].Trim();
@@ -1307,6 +1329,7 @@ internal static partial class CleanUninstaller
     {
         if (id.StartsWith("reg:HKLM:", StringComparison.OrdinalIgnoreCase) ||
             id.StartsWith("regkey:HKLM:", StringComparison.OrdinalIgnoreCase) ||
+            id.StartsWith("switch:HKLM:", StringComparison.OrdinalIgnoreCase) ||
             id.StartsWith("task:", StringComparison.OrdinalIgnoreCase) ||
             kind.Equals("task", StringComparison.OrdinalIgnoreCase))
         {
@@ -1322,12 +1345,12 @@ internal static partial class CleanUninstaller
         if (string.IsNullOrWhiteSpace(path)) return false;
         foreach (var root in new[]
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks"),
+            PcEdge.Folder(Environment.SpecialFolder.ProgramFiles),
+            PcEdge.Folder(Environment.SpecialFolder.ProgramFilesX86),
+            PcEdge.Folder(Environment.SpecialFolder.CommonApplicationData),
+            PcEdge.Folder(Environment.SpecialFolder.CommonPrograms),
+            PcEdge.Folder(Environment.SpecialFolder.CommonDesktopDirectory),
+            Path.Combine(PcEdge.Folder(Environment.SpecialFolder.Windows), "System32", "Tasks"),
         })
         {
             if (!string.IsNullOrWhiteSpace(root))
@@ -1341,193 +1364,96 @@ internal static partial class CleanUninstaller
         return false;
     }
 
-    private static int ScoreMatch(
-        string name, string exePath, string exeDir, string publisherHint,
-        string dn, string loc, string icon, string uninst, string pub)
+    /// <summary>Whether the program a startup command names is certainly missing.</summary>
+    private static bool StartsNothing(string command)
     {
-        int score = 0;
-        var normTargetName = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(name));
-        var normDn = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(dn));
-        if (!string.IsNullOrEmpty(normTargetName) && normTargetName == normDn) score += 80;
-        else if (normTargetName.Length >= 4 && normDn.Length >= 4 && (normDn.Contains(normTargetName) || normTargetName.Contains(normDn))) score += 45;
+        var (program, _) = ParseCommandLine(command);
+        // Without quotes, only ".exe" shows where the path ends. If that is unclear, it may well start something.
+        return (command.TrimStart().StartsWith('"') || program.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) && IsMissing(program);
+    }
 
-        if (!string.IsNullOrWhiteSpace(exePath))
+    /// <summary>Whether a startup command runs the program itself or something in its folder.</summary>
+    private static bool CommandStartsIn(string command, string exe, string home)
+    {
+        var (program, _) = ParseCommandLine(command);
+        return (exe.Length > 0 && PathGuard.Same(program, exe)) || PathGuard.IsInside(program, home);
+    }
+
+    /// <summary>The names, normalised, under which this program may have left things: its own, and that of its own folder.</summary>
+    private static HashSet<string> NamesOf(UninstallTargetInfo target, string home)
+    {
+        var names = new HashSet<string>
         {
-            if (!string.IsNullOrWhiteSpace(icon) && exePath.Equals(icon, StringComparison.OrdinalIgnoreCase)) score += 90;
-            if (!string.IsNullOrWhiteSpace(loc) && exePath.StartsWith(loc.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) score += 70;
-            if (!string.IsNullOrWhiteSpace(exeDir) && !string.IsNullOrWhiteSpace(loc) && exeDir.Equals(loc.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) score += 70;
-        }
-        if (!string.IsNullOrWhiteSpace(publisherHint) && pub.Contains(publisherHint, StringComparison.OrdinalIgnoreCase)) score += 10;
-        if (string.IsNullOrWhiteSpace(uninst)) score -= 5;
-        return score;
+            ProgramScanner.NormalizeName(target.DisplayName),
+            ProgramScanner.NormalizeName(ProgramScanner.ShortName(target.DisplayName)),
+        };
+        if (home.Length > 0) names.Add(ProgramScanner.NormalizeName(Path.GetFileName(home)));
+        names.RemoveWhere(n => n.Length < 4 || GenericTokens.Contains(n));
+        return names;
     }
 
-    private static bool MatchesStartup(StartupEntryInfo s, UninstallTargetInfo t)
+    private static void ScanMatchingAppFolders(string rootDir, string label, string publisher, HashSet<string> names, Action<string, string> onHit)
     {
-        var cmd = Catalog.Expand(s.Command);
-        if (!string.IsNullOrWhiteSpace(t.ExePath) && cmd.Contains(t.ExePath, StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (!string.IsNullOrWhiteSpace(t.InstallLocation) && !IsProtectedPath(t.InstallLocation) &&
-            cmd.Contains(t.InstallLocation.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var normS = ProgramScanner.NormalizeName(s.Name);
-        var normApp = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(t.DisplayName));
-        return normS.Length >= 4 && normApp.Length >= 4 && normS == normApp;
-    }
-
-    private static bool ShortcutPointsToTarget(string lnkPath, UninstallTargetInfo t)
-    {
+        if (names.Count == 0 || !Directory.Exists(rootDir)) return;
         try
         {
-            var resolved = Catalog.ResolveShortcut(lnkPath);
-            if (string.IsNullOrWhiteSpace(resolved.Target)) return false;
-            var tgt = Catalog.Expand(resolved.Target);
-            if (!string.IsNullOrWhiteSpace(t.ExePath) && tgt.Equals(t.ExePath, StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (!string.IsNullOrWhiteSpace(t.InstallLocation) && !IsProtectedPath(t.InstallLocation) &&
-                tgt.StartsWith(t.InstallLocation.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        catch { }
-        return false;
-    }
-
-    private static List<string> ExtractSignificantTokens(string displayName, string installLocation)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var cleanName = ProgramScanner.StripVersionSuffix(displayName);
-        var normFull = ProgramScanner.NormalizeName(cleanName);
-        if (normFull.Length >= 4 && !GenericTokens.Contains(normFull)) set.Add(normFull);
-        if (cleanName.Trim().Length >= 4 && !GenericTokens.Contains(cleanName.Trim())) set.Add(cleanName.Trim());
-
-        if (!string.IsNullOrWhiteSpace(installLocation) && !IsProtectedPath(installLocation))
-        {
-            var dirName = Path.GetFileName(installLocation.TrimEnd('\\'));
-            if (!string.IsNullOrWhiteSpace(dirName) && dirName.Length >= 4 && !GenericTokens.Contains(dirName))
-                set.Add(dirName);
-        }
-        return set.ToList();
-    }
-
-    private static void ScanMatchingAppFolders(
-        string rootDir, string label, string displayName, string publisher,
-        IReadOnlyList<string> tokens, Action<string, string> onHit)
-    {
-        try
-        {
-            var normApp = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(displayName));
-            if (normApp.Length < 4 || GenericTokens.Contains(normApp)) return;
-
             foreach (var dir in Directory.EnumerateDirectories(rootDir))
             {
                 var leaf = Path.GetFileName(dir);
-                var normLeaf = ProgramScanner.NormalizeName(leaf);
-                if (normLeaf.Length < 4 || GenericTokens.Contains(normLeaf)) continue;
-
-                if (normLeaf == normApp || tokens.Any(t => ProgramScanner.NormalizeName(t) == normLeaf))
+                if (names.Contains(ProgramScanner.NormalizeName(leaf)))
                 {
                     onHit($"{label}: {leaf}", dir);
                     continue;
                 }
-
-                if (!string.IsNullOrWhiteSpace(publisher) &&
-                    ProgramScanner.NormalizeName(publisher) == normLeaf)
+                if (!IsPublisherName(leaf, publisher)) continue;
+                foreach (var sub in Directory.EnumerateDirectories(dir))
                 {
-                    foreach (var sub in Directory.EnumerateDirectories(dir))
-                    {
-                        var subLeaf = Path.GetFileName(sub);
-                        var normSub = ProgramScanner.NormalizeName(subLeaf);
-                        if (normSub == normApp || tokens.Any(t => ProgramScanner.NormalizeName(t) == normSub))
-                            onHit($"{label}: {leaf}\\{subLeaf}", sub);
-                    }
+                    var subLeaf = Path.GetFileName(sub);
+                    if (names.Contains(ProgramScanner.NormalizeName(subLeaf))) onHit($"{label}: {leaf}\\{subLeaf}", sub);
                 }
             }
         }
-        catch { }
+        catch (Exception ex) when (IsReadProblem(ex)) { }
     }
 
-    private static void ScanSoftwareRegistryKeys(
-        string displayName, string publisher, IReadOnlyList<string> tokens,
-        Action<string, string, string, bool> onHit)
+    private static bool IsPublisherName(string name, string publisher)
     {
-        var normApp = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(displayName));
-        if (normApp.Length < 4 || GenericTokens.Contains(normApp)) return;
+        var n = ProgramScanner.NormalizeName(name);
+        return n.Length >= 2 && (n == ProgramScanner.NormalizeName(publisher) || n == Ownership.Company(publisher));
+    }
 
-        var scopes = new[]
+    private static void ScanSoftwareRegistryKeys(string publisher, HashSet<string> names, Action<string, string, string, bool> onHit)
+    {
+        if (names.Count == 0) return;
+        foreach (var (hiveName, rootPath) in new[] { ("HKCU", "Software"), ("HKLM", "SOFTWARE"), ("HKLM", @"SOFTWARE\WOW6432Node") })
         {
-            (Registry.CurrentUser, "HKCU", "Software", false),
-            (Registry.LocalMachine, "HKLM", "SOFTWARE", true),
-            (Registry.LocalMachine, "HKLM", @"SOFTWARE\WOW6432Node", true),
-        };
-
-        foreach (var (hive, hiveName, rootPath, requiresAdmin) in scopes)
-        {
+            void Hit(string path, string name) => onHit($"regkey:{hiveName}:{path}", name, $@"{hiveName}\{path}", hiveName == "HKLM");
             try
             {
-                using var sw = hive.OpenSubKey(rootPath, writable: false);
+                using var sw = PcEdge.Hive(hiveName).OpenSubKey(rootPath, writable: false);
                 if (sw is null) continue;
                 foreach (var subName in sw.GetSubKeyNames())
                 {
                     if (ReservedRegistryRoots.Contains(subName)) continue;
-                    var normSub = ProgramScanner.NormalizeName(subName);
-                    if (normSub.Length < 4) continue;
-
-                    if (!GenericTokens.Contains(normSub) &&
-                        (normSub == normApp || tokens.Any(t => ProgramScanner.NormalizeName(t) == normSub)))
+                    if (names.Contains(ProgramScanner.NormalizeName(subName)))
                     {
-                        var regPath = $@"{rootPath}\{subName}";
-                        onHit($@"regkey:{hiveName}:{regPath}", $@"{hiveName}\{regPath}", $@"{hiveName}\{regPath}", requiresAdmin);
+                        Hit($@"{rootPath}\{subName}", subName);
                         continue;
                     }
-
-                    if (!string.IsNullOrWhiteSpace(publisher) && ProgramScanner.NormalizeName(publisher) == normSub)
-                    {
-                        try
-                        {
-                            using var pubKey = sw.OpenSubKey(subName, writable: false);
-                            if (pubKey is null) continue;
-                            foreach (var child in pubKey.GetSubKeyNames())
-                            {
-                                var normChild = ProgramScanner.NormalizeName(child);
-                                if (ReservedRegistryRoots.Contains(child) || GenericTokens.Contains(normChild)) continue;
-                                if (normChild == normApp)
-                                {
-                                    var regPath = $@"{rootPath}\{subName}\{child}";
-                                    onHit($@"regkey:{hiveName}:{regPath}", $@"{hiveName}\{regPath}", $@"{hiveName}\{regPath}", requiresAdmin);
-                                }
-                            }
-                        }
-                        catch { }
-                    }
+                    if (!IsPublisherName(subName, publisher)) continue;
+                    using var pubKey = sw.OpenSubKey(subName, writable: false);
+                    foreach (var child in pubKey?.GetSubKeyNames() ?? [])
+                        if (names.Contains(ProgramScanner.NormalizeName(child))) Hit($@"{rootPath}\{subName}\{child}", child);
                 }
             }
-            catch { }
+            catch (Exception ex) when (IsReadProblem(ex)) { }
         }
     }
 
-    private static void ScanScheduledTasks(
-        UninstallTargetInfo target,
-        bool appGone,
-        IReadOnlyList<string> appTokens,
-        Action<string, string, long, bool> onHit)
+    private static void ScanScheduledTasks(string installLoc, string exePath, Action<string, string, long, bool> onHit)
     {
-        var tasksRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "Tasks");
-        if (string.IsNullOrWhiteSpace(tasksRoot) || !Directory.Exists(tasksRoot)) return;
-
-        var normApp = ProgramScanner.NormalizeName(ProgramScanner.StripVersionSuffix(target.DisplayName));
-        bool hasNonGenericApp = (normApp.Length >= 4 && !GenericTokens.Contains(normApp)) || appTokens.Count > 0;
-        var installLoc = !string.IsNullOrWhiteSpace(target.InstallLocation) && !IsProtectedPath(target.InstallLocation)
-            ? NormalizeFullPath(target.InstallLocation)
-            : "";
-        var exePath = !string.IsNullOrWhiteSpace(target.ExePath) && !IsProtectedPath(target.ExePath)
-            ? NormalizeFullPath(target.ExePath)
-            : "";
-        bool exeIsGenericHost = !string.IsNullOrWhiteSpace(exePath) &&
-            GenericHostExes.Contains(Path.GetFileName(exePath));
-
-        if (!hasNonGenericApp && string.IsNullOrWhiteSpace(installLoc)) return;
-        if (string.IsNullOrWhiteSpace(installLoc) && (string.IsNullOrWhiteSpace(exePath) || exeIsGenericHost)) return;
+        var tasksRoot = TasksRoot;
+        if (!Directory.Exists(tasksRoot) || (installLoc.Length == 0 && exePath.Length == 0)) return;
 
         var msWinTasks = Path.Combine(tasksRoot, "Microsoft", "Windows");
         var pendingDirs = new Stack<string>();
@@ -1556,12 +1482,9 @@ internal static partial class CleanUninstaller
                     {
                         var fi = new FileInfo(file);
                         if (fi.Length is <= 0 or > 512 * 1024) continue;
-                        if (!TaskXmlReferencesTarget(file, exePath, exeIsGenericHost, installLoc)) continue;
+                        if (!TaskXmlReferencesTarget(file, exePath, installLoc, out bool dead)) continue;
 
-                        var relName = file.StartsWith(tasksRoot.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
-                            ? file[(tasksRoot.TrimEnd('\\').Length + 1)..]
-                            : Path.GetFileName(file);
-                        onHit(file, relName, fi.Length, appGone && (hasNonGenericApp || !string.IsNullOrWhiteSpace(installLoc)));
+                        onHit(file, file[(tasksRoot.Length + 1)..], fi.Length, dead);
                     }
                     catch { }
                 }
@@ -1570,8 +1493,10 @@ internal static partial class CleanUninstaller
         }
     }
 
-    private static bool TaskXmlReferencesTarget(string xmlFile, string exePath, bool exeIsGenericHost, string installLoc)
+    /// <param name="dead">Everything the task runs belongs to the program and is missing.</param>
+    private static bool TaskXmlReferencesTarget(string xmlFile, string exePath, string installLoc, out bool dead)
     {
+        bool Belongs(string file) => PathGuard.Same(file, exePath) || PathGuard.Same(file, installLoc) || PathGuard.IsInside(file, installLoc);
         var settings = new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,
@@ -1581,95 +1506,49 @@ internal static partial class CleanUninstaller
         using var reader = XmlReader.Create(fs, settings);
         var doc = XDocument.Load(reader);
 
-        foreach (var cmdEl in doc.Descendants().Where(e => e.Name.LocalName == "Command"))
-        {
-            var raw = (cmdEl.Value ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(raw)) continue;
-
-            var expanded = Catalog.Expand(raw).Trim().Trim('"');
-            if (!exeIsGenericHost && !string.IsNullOrWhiteSpace(exePath) &&
-                expanded.Equals(exePath, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(installLoc))
-            {
-                var prefix = installLoc.TrimEnd('\\') + "\\";
-                if (expanded.Equals(installLoc, StringComparison.OrdinalIgnoreCase) ||
-                    expanded.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
+        var runs = doc.Descendants().Where(e => e.Name.LocalName == "Command").Select(e => Catalog.Expand((e.Value ?? "").Trim()).Trim().Trim('"')).Where(c => c.Length > 0).ToList();
+        dead = runs.All(c => Belongs(c) && IsMissing(c)) && !doc.Descendants().Any(e => e.Name.LocalName == "ComHandler");
+        return runs.Any(Belongs);
     }
 
-    internal static void BackupRegistryTargets(IReadOnlyList<ResidueItem> items, string appName)
+    /// <summary>Exports every registry key the items touch. False if one export is missing or empty: then nothing may be removed.</summary>
+    internal static bool BackupRegistry(IReadOnlyList<ResidueItem> items, string appName, out string error)
     {
-        var regItems = items
-            .Where(i => i.Kind is "registry" || i.Id.StartsWith("reg:", StringComparison.OrdinalIgnoreCase) || i.Id.StartsWith("regkey:", StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (regItems.Count == 0) return;
+        error = "";
+        var keys = new List<string>();
+        foreach (var item in items)
+        {
+            if (!TryExtractHiveAndSubKey(item.Id, out var hiveName, out var subKey)) continue;
+            var full = $@"{hiveName}\{subKey}";
+            if (!keys.Contains(full, StringComparer.OrdinalIgnoreCase)) keys.Add(full);
+        }
+        if (keys.Count == 0) return true;
 
         try
         {
-            var dir = Path.Combine(Paths.LogsDir, "uninstall-backups");
-            Directory.CreateDirectory(dir);
-            var safe = Store.Slug(string.IsNullOrWhiteSpace(appName) ? "app" : appName);
-            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-            var file = Path.Combine(dir, $"{stamp}-{safe}.txt");
-            var sb = new StringBuilder();
-            sb.AppendLine($"# Backup log before Clean Uninstall of {appName} at {DateTime.Now:O}");
-            foreach (var r in regItems)
-                sb.AppendLine($"{r.Kind}\t{r.Path}");
-
-            var regExe = Catalog.OnPath("reg.exe") ?? Catalog.OnPath("reg") ?? "reg.exe";
-            var exportedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int regIndex = 0;
-
-            foreach (var item in regItems)
+            Directory.CreateDirectory(BackupDir);
+            var name = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..4]}-{Store.Slug(string.IsNullOrWhiteSpace(appName) ? "app" : appName)}";
+            var log = new StringBuilder($"# Registry backup before Clean Uninstall of {appName}, {DateTime.Now:O}\r\n# To undo, double-click the .reg files.\r\n");
+            for (int i = 0; i < keys.Count; i++)
             {
-                if (!TryExtractHiveAndSubKey(item.Id, out var hiveName, out var subKey)) continue;
-                var fullRegKey = $@"{hiveName}\{subKey}";
-                if (!exportedKeys.Add(fullRegKey)) continue;
-
-                try
+                using (var there = PcEdge.Hive(keys[i][..4]).OpenSubKey(keys[i][5..], writable: false))
+                    if (there is null) continue;   // nothing to lose
+                var file = Path.Combine(BackupDir, $"{name}-{i + 1:D2}.reg");
+                if (!PcEdge.ExportKey(keys[i], file) || !File.Exists(file) || new FileInfo(file).Length == 0)
                 {
-                    var rootHive = hiveName.Equals("HKLM", StringComparison.OrdinalIgnoreCase)
-                        ? Registry.LocalMachine
-                        : Registry.CurrentUser;
-                    using var probe = rootHive.OpenSubKey(subKey, writable: false);
-                    if (probe is null) continue;
-
-                    regIndex++;
-                    var regFile = Path.Combine(dir, $"{stamp}-{safe}-{regIndex:D2}.reg");
-                    var psi = new ProcessStartInfo(regExe)
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                    };
-                    psi.ArgumentList.Add("export");
-                    psi.ArgumentList.Add(fullRegKey);
-                    psi.ArgumentList.Add(regFile);
-                    psi.ArgumentList.Add("/y");
-
-                    using var proc = Process.Start(psi);
-                    if (proc is not null)
-                    {
-                        proc.WaitForExit(10000);
-                        sb.AppendLine($"export\t{fullRegKey}\t->\t{Path.GetFileName(regFile)}\t(exit={proc.ExitCode})");
-                    }
+                    error = "export failed: " + keys[i];
+                    return false;
                 }
-                catch { }
+                log.Append($"{keys[i]}\t->\t{Path.GetFileName(file)}\r\n");
             }
-
-            File.WriteAllText(file, sb.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(BackupDir, name + ".txt"), log.ToString(), new UTF8Encoding(false));
+            return true;
         }
-        catch { }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException || IsReadProblem(ex))
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     private static bool TryExtractHiveAndSubKey(string id, out string hiveName, out string subKey)
@@ -1680,7 +1559,7 @@ internal static partial class CleanUninstaller
         {
             var rest = id["reg:".Length..];
             int c1 = rest.IndexOf(':');
-            int c2 = rest.LastIndexOf(':');
+            int c2 = c1 < 0 ? -1 : rest.IndexOf(':', c1 + 1);
             if (c1 <= 0 || c2 <= c1) return false;
             hiveName = rest[..c1].ToUpperInvariant();
             subKey = rest[(c1 + 1)..c2];
@@ -1705,12 +1584,12 @@ internal static partial class CleanUninstaller
             // format: reg:<HIVE>:<SUBKEY>:<VALNAME>
             var rest = id["reg:".Length..];
             int c1 = rest.IndexOf(':');
-            int c2 = rest.LastIndexOf(':');
+            int c2 = c1 < 0 ? -1 : rest.IndexOf(':', c1 + 1);
             if (c1 <= 0 || c2 <= c1) return (false, "Invalid registry value id.");
             var hiveName = rest[..c1];
             var subPath = rest[(c1 + 1)..c2];
             var valName = rest[(c2 + 1)..];
-            var hive = hiveName.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : Registry.CurrentUser;
+            var hive = PcEdge.Hive(hiveName);
             using var key = hive.OpenSubKey(subPath, writable: true);
             if (key is null) return (true, "Registry key already absent.");
             key.DeleteValue(valName, throwOnMissingValue: false);
@@ -1736,7 +1615,7 @@ internal static partial class CleanUninstaller
             if (c1 <= 0) return (false, "Invalid registry key id.");
             var hiveName = rest[..c1];
             var subPath = rest[(c1 + 1)..];
-            var hive = hiveName.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : Registry.CurrentUser;
+            var hive = PcEdge.Hive(hiveName);
             hive.DeleteSubKeyTree(subPath, throwOnMissingSubKey: false);
             return (true, "Registry key deleted.");
         }
@@ -1750,26 +1629,10 @@ internal static partial class CleanUninstaller
         }
     }
 
-    private static long SafeDirSize(string dir)
-    {
-        long total = 0;
-        int files = 0;
-        try
-        {
-            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
-            {
-                try { total += new FileInfo(f).Length; } catch { }
-                if (++files > 4000) break;
-            }
-        }
-        catch { }
-        return total;
-    }
-
     private static string ExpandClean(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "";
-        return Catalog.Expand(raw).Trim().Trim('"');
+        return PathGuard.WithoutPrefix(Catalog.Expand(raw).Trim().Trim('"'));
     }
 
     private static string CleanExeFromIcon(string raw)
@@ -1781,18 +1644,6 @@ internal static partial class CleanUninstaller
         return s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? s : "";
     }
 
-    private static string InferAppFolder(string name, string exeDir)
-    {
-        if (string.IsNullOrWhiteSpace(exeDir) || IsProtectedPath(exeDir)) return "";
-        var leaf = Path.GetFileName(exeDir);
-        if (leaf is "bin" or "win64" or "x64" or "app")
-        {
-            var parent = Path.GetDirectoryName(exeDir) ?? "";
-            if (!string.IsNullOrWhiteSpace(parent) && !IsProtectedPath(parent)) return parent;
-        }
-        return exeDir;
-    }
-
     private static string FindLocalUninstallerExe(string folder)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return "";
@@ -1802,11 +1653,5 @@ internal static partial class CleanUninstaller
             return match ?? "";
         }
         catch { return ""; }
-    }
-
-    private static string NormalizeFullPath(string path)
-    {
-        try { return Path.GetFullPath(path).TrimEnd('\\'); }
-        catch { return path.Trim(); }
     }
 }

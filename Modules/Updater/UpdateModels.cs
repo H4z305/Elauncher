@@ -63,6 +63,9 @@ internal interface IUpdateSource
 
 internal static partial class UpdaterExec
 {
+    /// <summary>Told about each package manager started for an update, while "close background apps" is on.</summary>
+    internal static Action<Process>? ToolStarted;
+
     private static readonly TimeSpan ListTimeout = TimeSpan.FromSeconds(90);
 
     [GeneratedRegex(@"^\s*v?(\d+)", RegexOptions.CultureInvariant)]
@@ -257,6 +260,7 @@ internal static partial class UpdaterExec
             yield break;
         }
 
+        ToolStarted?.Invoke(proc);
         yield return new UpdateEvent("itemStart", source, itemId, $"Starting {itemId}...", Percent: 0, Stage: "downloading");
 
         using (proc)

@@ -4,14 +4,17 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using EmilyLauncher.Modules.Scanner;
 using EmilyLauncher.Modules.WuShield;
+using Windows.Management.Deployment;
 
 namespace EmilyLauncher.Core;
 
@@ -33,7 +36,8 @@ internal sealed record ElevatedCommand(
     string SnapshotTs,
     string PackageSource,
     IReadOnlyList<string> Ids,
-    string ManifestPath = "");
+    string ManifestPath = "",
+    string ManifestSha256 = "");
 
 internal static partial class Elevated
 {
@@ -53,6 +57,9 @@ internal static partial class Elevated
 
     [GeneratedRegex(@"^clean-[A-Za-z0-9\-_]{1,40}\.json$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeCleanManifestFileRegex();
+
+    [GeneratedRegex(@"^[A-Fa-f0-9]{64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Sha256Regex();
 
     public static bool IsValidId(string? value) =>
         !string.IsNullOrWhiteSpace(value) && SafeIdRegex().IsMatch(value);
@@ -295,11 +302,13 @@ internal static partial class Elevated
 
             case "clean-uninstall":
             {
-                string manifest = "";
+                string manifest = "", sha256 = "";
                 for (int i = 1; i < filtered.Count; i++)
                 {
                     if (string.Equals(filtered[i], "--manifest", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
                         manifest = filtered[++i];
+                    else if (string.Equals(filtered[i], "--sha256", StringComparison.OrdinalIgnoreCase) && i + 1 < filtered.Count)
+                        sha256 = filtered[++i];
                     else
                     {
                         error = $"Unknown or incomplete argument '{filtered[i]}'.";
@@ -311,7 +320,12 @@ internal static partial class Elevated
                     error = "Invalid or disallowed clean-uninstall manifest path.";
                     return false;
                 }
-                command = new ElevatedCommand(ElevatedVerb.CleanUninstall, jobId, "", false, "", "", Array.Empty<string>(), safeManifestPath);
+                if (!Sha256Regex().IsMatch(sha256))
+                {
+                    error = "clean-uninstall requires the SHA-256 of the approved list.";
+                    return false;
+                }
+                command = new ElevatedCommand(ElevatedVerb.CleanUninstall, jobId, "", false, "", "", Array.Empty<string>(), safeManifestPath, sha256);
                 return true;
             }
 
@@ -329,7 +343,7 @@ internal static partial class Elevated
             return 2;
         }
 
-        if (!IsAdministrator())
+        if (!PcEdge.IsAdmin())
         {
             TryWriteErrorToConsole("Elevation required: this command must run as administrator.");
             return 3;
@@ -366,7 +380,7 @@ internal static partial class Elevated
                 ElevatedVerb.WuApply => WuShieldModule.ApplyUpdatesElevated(cmd.Ids, msg => Emit("log", msg)),
                 ElevatedVerb.PkgUpdate => RunPkgUpdateElevated(cmd.PackageSource, cmd.Ids, msg => Emit("log", msg)),
                 ElevatedVerb.RestorePoint => CreateRestorePointElevated(msg => Emit("log", msg)),
-                ElevatedVerb.CleanUninstall => RunCleanUninstallElevated(cmd.ManifestPath, Emit),
+                ElevatedVerb.CleanUninstall => RunCleanUninstallElevated(cmd.ManifestPath, cmd.ManifestSha256, Emit),
                 _ => 2,
             };
 
@@ -387,14 +401,47 @@ internal static partial class Elevated
         return Path.Combine(Paths.JobsDir, $"{jobId}.ndjson");
     }
 
+    /// <summary>
+    /// Where a tool really is. Never looked up on PATH: any program of the user can put its own copy there, and the
+    /// helper would run it as administrator.
+    /// </summary>
+    internal static string? HelperTool(string name)
+    {
+        var system = PcEdge.Folder(Environment.SpecialFolder.System);
+        switch (name)
+        {
+            case "powershell":
+                return Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe");
+            case "reg" or "shutdown":
+                return Path.Combine(system, name + ".exe");
+            case "choco":
+                // The machine-wide variable can only be set by an administrator; the user's own is ignored.
+                var custom = Environment.GetEnvironmentVariable("ChocolateyInstall", EnvironmentVariableTarget.Machine);
+                return new[] { Path.Combine(PcEdge.Folder(Environment.SpecialFolder.CommonApplicationData), "chocolatey"), custom }
+                    .Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => Path.Combine(d!, "bin", "choco.exe")).FirstOrDefault(File.Exists);
+            case "winget":
+                // "winget" on PATH is an alias in the user's own folder. This is the program it stands for.
+                try
+                {
+                    var apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
+                    return new PackageManager().FindPackagesForUser("", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe")
+                        .Select(p => Path.Combine(p.InstalledPath, "winget.exe"))
+                        .FirstOrDefault(f => PathGuard.IsInside(f, apps) && File.Exists(f));
+                }
+                catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException) { return null; }
+            default:
+                return null;
+        }
+    }
+
     private static int RunPkgUpdateElevated(string source, IReadOnlyList<string> ids, Action<string> log)
     {
         if (source == "choco")
         {
-            var choco = Catalog.OnPath("choco");
+            var choco = HelperTool("choco");
             if (string.IsNullOrWhiteSpace(choco))
             {
-                log("Chocolatey (choco) not found on PATH.");
+                log("Chocolatey was not found in its usual folder.");
                 return 1;
             }
             int worst = 0;
@@ -415,10 +462,10 @@ internal static partial class Elevated
 
         if (source == "winget")
         {
-            var winget = Catalog.OnPath("winget");
+            var winget = HelperTool("winget");
             if (string.IsNullOrWhiteSpace(winget))
             {
-                log("winget not found on PATH.");
+                log("WinGet was not found among the installed Windows apps.");
                 return 1;
             }
             int worst = 0;
@@ -443,7 +490,26 @@ internal static partial class Elevated
         return 2;
     }
 
-    private static int RunToolStreaming(string exe, IReadOnlyList<string> args, Action<string> log)
+    // Windows sets these for each user. HTTP(S)_PROXY and NO_PROXY hold no path to anything that runs.
+    private static readonly HashSet<string> PerUser = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ALLUSERSPROFILE", "APPDATA", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH",
+        "LOCALAPPDATA", "LOGONSERVER", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC", "SESSIONNAME", "SystemDrive", "SystemRoot",
+        "TEMP", "TMP", "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE", "USERNAME", "USERPROFILE", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+    };
+
+    /// <summary>
+    /// Variables can say where a tool loads code from (PATH, PSModulePath, ChocolateyInstall). A tool that runs as administrator
+    /// gets those of the machine, which only an administrator can set, and not what the user or a program of theirs added.
+    /// </summary>
+    internal static void UseMachineVariables(IDictionary<string, string?> variables)
+    {
+        foreach (var name in variables.Keys.Where(n => !PerUser.Contains(n)).ToList()) variables.Remove(name);
+        foreach (System.Collections.DictionaryEntry v in Environment.GetEnvironmentVariables(EnvironmentVariableTarget.Machine))
+            if (!PerUser.Contains((string)v.Key)) variables[(string)v.Key] = (string?)v.Value;
+    }
+
+    internal static int RunToolStreaming(string exe, IReadOnlyList<string> args, Action<string> log)
     {
         var psi = new ProcessStartInfo(exe)
         {
@@ -455,6 +521,7 @@ internal static partial class Elevated
             StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        UseMachineVariables(psi.Environment);
 
         using var p = Process.Start(psi);
         if (p is null) return 1;
@@ -517,7 +584,7 @@ internal static partial class Elevated
 
     private static int CreateRestorePointElevated(Action<string> log)
     {
-        var ps = Catalog.OnPath("powershell.exe") ?? Catalog.OnPath("powershell") ?? "powershell.exe";
+        var ps = HelperTool("powershell")!;
         log("Creating System Restore Point (Checkpoint-Computer)...");
         var script = "Checkpoint-Computer -Description 'Elauncher pre-update' -RestorePointType 'APPLICATION_INSTALL' -ErrorAction Stop";
         int code = RunToolStreaming(ps, new[] { "-NoProfile", "-NonInteractive", "-Command", script }, log);
@@ -526,7 +593,7 @@ internal static partial class Elevated
         return code == 0 ? 0 : 1;
     }
 
-    private static int RunCleanUninstallElevated(string manifestPath, Action<string, string, bool?, object?> emit)
+    private static int RunCleanUninstallElevated(string manifestPath, string sha256, Action<string, string, bool?, object?> emit)
     {
         if (!IsValidCleanManifestPath(manifestPath, out var safePath))
         {
@@ -542,7 +609,14 @@ internal static partial class Elevated
         CleanManifest? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize<CleanManifest>(File.ReadAllText(safePath, Encoding.UTF8), NdjsonOptions);
+            // Read once: what is checked is what is used. The file lies where other programs can change it.
+            var bytes = File.ReadAllBytes(safePath);
+            if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                emit("error", "The list changed after it was approved, so nothing was removed.", false, null);
+                return 1;
+            }
+            manifest = JsonSerializer.Deserialize<CleanManifest>(bytes, NdjsonOptions);
         }
         catch (Exception ex)
         {
@@ -559,12 +633,16 @@ internal static partial class Elevated
         var asResidues = manifest.Items
             .Select(i => new ResidueItem(i.Id, i.Kind, i.Label, i.Path, 0, true, true))
             .ToList();
-        CleanUninstaller.BackupRegistryTargets(asResidues, manifest.AppName);
+        if (!CleanUninstaller.BackupRegistry(asResidues, manifest.AppName, out var backupError))
+        {
+            emit("error", "The backup could not be written, so nothing was removed. " + backupError, false, null);
+            return 1;
+        }
 
         bool allOk = true;
         foreach (var item in manifest.Items)
         {
-            var outcome = CleanUninstaller.ExecuteCleanItemElevated(item);
+            var outcome = CleanUninstaller.ExecuteCleanItemElevated(item, manifest.AppName);
             emit("outcome", outcome.Message, outcome.Ok, outcome);
             if (!outcome.Ok) allOk = false;
         }

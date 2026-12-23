@@ -13,7 +13,7 @@ public sealed record UpdateInfo(string Version, string Url, string Sha256, strin
 
 /// <summary>
 /// Update feed = a small JSON file (local path or https:// URL) or GitHub Releases API payload:
-///   { "version": "2.1.0", "url": "Elauncher-Setup-2.1.0.exe", "sha256": "…", "notes": "…" }
+///   { "version": "2.1.1", "url": "Elauncher-Setup-2.1.1.exe", "sha256": "…", "notes": "…" }
 /// "url" may be relative to the feed. The installer is verified against sha256 before it ever runs.
 /// </summary>
 internal static class Updater
@@ -29,8 +29,12 @@ internal static class Updater
     public static string LocalFeedPath =>
         Path.Combine(AppContext.BaseDirectory, "..", "releases", "latest.json");
 
-    public static string DefaultFeed =>
-        File.Exists(LocalFeedPath) ? LocalFeedPath : GitHubLatestFeedUrl;
+#if DEBUG
+    public static string DefaultFeed => File.Exists(LocalFeedPath) ? LocalFeedPath : GitHubLatestFeedUrl;
+#else
+    // Next to an installed copy, any program of the user could put a file there.
+    public static string DefaultFeed => GitHubLatestFeedUrl;
+#endif
 
     public static Version Current =>
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
@@ -47,7 +51,7 @@ internal static class Updater
         return c;
     }
 
-    /// <summary>Where the feed lives: user setting, else ELAUNCHER_FEED, else local releases/latest.json (dev layout), else GitHub Releases.</summary>
+    /// <summary>Where the feed lives: user setting, else ELAUNCHER_FEED, else (debug builds only) local releases/latest.json, else GitHub Releases.</summary>
     public static string ResolveFeed(string configured)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return Environment.ExpandEnvironmentVariables(configured.Trim());
@@ -59,6 +63,10 @@ internal static class Updater
 
     private static bool IsUrl(string s) =>
         s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Over plain http, anyone on the way could change the address, the hash and the installer together.</summary>
+    internal const string NeedsHttps = "Updates are only loaded over https.";
+    private static bool IsPlainHttp(string s) => s.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
     public static bool TryParseVersion(string s, out Version v)
     {
@@ -118,12 +126,14 @@ internal static class Updater
                 ? new Uri(new Uri(feedBase), url).ToString()
                 : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(feedBase)) ?? "", url));
         }
+        if (IsPlainHttp(url)) return (null, NeedsHttps);
         return (new UpdateInfo(version, url, sha, notes), "");
     }
 
     /// <summary>Returns the feed's release (whether or not it's newer) or null with an error message.</summary>
     public static async Task<(UpdateInfo? Info, string Error)> Fetch(string feed)
     {
+        if (IsPlainHttp(feed)) return (null, NeedsHttps);
         try
         {
             string json;
@@ -153,6 +163,7 @@ internal static class Updater
     /// <summary>Copies/downloads the installer to a temp file and verifies its SHA-256.</summary>
     public static async Task<(string? Path, string Error)> Download(UpdateInfo info)
     {
+        if (IsPlainHttp(info.Url)) return (null, NeedsHttps);
         try
         {
             var tmp = Path.Combine(Path.GetTempPath(), "Elauncher-Setup-" + info.Version + ".exe");

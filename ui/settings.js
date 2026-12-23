@@ -234,7 +234,7 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.1.0")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.1.1")}</span>
           <div class="settings-nav-links">
             <button type="button" class="btn small" id="set-nav-fb">${esc(t("Feedback", "ملاحظات"))}</button>
             <button type="button" class="btn small" id="set-nav-star">${esc(t("★ Star", "★ نجمة"))}</button>
@@ -666,7 +666,7 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.1.0")}</b><small id="up-status">${esc(upLine)}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.1.1")}</b><small id="up-status">${esc(upLine)}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
           <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>
@@ -684,8 +684,8 @@
       <div class="setgroup">${esc(t("Setup Updater", "محدّث النظام"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Ask before restarting after updates", "اسألني قبل إعادة التشغيل بعد التحديث"))}</b><small>${esc(t("Hold installer auto-restarts while updating all apps and prompt whether to restart or keep working.", "منع المثبتات من إعادة تشغيل الجهاز تلقائياً أثناء تحديث البرامج وسؤالك قبل إعادة التشغيل."))}</small></div>
         <input type="checkbox" id="set-up-noreboot" ${s.updater.preventAutoRestart !== false ? "checked" : ""}></div>
-      <div class="set"><div class="lbl"><b>${esc(t("Close apps opened by installers", "إغلاق التطبيقات التي تفتحها المثبتات"))}</b><small>${esc(t("Automatically closes app windows and tray pop-ups launched by installers right after updating.", "يغلق تلقائياً النوافذ والتطبيقات التي تفتحها المثبتات بعد كل تحديث."))}</small></div>
-        <input type="checkbox" id="set-up-nolaunch" ${s.updater.preventAutoLaunch !== false ? "checked" : ""}></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Close background apps that installers start", "إغلاق تطبيقات الخلفية التي تشغّلها المثبتات"))}</b><small>${esc(t("Off by default. Asks apps that an update started without a window, such as tray apps, to close. Apps with a window and apps you started stay open, and nothing is closed by force.", "متوقف افتراضياً. يطلب من التطبيقات التي شغّلها التحديث دون نافذة، كتطبيقات شريط النظام، أن تُغلق. أما ما له نافذة وما شغّلته أنت فيبقى مفتوحاً، ولا يُغلق شيء بالقوة."))}</small></div>
+        <input type="checkbox" id="set-up-nolaunch" ${s.updater.preventAutoLaunch === true ? "checked" : ""}></div>
       <div class="set"><div class="lbl"><b>${esc(t("Never-update blocklist", "قائمة الحظر (عدم التحديث أبداً)"))}</b><small>${esc(t("Packages matching these rules are skipped automatically during Update all.", "تُتخطى الحزم المطابقة تلقائياً عند تحديث الكل."))}</small></div>
         <div class="up-bl-form">
           <input class="in" id="set-up-bl-in" type="text" placeholder="${esc(t("e.g. onedrive", "مثال: onedrive"))}">

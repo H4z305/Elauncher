@@ -6,18 +6,19 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 
 ---
 
-## Quick Status (`v2.1.0`)
+## Quick Status (`v2.1.1`)
 
 - **Target framework:** `net10.0-windows10.0.19041.0` (`UseWPF`, x64/portable per-user install under `%LOCALAPPDATA%\Programs\Elauncher\`)
 - **App data:** `%APPDATA%\Elauncher\` (`config.json` v2 schema, DPAPI `secrets.bin`, `backups\`, `logs\`, `packs\`, `wushield\`, `organise-undo.json`; overrideable via `ELAUNCHER_DATA`)
 - **Local state:** `%LOCALAPPDATA%\Elauncher\` (`Shortcuts\`, `Notes\`, `jobs\`, `icons\`, `webview\`)
-- **Latest shipped features through `v2.1.0`:**
+- **Latest shipped features through `v2.1.1`:**
+  - `v2.1.1` is a safety release: Clean Uninstall offers only what belongs to the program, and updates no longer close the user's programs. Release notes: `docs/releases/2.1.1.md`
   - Resting in the tray (`docs/memory.md`), complete Arabic UI (`ui/ar.js`), theme-aware window backdrop, live Kinlink tile, and a working workspace builder. Release notes: `docs/releases/2.1.0.md`
   - Taskbar-visible main window + minimize-to-tray default + contextual Spotlight pin (`hideOnBlur` mode)
   - Inline calculator & currency converter (`Core\CurrencyRates.cs`)
-  - Setup Updater (`winget`, `choco`, `npm`, `pnpm`, `rustup`, `cargo`, `uv`, `pip`, `scoop`, `Windows Update`) + Startup Apps manager + Installer Auto-Launch Guard + RestartGuard (`Core\RestartGuard.cs`) + `onedrive`/`python` default blocklist
-  - Built-in Clean Uninstaller (`Modules\Scanner\CleanUninstaller.cs`) across Win32, MSI, Inno Setup, Microsoft Store/AppX (`Remove-AppxPackage`), WinGet, and Portable apps, plus allowlisted UAC cleanup (`--elevated clean-uninstall`) with automatic `.reg` backups + Recycle Bin deletion and post-uninstall Scan PC auto-refresh
-  - Program Scanner (7 sources: Start Menu, Registry, AppX, WinGet, Games, CLI PATH, Repos) + privacy-gated AI Organizer (opaque `item-N` keys, path/URL/username sanitization) + Windows Update Shield + Feedback modal (`Core\GithubLinks.cs`) + `SHA256SUMS.txt` release integrity verification
+  - Setup Updater (`winget`, `choco`, `npm`, `pnpm`, `rustup`, `cargo`, `uv`, `pip`, `scoop`, `Windows Update`) + Startup Apps manager + optional closing of background apps started by installers (`InstallerApps.cs`, off by default) + RestartGuard (`Core\RestartGuard.cs`) + `onedrive`/`python` default blocklist
+  - Built-in Clean Uninstaller (`Modules\Scanner\CleanUninstaller.cs`) across Win32, MSI, Inno Setup, Microsoft Store/AppX (`Remove-AppxPackage`), WinGet, and Portable apps, plus allowlisted UAC cleanup (`--elevated clean-uninstall`, bound to the SHA-256 of the approved list) with `.reg` and task backups + Recycle Bin deletion and post-uninstall Scan PC auto-refresh
+  - Program Scanner (7 sources: Start Menu, Registry, AppX, WinGet, Games, CLI PATH, Repos) + privacy-gated AI Organizer (opaque `item-N` keys, fields with paths or addresses dropped, username removed) + Windows Update Shield + Feedback modal (`Core\GithubLinks.cs`) + `SHA256SUMS.txt`
 
 ---
 
@@ -35,13 +36,15 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 - `Paths.cs` — canonical `ELAUNCHER_DATA`, `AppData`, `LocalAppData`, `logs`, `jobs`, `secrets.bin` paths
 - `ModuleHost.cs` — async module router (`IAsyncModule` / `ILauncherModule`)
 - `Elevated.cs` & `Elevation.cs` — allowlisted UAC helper (`WuShieldSet`, `WuShieldRestore`, `WuApply`, `PkgUpdate`, `RestorePoint`, `CleanUninstall`) with strict regex & path guards + NDJSON job logs
+- `PathGuard.cs` — the one guard for every path that may be removed (app and administrator helper). `RecycleBin.cs` — refuses what the bin would not keep, stops if Windows would delete for good, never shows a window. `FolderContents.cs` — how many files a folder still holds. `PcEdge.cs` — the registry, folders, Recycle Bin, UAC start and scheduler behind replaceable functions, for tests
+- `CatalogImport.cs` — what an imported catalog may never change (update address, packs, AI endpoints, program paths)
 - `Packs.cs` & `EditionKey.cs` — SHA-256-verified declarative pack loader and optional edition branding key
 - `Secrets.cs` — Windows DPAPI (`DataProtectionScope.CurrentUser`) API key store (`secrets.bin`)
 - `RestartGuard.cs` — aborts unwanted pending Windows shutdowns triggered by installers when enabled
 - `CurrencyRates.cs`, `GithubLinks.cs`, `KeymapHelper.cs`, `Onboard.cs`, `ProfileBundle.cs`
 
 ### `Modules/`
-- `Scanner/` — `ProgramScanner.cs`, `Categorizer.cs`, `CleanUninstaller.cs`, `Sources\` (`AppxSource`, `CliPathSource`, `GamesSource`, `RegistryUninstallSource`, `ReposSource`, `StartMenuSource`, `WingetSource`)
+- `Scanner/` — `ProgramScanner.cs`, `Categorizer.cs`, `CleanUninstaller.cs`, `Ownership.cs` (does this folder or key belong to the program?), `StartupSwitch.cs` (Task Manager's on/off switch), `Sources\` (`AppxSource`, `CliPathSource`, `GamesSource`, `RegistryUninstallSource`, `ReposSource`, `StartMenuSource`, `WingetSource`)
 - `Updater/` — `SetupUpdater.cs`, `TopgradeRunner.cs`, `UpdateModels.cs`, `Sources\` (`Cargo`, `Choco`, `Npm`, `Pip`, `Pnpm`, `Rustup`, `Scoop`, `Uv`, `WindowsUpdate`, `Winget`)
 - `Ai/` — `AiHub.cs`, `Organizer.cs`, `Providers\` (`Cli`, `Ollama`, `OpenAiCompatible`, `Pack`)
 - `WuShield/` — `WuShield.cs` (edition-aware Windows Update policies + snapshots + `.reg` revert)
@@ -56,7 +59,7 @@ Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
 - `themes.js`, `settings.js`, `scanner.js`, `uninstall.js`, `updates.js`, `wushield.js`, `organize.js`, `ai.js`, `apps.js`, `services.js`, `wizard.js`, `kinlink.js`, `style.css`
 
 ### `tests/` & `tools/`
-- `tests/EmilyLauncher.Tests/` — 160+ xUnit tests (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
+- `tests/EmilyLauncher.Tests/` — 370+ xUnit tests. `FakePc.cs` is a pretend PC (own folders, private registry hive, recorder for the Recycle Bin); `NothingReal.cs` blocks real elevation, uninstallers, recycling, task removal and shutdown calls in every test (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
 - `tools/verify-v2.ps1` — canonical 9-stage release & CI gate
 - `tools/measure-memory.ps1` — RAM, reserved memory, CPU and hotkey time of an isolated copy; `-Gate` is stage 9. Results and what was tried: `docs/memory.md`
 - `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes). It talks to `tests/fixtures/kl-stub.mjs`, never to an installed Kinlink; `--engine <kl.exe>` runs the workspace builder part against a real engine
@@ -70,14 +73,16 @@ Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
 Do not weaken any of these:
 
 1. **Zero Shell Interpolation:** Always pass `ProcessStartInfo.ArgumentList` with full System32 paths where appropriate (`sc.exe`, `schtasks.exe`). Never assemble shell strings from user or package input.
-2. **Allowlisted UAC (`Core/Elevated.cs`):** Every `--elevated` verb must validate IDs/paths with strict allowlists and regexes. Non-admin direct invocation must exit cleanly (`2` bad args, `3` not admin). `clean-uninstall` only accepts manifests inside `Paths.JobsDir` matching `clean-*.json` and strictly guards protected directories and registry roots (`IsProtectedPath`, `IsAllowedRegistryKeyId`, `IsAllowedRegistryValueId`, `IsAllowedTaskFilePath`).
+2. **Allowlisted UAC (`Core/Elevated.cs`):** Every `--elevated` verb must validate IDs/paths with strict allowlists and regexes. Non-admin direct invocation must exit cleanly (`2` bad args, `3` not admin). `clean-uninstall` only accepts manifests inside `Paths.JobsDir` matching `clean-*.json`, only with the `--sha256` of the exact approved bytes, and removes only what `PathGuard.HelperMayRemoveFolder` and the registry and task allowlists permit. Tools it starts come from `Elevated.HelperTool`, never from PATH.
 3. **Resilient PowerShell Execution:** Non-terminating PowerShell cmdlet failures (such as `Remove-AppxPackage`) exit `0` unless wrapped with `-ErrorAction Stop` and `exit 1`. Keep that guard whenever running PowerShell commands programmatically.
 4. **AI Privacy Gate (`Modules/Ai/Organizer.cs` & `ProgramScanner.cs`):** Never send local filesystem paths, drive letters (`C:\`), usernames, URLs, or secrets to external AI providers. Keep `Organizer.SanitizeField` + opaque surrogate keys (`item-N`) + `SerializeSafePrompt` intact.
 5. **UI Syntax & Contrast:** Every edit to `ui/*.js` must pass `node --check`. Keep Arabic (`language === "ar"`) RTL clean with **Western digits `0-9` only**, and ensure any UI theme token changes pass `node tools\contrast-check.mjs`.
 6. **Non-Blocking Saves:** `MainWindow` UI updates can come from background threads; mutate/save config cleanly via Dispatcher / `SaveCatalog`.
 7. **Live State Safety:** Isolated tests and CDP smoke scripts MUST override `ELAUNCHER_DATA` to a temporary directory — never mutate `%APPDATA%\Elauncher\config.json` or `secrets.bin` during verification.
 
-8. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden. If the page's process ends or it stops answering, `ReplacePage` starts a new one at once and delivers what was posted meanwhile, so a new page must work from `init` alone.
+8. **Never Remove or Close What Is Not Certain:** Clean Uninstall offers a folder only if `Ownership` can tie it to the program, says what it left alone, ticks nothing while the program is installed, and never ticks AppData, a folder that still holds a file, or a link, startup entry or task that still opens something. Removal stops and shows the new list if anything differs from the list the user saw. After an uninstall it keeps the original target and never searches again. A failed backup stops the removal. The page sends item IDs only; the host checks them against its own last scan. During updates only windowless processes descending from the package manager are asked to close, never by force. New cases go into `CleanUninstallSafetyTests.cs` first.
+
+9. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden. If the page's process ends or it stops answering, `ReplacePage` starts a new one at once and delivers what was posted meanwhile, so a new page must work from `init` alone.
 
 ---
 

@@ -677,6 +677,10 @@ public partial class MainWindow : Window
                 case "exportProfile": ExportProfile(); break;
                 case "importProfile": ImportProfile(); break;
                 case "openBackups": Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Store.BackupDir}\"") { UseShellExecute = true })?.Dispose(); break;
+                case "openUninstallBackups":
+                    Directory.CreateDirectory(Modules.Scanner.CleanUninstaller.BackupDir);
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Modules.Scanner.CleanUninstaller.BackupDir}\"") { UseShellExecute = true })?.Dispose();
+                    break;
                 case "openLogsDir":
                     Directory.CreateDirectory(Paths.LogsDir);
                     Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Paths.LogsDir}\"") { UseShellExecute = true })?.Dispose();
@@ -907,6 +911,7 @@ public partial class MainWindow : Window
         var old = _cfg.Settings;
         var ns = incoming.Settings ?? new Settings();
         // geometry belongs to the host, not the UI
+        CatalogImport.KeepTrust(ns, old);
         ns.X = old.X; ns.Y = old.Y; ns.W = old.W; ns.H = old.H;
         ns.Theme ??= new ThemeSettings();
         if (ns.Theme.Backdrop is "mica" or "acrylic" or "solid") ns.Backdrop = ns.Theme.Backdrop;
@@ -1523,7 +1528,7 @@ public partial class MainWindow : Window
             Post("meta", new { config = _cfg });
             _ = RefreshIconsAndRepair();
         }
-        else if (module == "updater" && verb is "apply" or "blocklistAdd" or "blocklistRemove" or "blocklistAddMany" or "setSource" or "setCadence" or "setPreventAutoRestart" or "setPreventAutoLaunch")
+        else if (module == "updater" && verb is "apply" or "blocklistAdd" or "blocklistRemove" or "blocklistAddMany" or "setSource" or "setCadence" or "setPreventAutoRestart" or "setPreventAutoLaunch" or "autoCloseNoticeSeen")
         {
             SaveCatalog();
             if (verb == "apply")
@@ -1585,8 +1590,9 @@ public partial class MainWindow : Window
         }
         if (id == "wushield:apply")
         {
-            var res = await _modules.Route("wushield", "apply", default);
-            Post("mod:wushield", new { seq = 0, verb = "apply", data = res });
+            // Shows what is pending. Nothing is installed until the user picks it there.
+            Summon();
+            Post("openView", new { view = "updates", scan = true });
             return;
         }
         var (ok, msg) = await SysActions.Run(id);
@@ -1875,7 +1881,7 @@ public partial class MainWindow : Window
             if (dlg.ShowDialog(this) != true) return;
             var imported = JsonSerializer.Deserialize<Config>(File.ReadAllText(dlg.FileName), Store.Json);
             if (imported is null || imported.Apps is null) { Post("toast", new { kind = "err", text = "That file isn't a launcher catalog." }); return; }
-            Post("imported", new { config = imported, name = Path.GetFileName(dlg.FileName) });
+            Post("imported", new { config = CatalogImport.ForThisPc(imported, _cfg), name = Path.GetFileName(dlg.FileName) });
         }
         catch (Exception ex) { Post("toast", new { kind = "err", text = "Import failed: " + ex.Message }); }
         finally { _modal = false; Activate(); }

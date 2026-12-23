@@ -97,43 +97,24 @@ internal static partial class Organizer
         "conhost.exe", "rundll32.exe", "msiexec.exe", "wscript.exe", "cscript.exe",
     };
 
-    [GeneratedRegex(@"https?://[^\s,;""']+", RegexOptions.IgnoreCase)]
-    private static partial Regex UrlRegex();
+    /// <summary>A path, a web or mail address, or a %VARIABLE%. Where one ends is guesswork ("C:\Users\Alice Example\Private Papers"),
+    /// so a field that holds one is dropped as a whole.</summary>
+    [GeneratedRegex(@"[A-Za-z]:[\\/]|\\|(?:^|[\s(/])(?:Users|home)/|\w+://|www\.|[^\s@]+@[^\s@]+\.[^\s@]+|%[A-Za-z0-9_()]+%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PathOrAddressRegex();
 
-    [GeneratedRegex(@"[A-Za-z]:[\\/][^\s,;""']*")]
-    private static partial Regex DrivePathRegex();
+    internal static bool HoldsPathOrAddress(string text) => PathOrAddressRegex().IsMatch(text);
 
-    [GeneratedRegex(@"\\\\[^\s,;""']+")]
-    private static partial Regex UncPathRegex();
-
-    [GeneratedRegex(@"(?:[\\/]|^)Users[\\/][^\\/\s,;""']+", RegexOptions.IgnoreCase)]
-    private static partial Regex UsersSegmentRegex();
-
-    [GeneratedRegex(@"(?:[\\/]|^)home[\\/][^\\/\s,;""']+", RegexOptions.IgnoreCase)]
-    private static partial Regex HomeSegmentRegex();
-
-    [GeneratedRegex(@"%[A-Za-z0-9_]+%")]
-    private static partial Regex EnvVarRegex();
+    /// <summary>The user name as a word of its own; "john_backup" counts too.</summary>
+    private static Regex UserNameRegex(string user) => new($@"(?<![\p{{L}}\p{{Nd}}]){Regex.Escape(user)}(?![\p{{L}}\p{{Nd}}])", RegexOptions.IgnoreCase);
 
     public static string SanitizeField(string? value, string? username = null)
     {
-        if (string.IsNullOrWhiteSpace(value)) return "";
+        if (string.IsNullOrWhiteSpace(value) || PathOrAddressRegex().IsMatch(value)) return "";
         var s = value.Trim();
-        s = UrlRegex().Replace(s, "");
-        s = DrivePathRegex().Replace(s, "");
-        s = UncPathRegex().Replace(s, "");
-        s = UsersSegmentRegex().Replace(s, "");
-        s = HomeSegmentRegex().Replace(s, "");
-        s = EnvVarRegex().Replace(s, "");
-
         var user = string.IsNullOrWhiteSpace(username) ? Environment.UserName : username.Trim();
-        if (user.Length >= 2)
-            s = Regex.Replace(s, $@"\b{Regex.Escape(user)}\b", "", RegexOptions.IgnoreCase);
-
-        // Strip any residual path separators or :/-style fragments left when DrivePathRegex stops at spaces.
-        s = s.Replace(":\\", " ").Replace(":/", " ").Replace('\\', ' ').Replace('/', ' ');
-        s = Regex.Replace(s, @"\s{2,}", " ").Trim(' ', '-', '|', ':');
-        return s;
+        if (user.Length >= 2) s = UserNameRegex(user).Replace(s, "");
+        s = s.Replace('/', ' ');
+        return Regex.Replace(s, @"\s{2,}", " ").Trim(' ', '-', '_', '|', ':');
     }
 
     public static bool ContainsSensitiveToken(string text, string? username = null)
@@ -148,7 +129,7 @@ internal static partial class Organizer
             return true;
 
         var user = string.IsNullOrWhiteSpace(username) ? Environment.UserName : username.Trim();
-        if (user.Length >= 2 && Regex.IsMatch(text, $@"\b{Regex.Escape(user)}\b", RegexOptions.IgnoreCase))
+        if (user.Length >= 2 && UserNameRegex(user).IsMatch(text))
             return true;
 
         return false;

@@ -141,6 +141,7 @@
         <small>${esc(s.latestSnapshot ? t(`Snapshot ${s.latestSnapshot} available (+ standalone .reg backup).`, `تتوفر لقطة ${s.latestSnapshot} للاستعادة.`) : t("Removes launcher-owned policy values and sets wuauserv to Manual.", "يزيل قيم السياسات المملوكة للمشغّل فقط دون المساس بالبقية."))}</small>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
           ${s.latestSnapshot ? `<button type="button" class="btn small" id="wu-restore" data-snap="${esc(s.latestSnapshot)}" ${wuState.busy ? "disabled" : ""}>${esc(t("Restore previous", "استعادة اللقطة"))}</button>` : ""}
+          ${s.originalSnapshot ? `<button type="button" class="btn small" id="wu-original" data-snap="${esc(s.originalSnapshot)}" ${wuState.busy ? "disabled" : ""}>${esc(t("Restore my original settings", "استعادة إعداداتي الأصلية"))}</button>` : ""}
           <button type="button" class="btn small" data-wu-set="default" ${wuState.busy ? "disabled" : ""}>${esc(t("Windows Default", "افتراضي Windows"))}</button>
         </div>
       </div>
@@ -239,8 +240,7 @@
       b.onclick = () => confirmSetMode(b.dataset.wuSet);
     });
 
-    const rest = root.querySelector("#wu-restore");
-    if (rest) {
+    for (const rest of root.querySelectorAll("#wu-restore, #wu-original")) {
       rest.onclick = () => {
         const snap = rest.dataset.snap;
         EL.confirmModal(t("Restore WU snapshot?", "استعادة لقطة تحديث Windows؟"), t(`Restores launcher-owned values from snapshot ${snap}.`, `استعادة القيم من اللقطة ${snap}.`), t("Restore (UAC)", "استعادة (UAC)"), () => {
@@ -255,7 +255,7 @@
     const applyNow = root.querySelector("#wu-apply-now");
     if (applyNow) {
       applyNow.onclick = () => {
-        EL.confirmModal(t("Check & install Windows updates?", "فحص وتثبيت تحديثات Windows؟"), t("Searches, downloads, and installs pending Windows updates via UAC. Will never reboot automatically.", "يبحث ويثبت التحديثات عبر UAC دون إعادة تشغيل تلقائية."), t("Run (UAC)", "تشغيل (UAC)"), () => {
+        EL.confirmModal(t("Check & install Windows updates?", "فحص وتثبيت تحديثات Windows؟"), t("Searches for, downloads and installs every pending Windows update, drivers included. Will never reboot automatically. To choose single updates, use the Updates page.", "يبحث عن كل تحديثات Windows المعلّقة وينزّلها ويثبّتها، ومنها التعريفات، دون إعادة تشغيل تلقائية. لاختيار تحديثات بعينها استخدم صفحة التحديثات."), t("Run (UAC)", "تشغيل (UAC)"), () => {
           wuState.busy = true;
           wuState.logs = [];
           openModal();

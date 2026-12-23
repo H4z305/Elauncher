@@ -141,7 +141,8 @@ public sealed record PackConsentInfo(
     string Sha256,
     Dictionary<string, string> Vars,
     List<string> Commands,
-    List<string> PathsAndTargets);
+    List<string> PathsAndTargets,
+    List<string> Shortcuts);
 
 public sealed record LoadedPack(
     PackRef Ref,
@@ -176,13 +177,15 @@ internal static class PackLoader
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
-    public static PackDefinition ParseAndValidate(string filePath)
+    /// <summary>Reads the file once, so that the content and its SHA-256 always belong together.</summary>
+    public static (PackDefinition Def, string Sha256) Read(string filePath)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException("Pack file not found.", filePath);
 
-        var raw = File.ReadAllText(filePath);
-        var def = JsonSerializer.Deserialize<PackDefinition>(raw, ReadJson)
+        var bytes = File.ReadAllBytes(filePath);
+        ReadOnlySpan<byte> json = bytes.AsSpan().StartsWith("\uFEFF"u8) ? bytes.AsSpan(3) : bytes;
+        var def = JsonSerializer.Deserialize<PackDefinition>(json, ReadJson)
             ?? throw new InvalidDataException("Pack file is empty.");
 
         if (!string.Equals(def.Schema, SupportedSchema, StringComparison.Ordinal))
@@ -195,14 +198,19 @@ internal static class PackLoader
         def.Vars ??= new Dictionary<string, string>();
         def.Services ??= new List<PackService>();
         def.Ask ??= new List<PackAskProvider>();
-        return def;
+        return (def, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
     }
 
     public static PackConsentInfo Inspect(string filePath, Dictionary<string, string>? varOverrides = null)
     {
         var full = Path.GetFullPath(filePath);
-        var def = ParseAndValidate(full);
-        var sha = ComputeSha256(full);
+        var (def, sha) = Read(full);
+        return Describe(full, def, sha, varOverrides);
+    }
+
+    /// <summary>Everything the pack would enable, for the approval window.</summary>
+    public static PackConsentInfo Describe(string full, PackDefinition def, string sha, Dictionary<string, string>? varOverrides = null)
+    {
         var vars = MergeVars(def.Vars, varOverrides);
         var commands = new List<string>();
         var targets = new List<string>();
@@ -252,7 +260,15 @@ internal static class PackLoader
                 commands.Add($"capture: [{string.Join(" ", def.Capture.Run.Select(x => Expand(x, vars)))}]");
         }
 
-        return new PackConsentInfo(def.Id, def.Name, def.BrandName, def.Version, full, sha, vars, commands, targets);
+        var shortcuts = new List<string>();
+        foreach (var s in def.Catalog?.Seed ?? [])
+        {
+            string Line(string name, string path, string args) => $"{name} → {Expand(path, vars)} {Expand(args, vars)}".TrimEnd();
+            shortcuts.Add(Line(s.Name, s.Path, s.Args));
+            foreach (var it in s.Items ?? []) shortcuts.Add(Line($"{s.Name} / {it.Label}", it.Path, it.Args));
+        }
+
+        return new PackConsentInfo(def.Id, def.Name, def.BrandName, def.Version, full, sha, vars, commands, targets, shortcuts);
     }
 
     public static Dictionary<string, string> MergeVars(
@@ -315,8 +331,7 @@ internal static class PackLoader
 
             try
             {
-                var actualSha = ComputeSha256(pr.Path);
-                var def = ParseAndValidate(pr.Path);
+                var (def, actualSha) = Read(pr.Path);
                 if (!string.Equals(actualSha, pr.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
                     statuses.Add(new PackLoadStatus(def.Id, def.Name, def.BrandName, def.Version, pr.Path, actualSha,

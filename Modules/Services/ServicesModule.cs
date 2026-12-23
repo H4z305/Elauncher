@@ -135,7 +135,7 @@ internal sealed class ServicesModule : ILauncherModule
                     foreach (var prop in varsEl.EnumerateObject())
                         if (prop.Value.ValueKind == JsonValueKind.String) vars[prop.Name] = prop.Value.GetString() ?? "";
                 }
-                var (ok, msg, addedSeeds) = ApprovePack(path, vars, B("mergeSeed"));
+                var (ok, msg, addedSeeds) = ApprovePack(path, S("sha256"), vars, B("mergeSeed"));
                 var snap = await CheckAsync(ct);
                 return new { @event = "packApproved", ok, message = msg, addedSeeds, brandName = EffectiveBrandName, status = snap };
             }
@@ -168,10 +168,15 @@ internal sealed class ServicesModule : ILauncherModule
         return new { error = $"Unknown services verb '{verb}'." };
     }
 
-    public (bool Ok, string Message, int AddedSeeds) ApprovePack(string filePath, Dictionary<string, string>? varOverrides = null, bool mergeSeed = true)
+    /// <param name="shownSha256">The SHA-256 of the content the user saw. If the file is different by now, nothing is approved.</param>
+    public (bool Ok, string Message, int AddedSeeds) ApprovePack(string filePath, string shownSha256, Dictionary<string, string>? varOverrides = null, bool mergeSeed = true)
     {
         if (_ctx is null) return (false, "Services module not initialized.", 0);
-        var info = PackLoader.Inspect(filePath, varOverrides);
+        var full = Path.GetFullPath(filePath);
+        var (def, sha) = PackLoader.Read(full);
+        if (!sha.Equals(shownSha256, StringComparison.OrdinalIgnoreCase))
+            return (false, "The pack file changed after you looked at it, so it was not approved. Open it again to see what is in it now.", 0);
+        var info = PackLoader.Describe(full, def, sha, varOverrides);
         var cfg = _ctx.Config();
         cfg.Settings.Packs ??= new List<PackRef>();
 
@@ -181,6 +186,9 @@ internal sealed class ServicesModule : ILauncherModule
             existing = new PackRef { Id = info.Id };
             cfg.Settings.Packs.Add(existing);
         }
+        // "Approve & run" was given for the old commands. Other content or other variables mean asking again.
+        if (!info.Sha256.Equals(existing.Sha256, StringComparison.OrdinalIgnoreCase) || !SameVars(existing.Vars, info.Vars))
+            existing.ApprovedActions = new List<string>();
         existing.Path = info.Path;
         existing.Sha256 = info.Sha256;
         existing.Enabled = true;
@@ -189,7 +197,6 @@ internal sealed class ServicesModule : ILauncherModule
         int added = 0;
         if (mergeSeed)
         {
-            var def = PackLoader.ParseAndValidate(info.Path);
             if (def.Catalog?.Seed is { Count: > 0 } seeds)
             {
                 var haveNames = new HashSet<string>(cfg.Apps.Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
@@ -228,6 +235,9 @@ internal sealed class ServicesModule : ILauncherModule
         ReloadPacks();
         return (true, $"Approved pack '{info.Name}'.", added);
     }
+
+    private static bool SameVars(Dictionary<string, string>? a, Dictionary<string, string> b) =>
+        a is not null && a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var v) && v == x.Value);
 
     public async Task<object> CheckAsync(CancellationToken ct = default)
     {

@@ -314,7 +314,7 @@ internal static class SelfTest
                     var host = new ModuleHost();
                     host.StartAllAsync(new ModuleContext(() => testCfg, () => { }, (_, _) => { }, (_, _) => { })).GetAwaiter().GetResult();
                     var svc = host.Get<ServicesModule>("services")!;
-                    var (ok, _, _) = svc.ApprovePack(packPath, null, mergeSeed: false);
+                    var (ok, _, _) = svc.ApprovePack(packPath, PackLoader.ComputeSha256(packPath), null, mergeSeed: false);
                     svc.CheckAsync().GetAwaiter().GetResult();
                     var brandAfterApprove = svc.EffectiveBrandName;
                     var countAfterApprove = svc.ActivePacks.Count;

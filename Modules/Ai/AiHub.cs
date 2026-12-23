@@ -712,7 +712,8 @@ internal sealed partial class AiHub : ILauncherModule
     private static string SanitizeDescription(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "";
-        var s = Organizer.SanitizeField(raw);
+        // Shown on this PC only, so one link in the text drops that word, not the whole description.
+        var s = Organizer.SanitizeField(string.Join(' ', raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => !Organizer.HoldsPathOrAddress(w))));
         if (SecretNameRegex.IsMatch(s)) return "";
         if (s.Length > 140) s = s[..137].TrimEnd() + "…";
         return s;

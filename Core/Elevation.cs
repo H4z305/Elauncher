@@ -48,7 +48,7 @@ public sealed class ElevationBroker
         Process? proc;
         try
         {
-            proc = Process.Start(psi);
+            proc = PcEdge.StartElevated(psi);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {

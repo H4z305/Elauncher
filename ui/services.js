@@ -90,6 +90,7 @@
     const vars = Object.entries(info.vars || {});
     const cmds = info.commands || [];
     const targets = info.pathsAndTargets || [];
+    const cuts = info.shortcuts || [];
     openModal(`<div class="modal" style="width:min(620px,100%);max-height:calc(100vh - 40px)">
       <header><h2>${esc(t(`Import service pack: ${info.name}`, `استيراد حزمة خدمات: ${info.name}`))}</h2><button class="x" data-close>×</button></header>
       <div class="content">
@@ -100,6 +101,7 @@
           `<label class="f"><span>${esc(k.toUpperCase())}</span><input class="in pack-var" data-var="${esc(k)}" value="${esc(v)}"></label>`
         ).join("") : ""}
         ${targets.length ? `<div class="setgroup">${esc(t("Read-only probes", "فحوص للقراءة فقط"))} (${targets.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${targets.map((x) => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
+        ${cuts.length ? `<div class="setgroup">${esc(t("Shortcuts it adds to your launcher", "اختصارات تضيفها إلى المشغّل"))} (${fmtNum(cuts.length)})</div><div class="checks tall" id="pk-cuts" style="display:block;font:0.75rem var(--mono)">${cuts.map((c) => `<div><bdi>${esc(c)}</bdi></div>`).join("")}</div>` : ""}
         ${cmds.length ? `<div class="setgroup">${esc(t("Commands & actions", "الأوامر والإجراءات"))} (${cmds.length})</div><div class="checks tall" style="display:block;font:0.75rem var(--mono)">${cmds.map((c) => `<div>${esc(c)}</div>`).join("")}</div>` : ""}
       </div>
       <footer>
@@ -111,7 +113,7 @@
         const outVars = {};
         ov.querySelectorAll(".pack-var").forEach((inp) => { outVars[inp.dataset.var] = inp.value; });
         closeModal();
-        EL.mod("services", "approvePack", { path: info.path, vars: outVars, mergeSeed: true });
+        EL.mod("services", "approvePack", { path: info.path, sha256: info.sha256, vars: outVars, mergeSeed: true });
       };
     });
   }
@@ -162,7 +164,7 @@
     }
     if (data.event === "packInspected" && data.info) { openConsent(data.info); return; }
     if (data.event === "packApproved") {
-      EL.toast(data.message || t("Pack enabled", "تم تفعيل الحزمة"));
+      EL.toast(data.message || t("Pack enabled", "تم تفعيل الحزمة"), data.ok === false);
       if (data.status) EL.state.services = data.status;
       EL.render();
       return;

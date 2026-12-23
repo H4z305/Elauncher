@@ -362,7 +362,7 @@ internal static class Cli
                     }
                     var svc = host.Get<ServicesModule>("services")!;
                     if (!string.IsNullOrWhiteSpace(packPath))
-                        svc.ApprovePack(packPath, null, mergeSeed: false);
+                        svc.ApprovePack(packPath, PackLoader.ComputeSha256(packPath), null, mergeSeed: false);
                     using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
                     var status = svc.CheckAsync(cts.Token).GetAwaiter().GetResult();
                     return JsonSerializer.Serialize(new { ok = true, status }, J);

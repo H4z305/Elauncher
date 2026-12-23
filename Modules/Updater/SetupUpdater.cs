@@ -170,6 +170,14 @@ internal sealed class SetupUpdater : ILauncherModule
                 return new { @event = "autoLaunchSettingUpdated", ok = true, preventAutoLaunch = enabled };
             }
 
+            case "autoCloseNoticeSeen":
+            {
+                if (_ctx is null) return new { ok = false, error = "Updater not initialized." };
+                (_ctx.Config().Settings.Updater ??= new UpdaterSettings()).AutoCloseNotice = false;
+                _ctx.Save();
+                return new { @event = "autoCloseNoticeSeen", ok = true };
+            }
+
             case "setPreventAutoRestart":
             {
                 if (_ctx is null) return new { ok = false, error = "Updater not initialized." };
@@ -524,8 +532,8 @@ internal sealed class SetupUpdater : ILauncherModule
             var succeededKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rebootNotes = new List<string>();
             var autoClosed = new List<string>();
-            var batchBeforePids = preventAutoLaunch ? CaptureProcessIds() : new HashSet<int>();
-            var itemBeforePids = new HashSet<int>(batchBeforePids);
+            using var installerApps = preventAutoLaunch ? new InstallerApps() : null;
+            UpdaterExec.ToolStarted = installerApps is null ? null : installerApps.AddTool;
             bool installerRebootRequired = false;
             bool rebootLikelyApplied = false;
             bool cancelled = false;
@@ -548,8 +556,6 @@ internal sealed class SetupUpdater : ILauncherModule
                         }
                         else if (ev.Type == "itemStart")
                         {
-                            if (preventAutoLaunch)
-                                itemBeforePids = CaptureProcessIds();
                             _ctx.Post("mod:updater", new
                             {
                                 @event = "itemStart",
@@ -593,14 +599,14 @@ internal sealed class SetupUpdater : ILauncherModule
                                     if (ev.RebootRequired != true)
                                         rebootNotes.Add($"{item.Name} may require a restart");
                                 }
-                                if (preventAutoLaunch)
+                                if (installerApps is not null)
                                 {
                                     await Task.Delay(350, CancellationToken.None).ConfigureAwait(false);
-                                    var closedNow = CloseNewlyLaunchedApps(itemBeforePids);
+                                    var closedNow = installerApps.AskToClose();
                                     if (closedNow.Count > 0)
                                     {
                                         autoClosed.AddRange(closedNow);
-                                        PostLog(ev.Source, ev.Id, $"Auto-closed installer-launched app(s): {string.Join(", ", closedNow.Distinct(StringComparer.OrdinalIgnoreCase))}");
+                                        PostLog(ev.Source, ev.Id, $"Closed background app(s) started by the installer: {string.Join(", ", closedNow.Distinct(StringComparer.OrdinalIgnoreCase))}");
                                     }
                                 }
                             }
@@ -638,14 +644,14 @@ internal sealed class SetupUpdater : ILauncherModule
                 PostLog("updater", "", "Update batch stopped by user.");
             }
 
-            if (preventAutoLaunch && okCount > 0)
+            if (installerApps is not null && okCount > 0)
             {
                 await Task.Delay(500, CancellationToken.None).ConfigureAwait(false);
-                var tailClosed = CloseNewlyLaunchedApps(batchBeforePids);
+                var tailClosed = installerApps.AskToClose();
                 if (tailClosed.Count > 0)
                 {
                     autoClosed.AddRange(tailClosed);
-                    PostLog("updater", "", $"Auto-closed trailing app(s): {string.Join(", ", tailClosed.Distinct(StringComparer.OrdinalIgnoreCase))}");
+                    PostLog("updater", "", $"Closed background app(s) started by the installer: {string.Join(", ", tailClosed.Distinct(StringComparer.OrdinalIgnoreCase))}");
                 }
             }
 
@@ -750,6 +756,7 @@ internal sealed class SetupUpdater : ILauncherModule
         finally
         {
             lock (_applyLock) _applyCts = null;
+            UpdaterExec.ToolStarted = null;
             if (RestartGuard.Instance.Snapshot().IsUpdating)
                 RestartGuard.Instance.EndUpdateBatch(holdAfterUpdate, DateTimeOffset.UtcNow);
             _running = false;
@@ -772,55 +779,6 @@ internal sealed class SetupUpdater : ILauncherModule
         }
 
         return true;
-    }
-
-    private static HashSet<int> CaptureProcessIds()
-    {
-        var set = new HashSet<int>();
-        try
-        {
-            foreach (var p in Process.GetProcesses())
-            {
-                try { set.Add(p.Id); }
-                catch { }
-                finally { p.Dispose(); }
-            }
-        }
-        catch { }
-        return set;
-    }
-
-    private static List<string> CloseNewlyLaunchedApps(HashSet<int> beforePids)
-    {
-        var closed = new List<string>();
-        var selfPid = Environment.ProcessId;
-        try
-        {
-            foreach (var p in Process.GetProcesses())
-            {
-                try
-                {
-                    if (p.Id == selfPid || beforePids.Contains(p.Id)) continue;
-                    string exePath = "";
-                    try { exePath = p.MainModule?.FileName ?? ""; } catch { }
-                    if (!ShouldCloseAutoLaunchedProcess(p.ProcessName, exePath, p.SessionId))
-                        continue;
-
-                    if (p.MainWindowHandle != IntPtr.Zero)
-                    {
-                        try { p.CloseMainWindow(); } catch { }
-                        p.WaitForExit(350);
-                    }
-                    if (!p.HasExited)
-                        p.Kill(entireProcessTree: true);
-                    closed.Add(p.ProcessName);
-                }
-                catch { }
-                finally { p.Dispose(); }
-            }
-        }
-        catch { }
-        return closed;
     }
 
     private void PostLog(string source, string id, string line) =>

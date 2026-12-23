@@ -19,7 +19,7 @@
     runElevated: false,
     createRestorePoint: false,
     preventAutoRestart: true,
-    preventAutoLaunch: true,
+    preventAutoLaunch: false,
     stopping: false,
     previewTimer: null,
     blocklist: ["onedrive", "python"],
@@ -121,7 +121,7 @@
   function getPreventAutoLaunch() {
     const u = EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.updater;
     if (u && typeof u.preventAutoLaunch === "boolean") return u.preventAutoLaunch;
-    return upState.preventAutoLaunch !== false;
+    return upState.preventAutoLaunch === true;
   }
 
   function getBlocklist() {
@@ -669,7 +669,7 @@
     html += `<div class="sc-actions-bar">
       <div class="up-opts">
         <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-no-reboot" ${preventRestart ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Ask before restarting (block auto-reboots)", "اسألني قبل إعادة التشغيل (منع الإعادة التلقائية)"))}</label>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-no-launch" ${preventLaunch ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Close apps opened by installers", "إغلاق التطبيقات التي تفتحها المثبتات"))}</label>
+        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-no-launch" ${preventLaunch ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Close background apps that installers start", "إغلاق تطبيقات الخلفية التي تشغّلها المثبتات"))}</label>
         <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-elev" ${upState.runElevated ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Run winget elevated (one UAC prompt)", "تشغيل winget بصلاحيات المسؤول"))}</label>
         <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-rp" ${upState.createRestorePoint ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Create restore point first", "إنشاء نقطة استعادة أولاً"))}</label>
       </div>
@@ -1252,7 +1252,7 @@
         if (data.restartPrompt.guard) upState.restartGuard = data.restartPrompt.guard;
       }
       const closedNote = Array.isArray(data.autoClosed) && data.autoClosed.length
-        ? ` · ${t(`closed ${fmtNum(data.autoClosed.length)} pop-up app(s)`, `أُغلق ${fmtNum(data.autoClosed.length)} تطبيق منبثق`)}`
+        ? ` · ${t(`closed ${fmtNum(data.autoClosed.length)} background app(s)`, `أُغلق في الخلفية: ${EL.arCount(data.autoClosed.length, "app")}`)}`
         : "";
       if (data.cancelled) {
         EL.toast(t(`Updates stopped (${fmtNum(data.okCount || 0)} updated)${closedNote}`, `تم إيقاف التحديثات (${fmtNum(data.okCount || 0)} محدّث)${closedNote}`), true);
