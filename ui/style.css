@@ -111,7 +111,7 @@ body[data-window="fullscreen"] #btnFull .when-off, body[data-window="maximized"]
   background: var(--panel); border-inline-end: 1px solid var(--border);
   padding: 10px 8px; display: flex; flex-direction: column; gap: 1px;
 }
-#rail::-webkit-scrollbar { width: 5px; }
+#rail::-webkit-scrollbar { width: 5px; height: 5px; }
 #rail::-webkit-scrollbar-thumb { border-width: 1px; }
 .tab {
   display: flex; align-items: center; gap: 8px; width: 100%; flex: none;
@@ -298,7 +298,9 @@ html[data-rail-style="minimal"] .tab.active[data-cat] { color: var(--text); }
   background: var(--panel); font-family: var(--mono); font-size: .7rem; color: var(--muted);
 }
 #statusMid { flex: 1; text-align: center; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#statusRight { display: flex; gap: 12px; align-items: center; color: var(--muted-2); }
+#statusLeft, #statusRight > * { white-space: nowrap; }
+#statusLeft { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#statusRight { margin-inline-start: auto; flex-shrink: 0; display: flex; gap: 12px; align-items: center; color: var(--muted-2); }
 #hotkeyChip {
   border: 1px solid var(--border-2); border-radius: 5px; padding: 0 6px; color: var(--muted);
   font-size: .68rem;
@@ -430,8 +432,16 @@ body.compact .grid.list .meta { display: block; }
 body.compact .grid.list .nm { min-width: 0; }
 body.compact .grid.list .nt { margin-top: 1px; }
 
-/* narrow window without compact: fold the rail away too */
-@media (max-width: 640px) { #rail { display: none; } #statusMid { display: none; } }
+/* A narrow window without compact: the rail becomes one row above the page, so every view stays within reach. */
+@media (max-width: 640px) {
+  body:not(.compact) #body { flex-direction: column; }
+  body:not(.compact) #rail { width: 100%; flex-direction: row; align-items: center; gap: 2px; overflow: auto hidden; padding: 6px 10px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  body:not(.compact) #rail .tab { width: auto; border-inline-start: 0; }
+  #rail .tlbl { overflow: visible; }
+  #rail .railhead, #rail .railfoot { display: none; }
+  #rail .railsep { width: 1px; height: 16px; margin: 0 6px; }
+  .banner span { display: none; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -621,7 +631,12 @@ button.chip2:hover { border-color: var(--accent-soft); color: var(--text); backg
 .chip2.star { color: var(--accent-text); border-color: rgba(var(--accent-rgb), .48); }
 .chip2.star:hover { background: var(--accent-wash); color: var(--accent-text); border-color: var(--accent); }
 body.compact #feedbackChip, body.compact #starChip { padding: 1px 6px; }
-@media (max-width: 460px) { #feedbackChip { display: none; } }
+/* The less a chip matters, the sooner it makes room. Feedback and the star are also in Settings. */
+@media (max-width: 900px) { #statusMid { display: none; } }
+@media (max-width: 760px) { #gpuChip, #starChip, #clock { display: none; } }
+@media (max-width: 500px) { #feedbackChip, #servicesChip { display: none; } }
+@media (max-width: 400px) { #hotkeyChip { display: none; } }
+@media (max-width: 280px) { #wuChip { display: none; } }
 #statusRight { gap: 10px; }
 
 /* fleet */
@@ -1603,7 +1618,12 @@ div.f > span { display: block; font-size: .72rem; color: var(--muted); margin-bo
   .care-acts { justify-content: flex-start; }
   .det { grid-template-columns: 1fr; gap: 4px; }
 }
+/* What has no room in the title bar is in its “…” menu (windowMenu in app.js). Close never leaves. */
 @media (max-width: 760px) { #btnDesk, #btnCompact, #wordmark { display: none; } #top { gap: 10px; } }
+@media (max-width: 640px) { #btnView, #btnKeep, #btnSettings, #btnFull, #tools .sep { display: none; } #searchCount { display: none; } }
+@media (max-width: 420px) { #btnAdd, #btnMin, #brand { display: none; } #top { padding-inline: 10px 6px; gap: 6px; } }
+@media (max-width: 300px) { #btnMax { display: none; } }
+body.compact #btnCompact, body.compact #btnAdd, body.compact #btnSettings { display: grid; }
 
 /* the scan */
 .sc-bar { position: sticky; top: -18px; z-index: 5; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 0; background: var(--bg-main); }

@@ -3,8 +3,9 @@
 //   node tools/cdp-window.mjs [--exe dist\Elauncher.exe] [--out folder]
 import fs from "node:fs";
 import os from "node:os";
+import crypto from "node:crypto";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   rootDir, parseArgs, loadPlaywright, findAvailablePort, waitForCdpReady, findLauncherPage, assertArabicUi, assertLayoutHealthy, leftoverEnglish, saveScreenshot, waitForExit, killPidTree,
 } from "./cdp-smoke.mjs";
@@ -98,8 +99,21 @@ const cutText = (page) => page.evaluate(() => [...document.querySelectorAll("but
   .filter((e) => { const s = getComputedStyle(e); return /hidden|clip/.test(s.overflowX + s.overflowY) && s.textOverflow !== "ellipsis" && !+s.webkitLineClamp && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2); })
   .map((e) => `${e.className || e.tagName}: ${e.innerText.slice(0, 40)}`));
 
+// A title bar, sidebar and status bar that hold together at any width: Close and Maximize in sight, room to search, one line below.
+const frame = (page) => page.evaluate(() => {
+  const bad = [], seen = (e) => e && e.offsetParent, box = (s) => document.querySelector(s).getBoundingClientRect();
+  for (const e of document.querySelectorAll("#tools button, #status .chip2, #status > span, #hotkeyChip")) if (seen(e)) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -1 || r.right > innerWidth + 1)) bad.push(`#${e.id} is outside the window`); }
+  if (!seen(document.querySelector("#btnClose"))) bad.push("no Close button");
+  if (innerWidth > 300 && !seen(document.querySelector("#btnMax"))) bad.push("no Maximize button");
+  if (box("#searchWrap").width < 100) bad.push(`the search box is ${Math.round(box("#searchWrap").width)} px wide`);
+  if (box("#status").height > 40) bad.push(`the status bar is ${Math.round(box("#status").height)} px high`);
+  if (!seen(document.querySelector("#rail .tab")) && !seen(document.querySelector("#set-back"))) bad.push("no way to the other views");
+  return bad;
+});
+
 async function firstRun({ page, child, dataDir, shot }) {
   // A. Nothing is assumed; what the scan adds is really here.
+  await page.waitForFunction(() => EL.state.cfg.apps.length > 1);
   const start = await page.evaluate(() => EL.state.cfg.apps.map((a) => [a.id, a.path]));
   check(same(start.map((a) => a[0]).sort(), ["documents", "downloads"]) && start.every((a) => fs.existsSync(a[1])), `A new catalog holds ${JSON.stringify(start)}`);
   await page.click('[data-wiz-step="3"]');
@@ -245,7 +259,7 @@ async function firstRun({ page, child, dataDir, shot }) {
     await pickView(page, view);
     const label = `${theme}-${view}-${language}-${scale * 100}`;
     await (language === "ar" ? assertArabicUi : assertLayoutHealthy)(page, label);
-    cut.push(...(await cutText(page)).map((t) => `[${label}] ${t}`));
+    cut.push(...(await cutText(page)).concat(await frame(page)).map((t) => `[${label}] ${t}`));
     await shot(label);
   }
   await win("place", ...small); await wait(500);
@@ -253,10 +267,16 @@ async function firstRun({ page, child, dataDir, shot }) {
     await setSettings(page, { language, theme: { preset: "graphite", scale: 1.25 } });
     await pickView(page, view);
     await assertLayoutHealthy(page, `small-${view}-${language}`);
-    cut.push(...(await cutText(page)).map((t) => `[small-${view}-${language}] ${t}`));
+    cut.push(...(await cutText(page)).concat(await frame(page)).map((t) => `[small-${view}-${language}] ${t}`));
     await shot(`small-${view}-${language}`);
   }
-  await setSettings(page, { theme: { preset: "graphite" }, view: "list" });
+  await setSettings(page, { theme: { preset: "graphite", scale: 1.75 } });       // the least room there can be
+  cut.push(...(await frame(page)).map((t) => `[smallest] ${t}`));
+  await page.click("#btnMenu"); await wait(200);
+  await shot("smallest-menu-ar");
+  check(await page.$$eval("#ctx .ci", (n) => n.length) >= 13, "The menu misses what the title bar has no room for");
+  await page.keyboard.press("Escape");
+  await setSettings(page, { theme: { preset: "graphite", scale: 1.25 }, view: "list" });
   await page.click(card(1), { modifiers: ["Control"] });
   await assertArabicUi(page, "small-list");
   await shot("small-list-selected-ar");
@@ -307,18 +327,112 @@ async function upgraded({ page, dataDir, shot }) {
   console.log(`  upgrade: ${old.apps.length} entries, ${after.removed} never here removed and brought back by Undo, size ${after.scale}`);
 }
 
+// E. Our own update from a local feed, up to the installer that runs on quit, and the page for app updates with made-up data.
+// The "installer" only writes down how it was started.
+function fakeRelease(dataDir) {
+  const exe = path.join(dataDir, "setup.exe"), source = path.join(dataDir, "setup.cs");
+  fs.writeFileSync(source, 'class P { static void Main(string[] a) { System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("ELAUNCHER_DATA"), "installer-ran.txt"), string.Join(" ", a)); } }');
+  const csc = spawnSync(path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), ["/nologo", `/out:${exe}`, source], { encoding: "utf8" });
+  check(csc.status === 0, `The stand-in installer was not built: ${csc.stdout}`);
+  const sha256 = crypto.createHash("sha256").update(fs.readFileSync(exe)).digest("hex");
+  fs.writeFileSync(path.join(dataDir, "latest.json"), JSON.stringify({ version: "9.9.9", url: "setup.exe", sha256, notes: "v9.9.9: Faster start\n- Larger buttons" }));
+  fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({ version: 2, upgradeRev: 220, apps: [], settings: { setupDone: true, theme: { scale: 1.25 } } }));
+}
+
+async function updates({ page, child, dataDir, shot }) {
+  await page.evaluate(() => { document.querySelector("#wizardHost").hidden || document.querySelector("#wiz-skip-all").click(); EL.send("checkUpdate"); });
+  await page.waitForFunction(() => EL.state.update && EL.state.update.state === "ready", null, { timeout: 30000 });
+  check(!fs.existsSync(path.join(dataDir, "installer-ran.txt")), "The installer ran without being asked");
+  for (const language of ["en", "ar"]) {
+    await setSettings(page, { language });
+    await page.evaluate(() => EL.care.openUpdate()); await wait(250);
+    check(await page.$('#self-update [data-upd="install"]'), "No button to restart and update");
+    await shot(`self-update-${language}`);
+    await page.evaluate(() => EL.closeModal());
+  }
+  await setSettings(page, { language: "en" });
+
+  const item = (id, name, more) => ({ source: "winget", id, name, current: "1.0", available: "2.0.1", scope: "machine", needsAdmin: false, flags: [], notesUrl: "", excluded: false, held: false, heldMajor: "", skipped: false, ...more });
+  const items = [item("A.Quill", "Quill"), item("B.Atlas", "Atlas", { flags: ["major", "app-running"] }), item("C.Harbor", "Harbor", { needsAdmin: true }), item("D.Lantern", "Lantern", { source: "npm" }), item("E.Tide", "Tide", { skipped: true })];
+  await page.evaluate(() => { window.__mod = []; const mod = EL.mod; EL.mod = (m, v, a) => { if (m === "updater") window.__mod.push([v, a]); else mod(m, v, a); }; });
+  const feed = (d) => page.evaluate((x) => EL.views.updates.onMessage(x), d);
+  const last = (verb) => page.evaluate((v) => (window.__mod.filter((m) => m[0] === v).pop() || [])[1], verb);
+  await pickView(page, "updates");
+  await feed({ event: "scanDone", ok: true, sources: [{ id: "winget", name: "WinGet", detected: true, enabled: true }, { id: "npm", name: "npm", detected: true, enabled: true }], topgrade: {}, errors: {}, items });
+  await wait(200);
+  check(await page.$$eval("[data-up-row]", (n) => n.length) === 4, "A skipped version is still in the list");
+  const chosen = () => page.$$eval("[data-up-key]:checked", (n) => n.length);
+  if (await chosen() !== 4) await page.click("#up-all");
+  check(await chosen() === 4, "Select all does not choose all");
+  await page.click("#up-all"); check(await chosen() === 0, "Select none does not work");
+  await page.click("#up-all");
+  await shot("updates-list-en");
+  await page.click('[data-up-menu="winget:B.Atlas"]'); await wait(150);
+  await shot("updates-menu-en");
+  await page.click("#ctx .ci >> nth=0");
+  check(same(await last("skipVersion"), { key: "winget:B.Atlas", skip: true }), "Skip this version does not reach the host");
+  await page.click('[data-up-menu="winget:B.Atlas"]'); await page.click("#ctx .ci >> nth=1");
+  check(same(await last("exclude"), { key: "winget:B.Atlas", exclude: true }), "Never update does not reach the host");
+  await feed({ event: "settingsUpdated", ok: true, items });      // what the host answers, here as if both were undone
+  await wait(100);
+  if (await chosen() !== 4) await page.click("#up-all");
+  await page.click("#up-apply");
+  const applied = await last("apply");
+  check(applied && applied.keys.length === 4 && applied.preventAutoLaunch === false && applied.interactive === false, `Updating asked for ${JSON.stringify(applied)}`);
+  await feed({ event: "itemStart", source: "winget", id: "A.Quill", stage: "downloading", percent: 40 }); await wait(100);
+  await shot("updates-running-en");
+  await feed({ event: "itemDone", source: "winget", id: "A.Quill", ok: true, line: "ok" });
+  await feed({ event: "itemDone", source: "winget", id: "B.Atlas", ok: false, reason: "in-use", line: "code 1603" });
+  await feed({ event: "itemDone", source: "winget", id: "C.Harbor", ok: false, reason: "admin", line: "code 5" });
+  await feed({ event: "itemDone", source: "npm", id: "D.Lantern", ok: true, line: "ok" });
+  await feed({ event: "applyDone", ok: false, okCount: 2, failCount: 2, remainingItems: [items[1], items[2], items[4]] });
+  await wait(200);
+  const text = await page.textContent("#main");
+  check(/2 updated, 2 not/.test(text) && /was open/.test(text) && /needs administrator rights/.test(text), "The summary or the reasons are missing");
+  await shot("updates-summary-en");
+  await setSettings(page, { language: "ar" }); await assertArabicUi(page, "updates-summary"); await shot("updates-summary-ar");
+  await setSettings(page, { language: "en" });
+  await page.click('[data-up-retry="winget:B.Atlas"]');
+  check(same((await last("apply")).keys, ["winget:B.Atlas"]), "Try again does not start that one program");
+
+  // Quitting installs what is ready, and leaves the program closed.
+  await page.evaluate(() => EL.send("quit", { sure: true })).catch(() => {});
+  check(await waitForExit(child, 8000), "The launcher did not end");
+  await wait(600);
+  const ran = fs.existsSync(path.join(dataDir, "installer-ran.txt")) && fs.readFileSync(path.join(dataDir, "installer-ran.txt"), "utf8");
+  check(ran && /\/VERYSILENT/.test(ran) && /\/ELAUNCHER=none/.test(ran), `The installer was started with: ${ran}`);
+  console.log(`  update: downloaded, checked, installed on quit with ${ran}`);
+}
+
+// The start after an installation that did not work: the old version is there and says so, and does not try again by itself.
+async function afterFailure({ page, dataDir, shot }) {
+  await page.evaluate(() => { document.querySelector("#wizardHost").hidden || document.querySelector("#wiz-skip-all").click(); EL.send("checkUpdate"); });
+  await page.waitForFunction(() => EL.state.update && EL.state.update.failed === "9.9.9" && EL.state.update.state !== "unknown");
+  await page.evaluate(() => EL.care.openUpdate()); await wait(300);
+  check(/could not be installed/.test(await page.textContent("#self-update")), "A failed update is not explained");
+  await shot("self-update-failed-en");
+  check(!fs.existsSync(path.join(dataDir, "installer-ran.txt")), "A failed update was tried again without a question");
+}
+
 const probe = windowProbe();
 try {
   fs.mkdirSync(opts.outDir, { recursive: true });
   const { chromium } = await loadPlaywright();
-  const first = await findAvailablePort(9433), second = await findAvailablePort(9533);
+  const first = await findAvailablePort(9433), second = await findAvailablePort(9533), third = await findAvailablePort(9633), fourth = await findAvailablePort(9733);
+  const feed = (dir) => ({ ELAUNCHER_FEED: path.join(dir, "latest.json") });
   const results = await Promise.allSettled([
     withLauncher("first-run", first, chromium, () => {}, firstRun),
     withLauncher("upgrade", second, chromium, (dir) => fs.copyFileSync(path.join(rootDir, "tests", "fixtures", "config-2.1.1.json"), path.join(dir, "config.json")), upgraded,
       (dir) => ({ LOCALAPPDATA: dir })),   // so that the old starter programs below %LOCALAPPDATA% are not there
+    withLauncher("update", third, chromium, fakeRelease, updates, feed),
+    withLauncher("failed-update", fourth, chromium, (dir) => {
+      fakeRelease(dir);
+      fs.mkdirSync(path.join(dir, "updates"));
+      fs.writeFileSync(path.join(dir, "updates", "attempt.txt"), "9.9.9");
+    }, afterFailure, feed),
   ]);
   const failed = results.filter((r) => r.status === "rejected");
   failed.forEach((r) => console.error("CDP WINDOW FAILED:", r.reason.stack));
-  if (!failed.length) console.log("OK: window, selection, first run and upgrade.");
+  if (!failed.length) console.log("OK: window, selection, first run, upgrade and updates.");
   process.exitCode = failed.length ? 1 : 0;
 } finally { probe.end(); }

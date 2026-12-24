@@ -2118,7 +2118,11 @@
 
   function windowMenu(x, y) {
     const s = state.cfg.settings, close = (id, en, ar) => ({ label: tr(en, ar), checked: s.closeAction === id, run: () => { s.closeAction = id; commit(); applyDirection(); toast(tr("The close button does this from now on.", "سيفعل زر الإغلاق هذا من الآن.")); } });
+    // Buttons that a narrow window has no room for.
+    const noRoom = ["#btnAdd", "#btnView", "#btnKeep", "#btnCompact", "#btnDesk"].map((s) => $(s)).filter((b) => !b.hidden && !b.offsetParent)
+      .map((b) => ({ label: b.title.replace(/\s*\([^)]*\)$/, ""), checked: b.id === "btnAdd" || b.id === "btnView" ? undefined : b.classList.contains("on"), run: () => b.click() }));
     showMenu(x, y, [
+      ...noRoom, noRoom.length ? null : undefined,
       { label: state.winMode === "fullscreen" ? tr("Leave full screen", "الخروج من ملء الشاشة") : tr("Full screen", "ملء الشاشة"), keys: fmtHotkey(keyFor("app:fullscreen", "F11")), run: () => setWindow("toggle-full") },
       { label: state.winMode === "maximized" ? tr("Restore size", "استعادة الحجم") : tr("Maximize", "تكبير"), run: () => setWindow("toggle-max") },
       { label: tr("Minimize", "تصغير"), run: () => { flush(); send("minimize"); } }, null,
