@@ -4,13 +4,15 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using EmilyLauncher.Core;
 using Microsoft.Win32;
 
 namespace EmilyLauncher;
 
-public sealed record GameInfo(string Source, string Id, string Name, string Launch, string Exe, string Cover);
+/// <param name="Exe">The game's program file, if the store names it or the folder holds only one candidate.</param>
+public sealed record GameInfo(string Source, string Id, string Name, string Launch, string Exe, string Cover, string Dir = "");
 
-/// <summary>Finds the games that are actually installed (Steam + Epic) so the shelf is a pick-list, not a typing job.</summary>
+/// <summary>Finds the games that are actually installed (Steam, Epic and GOG) so the shelf is a pick-list, not a typing job.</summary>
 internal static class Games
 {
     private static readonly string[] NotGames =
@@ -111,7 +113,9 @@ internal static class Games
                         if (id.Length == 0 || name.Length == 0) continue;
                         var low = name.ToLowerInvariant();
                         if (NotGames.Any(low.Contains)) continue;
-                        list.Add(new GameInfo("steam", id, name, "steam://rungameid/" + id, "", CacheCover(id) ?? ""));
+                        var folder = Regex.Match(t, "\"installdir\"\\s+\"([^\"]+)\"").Groups[1].Value;
+                        var dir = folder.Length > 0 ? Path.Combine(apps, "common", folder) : "";
+                        list.Add(new GameInfo("steam", id, name, "steam://rungameid/" + id, MainExe(dir, name), CacheCover(id) ?? "", dir));
                     }
                     catch { }
                 }
@@ -133,12 +137,70 @@ internal static class Games
                     if (name.Length == 0 || app.Length == 0) continue;
                     var exe = Path.Combine(S("InstallLocation"), S("LaunchExecutable"));
                     var uri = $"com.epicgames.launcher://apps/{ns}%3A{item}%3A{app}?action=launch&silent=true";
-                    list.Add(new GameInfo("epic", app, name, uri, File.Exists(exe) ? exe : "", ""));
+                    list.Add(new GameInfo("epic", app, name, uri, File.Exists(exe) ? Path.GetFullPath(exe) : "", "", S("InstallLocation")));
                 }
                 catch { }
             }
         }
+
+        try
+        {
+            using var gog = PcEdge.Hive("HKLM").OpenSubKey(@"SOFTWARE\WOW6432Node\GOG.com\Games");
+            foreach (var id in gog?.GetSubKeyNames() ?? [])
+            {
+                using var k = gog!.OpenSubKey(id);
+                var exe = k?.GetValue("exe") as string ?? "";
+                var name = k?.GetValue("gameName") as string ?? "";
+                if (name.Length > 0 && File.Exists(exe) && string.IsNullOrEmpty(k!.GetValue("dependsOn") as string))
+                    list.Add(new GameInfo("gog", id, name, Path.GetFullPath(exe), Path.GetFullPath(exe), "", k.GetValue("path") as string ?? Path.GetDirectoryName(exe)!));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+
+        lock (FoldersLock) (_games, _gamesAt) = (list, DateTime.UtcNow);
         return list.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // ------------------------------------------------------------------ whose file is this?
+
+    private static readonly object FoldersLock = new();
+    private static List<GameInfo> _games = new();
+    private static DateTime _gamesAt = DateTime.MinValue;
+
+    /// <summary>What the stores say is installed. Read again after a minute.</summary>
+    internal static Func<List<GameInfo>> Known = () =>
+    {
+        lock (FoldersLock) if (DateTime.UtcNow - _gamesAt < TimeSpan.FromMinutes(1)) return _games;
+        return Installed();
+    };
+
+    public static bool IsGame(string uri) =>
+        Regex.IsMatch(uri, @"^(steam://run|com\.epicgames\.launcher://apps/)", RegexOptions.IgnoreCase);
+
+    /// <summary>True when the file lies in the folder of a game that Steam, Epic or GOG installed.</summary>
+    public static bool Owns(string file) => Known().Any(g => g.Dir.Length > 3 && file.StartsWith(g.Dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The program file behind steam:// or com.epicgames.launcher://, else the game's folder, else "".</summary>
+    public static string FileOf(string uri)
+    {
+        var id = Regex.Match(uri, @"^steam://(?:rungameid|run)/(\d+)", RegexOptions.IgnoreCase).Groups[1].Value;
+        var g = Known().FirstOrDefault(g => id.Length > 0 ? g.Source == "steam" && g.Id == id : g.Launch.Equals(uri, StringComparison.OrdinalIgnoreCase));
+        return g is null ? "" : g.Exe.Length > 0 ? g.Exe : Directory.Exists(g.Dir) ? g.Dir : "";
+    }
+
+    private static readonly string[] NotTheGame = { "unins", "setup", "install", "crash", "redist", "dotnet", "easyanticheat", "battleye", "helper", "launcher", "config", "settings", "server", "benchmark", "touchup", "report" };
+
+    /// <summary>Steam does not say which file is the game. Only a clear answer counts: one candidate, or one with the game's name.</summary>
+    private static string MainExe(string dir, string name)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return "";
+            var exes = Directory.EnumerateFiles(dir, "*.exe").Where(f => !NotTheGame.Any(n => Path.GetFileName(f).Contains(n, StringComparison.OrdinalIgnoreCase))).Take(20).ToList();
+            var same = exes.Where(f => Modules.Scanner.ProgramScanner.NormalizeName(Path.GetFileNameWithoutExtension(f)) == Modules.Scanner.ProgramScanner.NormalizeName(name)).ToList();
+            return same.Count == 1 ? same[0] : exes.Count == 1 ? exes[0] : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     // ------------------------------------------------------------------ playtime + what's running

@@ -83,7 +83,7 @@ internal sealed partial class RegistryUninstallSource : IProgramSource
                         Sources: ["registry"],
                         WingetId: null,
                         Aumid: null,
-                        SuggestedCat: "Apps",
+                        SuggestedCat: "",
                         Tags: []));
                 }
                 catch { }

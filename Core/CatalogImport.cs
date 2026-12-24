@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace EmilyLauncher.Core;
 
 /// <summary>
@@ -8,7 +10,7 @@ internal static class CatalogImport
 {
     public static Config ForThisPc(Config imported, Config current)
     {
-        var s = imported.Settings ??= new Settings();
+        var s = Store.Normalize(imported).Settings;
         var mine = current.Settings;
         KeepTrust(s, mine);
         s.Ai = mine.Ai;
@@ -22,6 +24,9 @@ internal static class CatalogImport
         s.Updater ??= new UpdaterSettings();
         s.Updater.PreventAutoLaunch = mine.Updater.PreventAutoLaunch;
         s.Updater.AutoCloseNotice = mine.Updater.AutoCloseNotice;
+        // A file from an older version is brought up to date first, so that its starter list does not arrive as missing programs.
+        Upgrade.Run(imported, new HashSet<string>());
+        imported.Notice = null;
         return imported;
     }
 

@@ -13,6 +13,10 @@ public sealed class AppEntry
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string Cat { get; set; } = "Other";
+    /// <summary>The category Elauncher picked itself. If Cat says something else, the user chose it and it stays.</summary>
+    public string AutoCat { get; set; } = "";
+    /// <summary>The service pack this entry came with, or "".</summary>
+    public string Pack { get; set; } = "";
     /// <summary>"app" (exe/bat/file), "url", or "folder".</summary>
     public string Kind { get; set; } = "app";
     public string Path { get; set; } = "";
@@ -86,7 +90,8 @@ public sealed class ThemeSettings
     public string Density { get; set; } = "cozy";
     public string UiFont { get; set; } = "";
     public string MonoFont { get; set; } = "";
-    public double Scale { get; set; } = 1.0;
+    public const double DefaultScale = 1.25, MinScale = 0.8, MaxScale = 1.75;
+    public double Scale { get; set; } = DefaultScale;
     public int Radius { get; set; } = 12;
 }
 
@@ -139,6 +144,8 @@ public sealed class UpdaterSettings
     public List<string> ExcludedIds { get; set; } = new();
     public List<string> Blocklist { get; set; } = new() { "onedrive", "python" };
     public Dictionary<string, string> Holds { get; set; } = new();
+    /// <summary>"source:id" and the one version the user does not want. A newer one is offered again.</summary>
+    public Dictionary<string, string> SkippedVersions { get; set; } = new();
     public string Cadence { get; set; } = "weekly";
     public string LastCheckUtc { get; set; } = "";
     public bool PreventAutoRestart { get; set; } = true;
@@ -213,6 +220,24 @@ public sealed class Settings
     public int Y { get; set; }
     public int W { get; set; }
     public int H { get; set; }
+    /// <summary>"normal", "maximized" or "fullscreen". X, Y, W and H are the size to go back to.</summary>
+    public string WindowState { get; set; } = "normal";
+}
+
+/// <summary>What an upgrade changed, shown on Home until the user has read it.</summary>
+public sealed class UpgradeNotice
+{
+    public List<RemovedEntry> Removed { get; set; } = new();
+    public bool Resized { get; set; }
+    public bool Resorted { get; set; }
+}
+
+public sealed class RemovedEntry
+{
+    public int Index { get; set; }
+    public AppEntry App { get; set; } = new();
+    /// <summary>Ids of the focus profiles that had it pinned.</summary>
+    public List<string> Profiles { get; set; } = new();
 }
 
 public sealed class Config
@@ -222,6 +247,9 @@ public sealed class Config
     public List<AppEntry> Apps { get; set; } = new();
     public Dictionary<string, UsageEntry> Usage { get; set; } = new();
     public int SeedVersion { get; set; }
+    /// <summary>The last upgrade that ran on this file (220 for 2.2.0). 0 in files from before that.</summary>
+    public int UpgradeRev { get; set; }
+    public UpgradeNotice? Notice { get; set; }
     public List<string> KnownStart { get; set; } = new();
 }
 
@@ -350,6 +378,7 @@ public static class Store
 
         c.Settings.Theme ??= new ThemeSettings();
         c.Settings.Theme.Backdrop = c.Settings.Backdrop;
+        c.Settings.Theme.Scale = 1.0;   // the only size version 1 had
         c.Version = 2;
     }
 
@@ -409,6 +438,20 @@ public static class Store
         }
     }
 
+    /// <summary>Keeps the file as it was before an upgrade changes it. Never replaced, and not one of the daily backups.</summary>
+    public static bool BackupBefore(string version)
+    {
+        if (!File.Exists(ConfigPath)) return true;
+        try
+        {
+            Directory.CreateDirectory(BackupDir);
+            var copy = Path.Combine(BackupDir, $"before-{version}.json");
+            if (!File.Exists(copy)) File.Copy(ConfigPath, copy);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("backup before " + version, ex); return false; }
+    }
+
     private static void DailyBackup()
     {
         try
@@ -422,7 +465,7 @@ public static class Store
         catch { }
     }
 
-    private static Config Normalize(Config c)
+    internal static Config Normalize(Config c)
     {
         c.Apps ??= new List<AppEntry>();
         c.Apps.RemoveAll(a => a is null);
@@ -445,6 +488,7 @@ public static class Store
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         c.Settings.Updater.Holds ??= new Dictionary<string, string>();
+        c.Settings.Updater.SkippedVersions ??= new Dictionary<string, string>();
         if (c.Settings.Updater.Cadence is not ("manual" or "daily" or "weekly"))
             c.Settings.Updater.Cadence = "weekly";
         c.Settings.Updater.LastCheckUtc ??= "";
@@ -463,8 +507,9 @@ public static class Store
             c.Settings.Theme.Backdrop = c.Settings.Backdrop;
         if (c.Settings.Theme.Density is not ("compact" or "cozy" or "comfortable"))
             c.Settings.Theme.Density = c.Settings.Compact ? "compact" : "cozy";
-        if (c.Settings.Theme.Scale is <= 0 or < 0.8 or > 1.5)
-            c.Settings.Theme.Scale = c.Settings.Theme.Scale <= 0 ? 1.0 : Math.Clamp(c.Settings.Theme.Scale, 0.8, 1.5);
+        c.Settings.Theme.Scale = c.Settings.Theme.Scale > 0
+            ? Math.Clamp(c.Settings.Theme.Scale, ThemeSettings.MinScale, ThemeSettings.MaxScale) : ThemeSettings.DefaultScale;
+        if (c.Settings.WindowState is not ("maximized" or "fullscreen")) c.Settings.WindowState = "normal";
         c.Settings.Theme.Radius = Math.Clamp(c.Settings.Theme.Radius, 0, 24);
         c.Settings.Theme.AccentHex ??= "";
         c.Settings.Theme.UiFont ??= "";
@@ -510,7 +555,7 @@ public static class Store
         foreach (var a in c.Apps)
         {
             a.Name ??= ""; a.Path ??= ""; a.Args ??= ""; a.Note ??= ""; a.Icon ??= "";
-            a.GameId ??= ""; a.Batch ??= ""; a.Items ??= new List<SubItem>();
+            a.GameId ??= ""; a.Batch ??= ""; a.AutoCat ??= ""; a.Pack ??= ""; a.Items ??= new List<SubItem>();
             if (a.Added <= 0) a.Added = now;
             if (a.Mode is not ("menu" or "all")) a.Mode = "menu";
             if (string.IsNullOrWhiteSpace(a.Cat)) a.Cat = "Other";

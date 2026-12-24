@@ -131,7 +131,7 @@ internal sealed partial class WingetSource : IProgramSource
                 Sources: ["winget"],
                 WingetId: id,
                 Aumid: aumid,
-                SuggestedCat: "Apps",
+                SuggestedCat: "",
                 Tags: []));
         }
 

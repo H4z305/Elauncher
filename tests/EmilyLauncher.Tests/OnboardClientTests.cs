@@ -145,6 +145,7 @@ public sealed class OnboardClientTests : IDisposable
     [Fact]
     public void BundledBinary_RequiresMatchingSha256()
     {
+        using var pc = new FakePc();   // Kinlink may be installed on the PC that runs the tests
         var toolsDir = Path.Combine(_tempDir, "tools");
         Directory.CreateDirectory(toolsDir);
         var exePath = Path.Combine(toolsDir, "kinlink-onboard.exe");

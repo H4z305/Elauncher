@@ -113,7 +113,7 @@ public sealed class PackCategoryRule
     public string? PathContains { get; set; }
     public string? ArgsContains { get; set; }
     public string? NamePrefix { get; set; }
-    public string Cat { get; set; } = "Apps";
+    public string Cat { get; set; } = "Other";
     public string? Class { get; set; }
 }
 

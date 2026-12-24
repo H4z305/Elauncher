@@ -20,7 +20,7 @@ public sealed class DeskItem
     public string Args { get; set; } = "";
     public string Url { get; set; } = "";
     public string Class { get; set; } = "app";
-    public string Cat { get; set; } = "Apps";
+    public string Cat { get; set; } = "Other";
     public string GameId { get; set; } = "";
     public bool Admin { get; set; }
     public string Kind { get; set; } = "app";

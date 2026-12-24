@@ -8,7 +8,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using EmilyLauncher.Core;
 
 namespace EmilyLauncher;
 
@@ -22,6 +24,14 @@ internal static class Catalog
 
     public static string Expand(string s) => Environment.ExpandEnvironmentVariables(s ?? "");
 
+    /// <summary>The entry is on a drive or network place that is not connected right now, so nobody can say that it is gone.</summary>
+    public static bool IsOffline(AppEntry e)
+    {
+        var p = Expand(e.Path).Trim().Trim('"');
+        if (e.Kind is "group" or "url" || !Path.IsPathFullyQualified(p)) return false;
+        return Path.GetPathRoot(p) is { Length: > 0 } root && !PcEdge.DriveThere(root);
+    }
+
     /// <summary>Does this entry point at something that can actually be launched?</summary>
     public static bool Exists(AppEntry e)
     {
@@ -31,7 +41,7 @@ internal static class Catalog
         if (e.Kind == "url") return true;
         if (p.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) return true;
         if (e.Kind == "folder") return Directory.Exists(p);
-        if (File.Exists(p) || Directory.Exists(p)) return true;
+        if (PcEdge.PathThere(p)) return true;
         // bare command names (cmd.exe, notepad.exe, wt.exe) resolve through PATH
         if (!p.Contains('\\') && !p.Contains('/')) return OnPath(p) is not null;
         return false;
@@ -171,7 +181,7 @@ internal static class Catalog
                 try
                 {
                     dynamic sc = shell.CreateShortcut(lnk);
-                    string target = sc.TargetPath ?? "";
+                    string target = MsiTarget(lnk, sc.TargetPath ?? "");
                     string args = sc.Arguments ?? "";
                     if (string.IsNullOrWhiteSpace(target) || !File.Exists(target)) continue;
                     var ext = Path.GetExtension(target).ToLowerInvariant();
@@ -308,13 +318,26 @@ internal static class Catalog
                 {
                     dynamic shell = Activator.CreateInstance(t)!;
                     dynamic sc = shell.CreateShortcut(lnk);
-                    r = ((string)(sc.TargetPath ?? ""), (string)(sc.Arguments ?? ""));
+                    r = (MsiTarget(lnk, (string)(sc.TargetPath ?? "")), (string)(sc.Arguments ?? ""));
                 }
             }
             catch { }
             LnkCache[lnk] = (written, r);
             return r;
         }
+    }
+
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern int MsiGetShortcutTarget(string lnk, StringBuilder product, StringBuilder feature, StringBuilder component);
+    [DllImport("msi.dll", CharSet = CharSet.Unicode)] private static extern int MsiGetComponentPath(string product, string component, StringBuilder path, ref int size);
+
+    /// <summary>Shortcuts made by an .msi point at an icon in Windows\Installer; Windows Installer knows the program behind it.</summary>
+    private static string MsiTarget(string lnk, string target)
+    {
+        if (target.Length > 0 && !target.Contains(@"\Installer\{", StringComparison.OrdinalIgnoreCase)) return target;
+        StringBuilder product = new(39), feature = new(39), component = new(39), path = new(1024);
+        int size = path.Capacity;
+        if (MsiGetShortcutTarget(lnk, product, feature, component) != 0) return target;
+        return MsiGetComponentPath(product.ToString(), component.ToString(), path, ref size) is 3 or 4 && File.Exists(path.ToString()) ? path.ToString() : target;
     }
 
     /// <summary>The "Run as administrator" checkbox on a shortcut (SLDF_RUNAS_USER in the .lnk header).</summary>

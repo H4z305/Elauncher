@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Resource Include="assets\app.ico" />
+    <EmbeddedResource Include="Modules\Scanner\Data\known-programs.txt" LogicalName="known-programs.txt" />
     <!-- Served at https://elauncher.local/... via SetVirtualHostNameToFolderMapping -->
     <None Include="ui\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />

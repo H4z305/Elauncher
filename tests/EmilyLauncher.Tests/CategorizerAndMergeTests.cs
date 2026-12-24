@@ -12,27 +12,27 @@ namespace EmilyLauncher.Tests;
 public sealed class CategorizerAndMergeTests
 {
     [Theory]
-    [InlineData("Ollama", @"C:\Users\u\AppData\Local\Programs\Ollama\ollama app.exe", "app", "Local AI")]
-    [InlineData("DaVinci Resolve", @"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe", "app", "Content")]
-    [InlineData("Topgrade", @"C:\Tools\topgrade.exe", "cli", "System")]
-    [InlineData("Krokiet", @"C:\Tools\krokiet.exe", "cli", "System")]
-    [InlineData("Alacritty", @"C:\Program Files\Alacritty\alacritty.exe", "app", "Dev")]
-    [InlineData("Zed", @"C:\Users\u\AppData\Local\Programs\Zed\bin\zed.exe", "cli", "Dev")]
-    [InlineData("Yazi", @"C:\Tools\yazi.exe", "cli", "Dev")]
-    [InlineData("AnyDesk", @"C:\Program Files (x86)\AnyDesk\AnyDesk.exe", "app", "Network")]
-    [InlineData("Obsidian", @"C:\Users\u\AppData\Local\Programs\Obsidian\Obsidian.exe", "app", "Productivity")]
+    [InlineData("Ollama", @"C:\Users\u\AppData\Local\Programs\Ollama\ollama app.exe", "app", "AI")]
+    [InlineData("DaVinci Resolve", @"C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe", "app", "Creative")]
+    [InlineData("Topgrade", @"C:\Tools\topgrade.exe", "cli", "Command line tools")]
+    [InlineData("Krokiet", @"C:\Tools\krokiet.exe", "cli", "Command line tools")]
+    [InlineData("Alacritty", @"C:\Program Files\Alacritty\alacritty.exe", "app", "Development")]
+    [InlineData("Zed", @"C:\Users\u\AppData\Local\Programs\Zed\bin\zed.exe", "cli", "Command line tools")]
+    [InlineData("Yazi", @"C:\Tools\yazi.exe", "cli", "Command line tools")]
+    [InlineData("AnyDesk", @"C:\Program Files (x86)\AnyDesk\AnyDesk.exe", "app", "Utilities")]
+    [InlineData("Obsidian", @"C:\Users\u\AppData\Local\Programs\Obsidian\Obsidian.exe", "app", "Office and notes")]
     [InlineData("BlueStacks", @"C:\Program Files\BlueStacks_nxt\HD-Player.exe", "app", "Emulators")]
     [InlineData("Elden Ring", "steam://rungameid/1245620", "game", "Games")]
     [InlineData("Vortex", @"C:\Program Files\Black Tree Gaming Ltd\Vortex\Vortex.exe", "app", "Game tools")]
     [InlineData("Brave Browser", @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", "app", "Browsers")]
-    [InlineData("3uTools", @"C:\Program Files\3uTools9\3uTools.exe", "app", "System")]
-    [InlineData("Free Download Manager", @"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe", "app", "Network")]
-    [InlineData("PDF24 Creator", @"C:\Program Files\PDF24\pdf24-Creator.exe", "app", "Productivity")]
+    [InlineData("3uTools", @"C:\Program Files\3uTools9\3uTools.exe", "app", "Utilities")]
+    [InlineData("Free Download Manager", @"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe", "app", "Files and cloud")]
+    [InlineData("PDF24 Creator", @"C:\Program Files\PDF24\pdf24-Creator.exe", "app", "Office and notes")]
     [InlineData("shadPS4", @"E:\Emulators\shadPS4\shadPS4.exe", "app", "Emulators")]
-    [InlineData("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "app", "Microsoft")]
-    [InlineData("Microsoft OneDrive", @"C:\Users\u\AppData\Local\Microsoft\OneDrive\OneDrive.exe", "app", "Microsoft")]
-    [InlineData("PowerToys", @"C:\Users\u\AppData\Local\PowerToys\PowerToys.exe", "app", "Microsoft")]
-    [InlineData("Notepad++", @"C:\Program Files\Notepad++\notepad++.exe", "app", "Dev")]
+    [InlineData("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "app", "Browsers")]
+    [InlineData("Microsoft OneDrive", @"C:\Users\u\AppData\Local\Microsoft\OneDrive\OneDrive.exe", "app", "Files and cloud")]
+    [InlineData("PowerToys", @"C:\Users\u\AppData\Local\PowerToys\PowerToys.exe", "app", "Utilities")]
+    [InlineData("Notepad++", @"C:\Program Files\Notepad++\notepad++.exe", "app", "Development")]
     public void Categorize_AppliesSingleOwnerRules(string name, string exe, string kind, string expectedCat)
     {
         var cat = Categorizer.Categorize(name, exe, "", kind);
@@ -40,12 +40,12 @@ public sealed class CategorizerAndMergeTests
     }
 
     [Fact]
-    public void Categorize_ClassifiesMicrosoftByPublisherWingetAndAumid()
+    public void MicrosoftApps_AreStillRecognised_ForTheUpdatersMicrosoftRule()
     {
-        Assert.Equal("Microsoft", Categorizer.Categorize("Calculator", @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", "store", "Microsoft Corporation", null, null, @"MSIX\Microsoft.WindowsCalculator_11.26_x64__8wekyb3d8bbwe", @"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
-        Assert.Equal("Microsoft", Categorizer.Categorize("XBOX", @"shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!App", "", "store", "Microsoft Corporation", null, null, null, @"Microsoft.GamingApp_8wekyb3d8bbwe!App"));
-        Assert.Equal("Microsoft", Categorizer.Categorize("Files", @"shell:AppsFolder\Microsoft.M365Companions_8wekyb3d8bbwe!Files", "", "store", "Microsoft Corporation", null, null, null, @"Microsoft.M365Companions_8wekyb3d8bbwe!Files"));
-        Assert.Equal("Microsoft", Categorizer.Categorize("Photos", @"C:\Windows\System32\cmd.exe", "", "app", "Microsoft Corporation", null, null, @"ARP\Machine\X64\ODPhotosOneDriveSetup.exe", null));
+        Assert.True(Categorizer.IsMicrosoftApp("Calculator", @"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", "store", "Microsoft Corporation"));
+        Assert.True(Categorizer.IsMicrosoftApp("XBOX", "", "", "store", null, null, @"Microsoft.GamingApp_8wekyb3d8bbwe!App"));
+        Assert.True(Categorizer.IsMicrosoftApp("Photos", "", "", "app", null, @"ARP\Machine\X64\ODPhotosOneDriveSetup.exe"));
+        Assert.False(Categorizer.IsMicrosoftApp("Obsidian", @"C:\Apps\Obsidian.exe", "", "app"));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class CategorizerAndMergeTests
              new Dictionary<string, string> { ["root"] = @"C:\Apps" })
         };
 
-        var cat = Categorizer.Categorize("MyTool", @"C:\Apps\custom\mytool.exe", "", "app", null, null, packRules);
+        var cat = Categorizer.Categorize("MyTool", @"C:\Apps\custom\mytool.exe", "", "app", null, packRules);
         Assert.Equal("CustomSuite", cat);
 
         var deskItem = new DeskItem { Name = "MyTool", Target = @"C:\Apps\custom\mytool.exe" };
@@ -106,7 +106,7 @@ public sealed class CategorizerAndMergeTests
         Assert.Equal(["startmenu", "registry", "cli", "winget"], alacritty.Sources);
         Assert.Equal("Alacritty.Alacritty", alacritty.WingetId);
         Assert.Equal("Alacritty", alacritty.Publisher);
-        Assert.Equal("Dev", alacritty.SuggestedCat);
+        Assert.Equal("Development", alacritty.SuggestedCat);
         Assert.True(alacritty.InCatalog);
         Assert.True(alacritty.RecentStartMenu);
 

@@ -45,7 +45,7 @@ internal sealed class StartMenuSource : IProgramSource
                     Sources: [Id],
                     WingetId: null,
                     Aumid: aumid,
-                    SuggestedCat: "Apps",
+                    SuggestedCat: "",
                     Tags: [],
                     InCatalog: false,
                     RecentStartMenu: recent));

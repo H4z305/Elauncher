@@ -1,0 +1,188 @@
+# name	file	publisher	id (WinGet or Store)	kind	expected category
+Elden Ring	steam://rungameid/1245620	Steam		game	Games
+Alan Wake 2	com.epicgames.launcher://apps/aw2	Epic Games		game	Games
+Signal	steam://rungameid/99	Steam		game	Games
+Blender	steam://rungameid/365670	Steam		game	Creative
+Minecraft for Windows	shell:AppsFolder\Microsoft.MinecraftUWP_8wekyb3d8bbwe!App	Microsoft Studios	Microsoft.MinecraftUWP_8wekyb3d8bbwe!App	store	Games
+Solitaire & Casual Games	shell:AppsFolder\Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe!App	Xbox Game Studios	Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe!App	store	Games
+Roblox Player	C:\Users\me\AppData\Local\Roblox\Versions\v1\RobloxPlayerBeta.exe	Roblox Corporation		app	Games
+VALORANT	C:\Riot Games\Riot Client\RiotClientServices.exe	Riot Games		app	Games
+Steam	C:\Program Files (x86)\Steam\steam.exe	Valve Corporation	Valve.Steam	app	Game tools
+Epic Games Launcher	C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe	Epic Games, Inc.	EpicGames.EpicGamesLauncher	app	Game tools
+Battle.net	C:\Program Files (x86)\Battle.net\Battle.net Launcher.exe	Blizzard Entertainment		app	Game tools
+EA app	C:\Program Files\Electronic Arts\EA Desktop\EA Desktop\EALauncher.exe	Electronic Arts	ElectronicArts.EADesktop	app	Game tools
+Ubisoft Connect	C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\UbisoftConnect.exe	Ubisoft	Ubisoft.Connect	app	Game tools
+GOG GALAXY	C:\Program Files (x86)\GOG Galaxy\GalaxyClient.exe	GOG.com	GOG.Galaxy	app	Game tools
+Xbox	shell:AppsFolder\Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App	Microsoft Corporation	Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App	store	Game tools
+Playnite	C:\Users\me\AppData\Local\Playnite\Playnite.DesktopApp.exe	Josef Nemec	Playnite.Playnite	app	Game tools
+Vortex	C:\Program Files\Black Tree Gaming Ltd\Vortex\Vortex.exe	Black Tree Gaming Ltd.	NexusMods.Vortex	app	Game tools
+WeMod	C:\Users\me\AppData\Local\WeMod\WeMod.exe	WeMod LLC	WeMod.WeMod	app	Game tools
+Overwolf	C:\Program Files (x86)\Overwolf\OverwolfLauncher.exe	Overwolf Ltd.		app	Game tools
+CurseForge	C:\Users\me\AppData\Local\Programs\CurseForge Windows\CurseForge.exe	Overwolf Ltd		app	Game tools
+MSI Afterburner 4.6.5	C:\Program Files (x86)\MSI Afterburner\MSIAfterburner.exe	MSI Co., LTD	Guru3D.Afterburner	app	Game tools
+RivaTuner Statistics Server 7.3.4	C:\Program Files (x86)\RivaTuner Statistics Server\RTSS.exe	Unwinder		app	Game tools
+NVIDIA GeForce NOW	C:\Users\me\AppData\Local\NVIDIA Corporation\GeForceNOW\CEF\GeForceNOW.exe	NVIDIA Corporation		app	Game tools
+BlueStacks App Player	C:\Program Files\BlueStacks_nxt\HD-Player.exe	now.gg, Inc.	BlueStack.BlueStacks	app	Emulators
+LDPlayer 9	C:\LDPlayer\LDPlayer9\dnplayer.exe	XUANZHI INTERNATIONAL CO., LIMITED		app	Emulators
+NoxPlayer	D:\Program Files\Nox\bin\Nox.exe	Duodian Technology		app	Emulators
+GameLoop	C:\Program Files\TxGameAssistant\AppMarket\GameLoop.exe	Tencent		app	Emulators
+PCSX2	C:\Apps\PCSX2\pcsx2-qt.exe			app	Emulators
+Dolphin Emulator	C:\Apps\Dolphin-x64\Dolphin.exe			app	Emulators
+RetroArch	C:\RetroArch-Win64\retroarch.exe		Libretro.RetroArch	app	Emulators
+shadPS4	E:\Emulators\shadPS4\shadPS4.exe			app	Emulators
+Google Chrome	C:\Program Files\Google\Chrome\Application\chrome.exe	Google LLC	Google.Chrome	app	Browsers
+Mozilla Firefox (x64 ar)	C:\Program Files\Mozilla Firefox\firefox.exe	Mozilla	Mozilla.Firefox.ar	app	Browsers
+Microsoft Edge	C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe	Microsoft Corporation	Microsoft.Edge	app	Browsers
+Brave	C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe	Brave Software Inc	Brave.Brave	app	Browsers
+Opera GX Stable 115.0.5322.77	C:\Users\me\AppData\Local\Programs\Opera GX\opera.exe	Opera Software	Opera.OperaGX	app	Browsers
+Vivaldi	C:\Users\me\AppData\Local\Vivaldi\Application\vivaldi.exe	Vivaldi Technologies AS.		app	Browsers
+Zen Browser	C:\Program Files\Zen Browser\zen.exe	Mozilla		app	Browsers
+Tor Browser	C:\Users\me\Desktop\Tor Browser\Browser\firefox.exe			app	Browsers
+Some New Browser	C:\Apps\snb\snb.exe			app	Browsers
+Discord	C:\Users\me\AppData\Local\Discord\Update.exe	Discord Inc.	Discord.Discord	app	Communication
+Slack	C:\Users\me\AppData\Local\slack\slack.exe	Slack Technologies Inc.	SlackTechnologies.Slack	app	Communication
+Zoom Workplace	C:\Users\me\AppData\Roaming\Zoom\bin\Zoom.exe	Zoom Communications, Inc.	Zoom.Zoom	app	Communication
+WhatsApp	shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App	WhatsApp Inc.	5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App	store	Communication
+Telegram Desktop	C:\Users\me\AppData\Roaming\Telegram Desktop\Telegram.exe	Telegram FZ-LLC	Telegram.TelegramDesktop	app	Communication
+Microsoft Teams	shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams	Microsoft	MSTeams_8wekyb3d8bbwe!MSTeams	store	Communication
+Outlook	C:\Program Files\Microsoft Office\root\Office16\OUTLOOK.EXE	Microsoft Corporation		app	Communication
+Mozilla Thunderbird	C:\Program Files\Mozilla Thunderbird\thunderbird.exe	Mozilla		app	Communication
+Viber	C:\Users\me\AppData\Local\Viber\Viber.exe	2010-2025 Viber Media S.a.r.l		app	Communication
+imo Messenger for Windows	C:\Users\me\AppData\Roaming\ImoDesktopApp\Imo.exe	PageBites, Inc.		app	Communication
+BOTIM	C:\Users\me\AppData\Local\Programs\BOTIM\BOTIM.exe	Algento		app	Communication
+Signal	C:\Users\me\AppData\Local\Programs\signal-desktop\Signal.exe	Signal Messenger, LLC	OpenWhisperSystems.Signal	app	Communication
+LINE	C:\Users\me\AppData\Local\LINE\bin\LineLauncher.exe	LINE Corporation		app	Communication
+WeChat	C:\Program Files\Tencent\WeChat\WeChat.exe	Tencent		app	Communication
+Spotify	C:\Users\me\AppData\Roaming\Spotify\Spotify.exe	Spotify AB	Spotify.Spotify	app	Media
+VLC media player	C:\Program Files\VideoLAN\VLC\vlc.exe	VideoLAN	VideoLAN.VLC	app	Media
+PotPlayer-64 bit	C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe	Kakao Corp.		app	Media
+KMPlayer 64X	C:\Program Files\KMPlayer 64X\KMPlayer64.exe	PandoraTV		app	Media
+foobar2000 v2.24	C:\Program Files\foobar2000\foobar2000.exe	Peter Pawlowski		app	Media
+iTunes	C:\Program Files\iTunes\iTunes.exe	Apple Inc.	Apple.iTunes	app	Media
+Plex	C:\Program Files\Plex\Plex\Plex.exe	Plex, Inc.		app	Media
+Stremio	C:\Users\me\AppData\Local\Programs\LNV\Stremio-4\stremio.exe	Smart Code Ltd		app	Media
+IrfanView 4.70 (64-bit)	C:\Program Files\IrfanView\i_view64.exe	Irfan Skiljan		app	Media
+Microsoft Photos	shell:AppsFolder\Microsoft.Windows.Photos_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.Windows.Photos_8wekyb3d8bbwe!App	store	Media
+Anghami	C:\Users\me\AppData\Local\Programs\Anghami\Anghami.exe	Anghami		app	Media
+HandBrake 1.9.0	C:\Program Files\HandBrake\HandBrake.exe			app	Media
+Voicemeeter Banana	C:\Program Files (x86)\VB\Voicemeeter\voicemeeterpro.exe	VB-Audio Software		app	Media
+مشغل الفيديو	C:\Apps\mp\mp.exe			app	Media
+OBS Studio	C:\Program Files\obs-studio\bin\64bit\obs64.exe	OBS Project	OBSProject.OBSStudio	app	Creative
+Adobe Photoshop 2025	C:\Program Files\Adobe\Adobe Photoshop 2025\Photoshop.exe	Adobe Inc.		app	Creative
+Adobe Premiere Pro 2024	C:\Program Files\Adobe\Adobe Premiere Pro 2024\Adobe Premiere Pro.exe	Adobe Inc.		app	Creative
+GIMP 3.0.4	C:\Users\me\AppData\Local\Programs\GIMP 3\bin\gimp-3.exe	The GIMP Team	GIMP.GIMP.3	app	Creative
+Krita (x64) 5.2.9	C:\Program Files\Krita (x64)\bin\krita.exe	Krita Foundation		app	Creative
+Inkscape	C:\Program Files\Inkscape\bin\inkscape.exe	Inkscape		app	Creative
+Blender 4.2	C:\Program Files\Blender Foundation\Blender 4.2\blender-launcher.exe	Blender Foundation	BlenderFoundation.Blender	app	Creative
+DaVinci Resolve	C:\Program Files\Blackmagic Design\DaVinci Resolve\Resolve.exe	Blackmagic Design		app	Creative
+CapCut	C:\Users\me\AppData\Local\CapCut\Apps\CapCut.exe	Bytedance Pte. Ltd.		app	Creative
+Canva	C:\Users\me\AppData\Local\Programs\Canva\Canva.exe	Canva Pty Ltd		app	Creative
+Figma	C:\Users\me\AppData\Local\Figma\Figma.exe	Figma, Inc.	Figma.Figma	app	Creative
+Audacity 3.7.1	C:\Program Files\Audacity\Audacity.exe	Audacity Team		app	Creative
+FL Studio 2024	C:\Program Files\Image-Line\FL Studio 2024\FL64.exe	Image-Line		app	Creative
+ShareX	C:\Program Files\ShareX\ShareX.exe	ShareX Team		app	Creative
+Wondershare Filmora	C:\Users\me\AppData\Local\Wondershare\Wondershare Filmora\Wondershare Filmora.exe	Wondershare Software		app	Creative
+AutoCAD 2025 - English	C:\Program Files\Autodesk\AutoCAD 2025\acad.exe	Autodesk		app	Creative
+Paint	shell:AppsFolder\Microsoft.Paint_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.Paint_8wekyb3d8bbwe!App	store	Creative
+Snipping Tool	shell:AppsFolder\Microsoft.ScreenSketch_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.ScreenSketch_8wekyb3d8bbwe!App	store	Creative
+Bandicam	C:\Program Files\Bandicam\bdcam.exe	Bandicam.com		app	Creative
+Word	C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE	Microsoft Corporation		app	Office and notes
+Excel	C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE	Microsoft Corporation		app	Office and notes
+OneNote	C:\Program Files\Microsoft Office\root\Office16\ONENOTE.EXE	Microsoft Corporation		app	Office and notes
+Microsoft Office Professional Plus 2021 - en-us	C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE	Microsoft Corporation		app	Office and notes
+LibreOffice Writer	C:\Program Files\LibreOffice\program\swriter.exe	The Document Foundation		app	Office and notes
+WPS Office	C:\Users\me\AppData\Local\Kingsoft\WPS Office\ksolaunch.exe	Kingsoft Corp.		app	Office and notes
+Adobe Acrobat Reader	C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe	Adobe	Adobe.Acrobat.Reader.64-bit	app	Office and notes
+Foxit PDF Reader	C:\Program Files\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe	Foxit Software Inc.		app	Office and notes
+PDF24 Creator	C:\Program Files\PDF24\pdf24-Creator.exe	geek software GmbH		app	Office and notes
+Obsidian	C:\Users\me\AppData\Local\Programs\Obsidian\Obsidian.exe	Obsidian	Obsidian.Obsidian	app	Office and notes
+Notion	C:\Users\me\AppData\Local\Programs\Notion\Notion.exe	Notion Labs, Inc	Notion.Notion	app	Office and notes
+Anki	C:\Users\me\AppData\Local\Programs\Anki\anki.exe			app	Office and notes
+Notepad	shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.WindowsNotepad_8wekyb3d8bbwe!App	store	Office and notes
+المكتبة الشاملة	D:\shamela4\shamela.exe			app	Office and notes
+قاموس عربي إنجليزي	C:\Apps\dict\dict.exe			app	Office and notes
+Zotero	C:\Program Files\Zotero\zotero.exe	Corporation for Digital Scholarship		app	Office and notes
+Visual Studio Code	C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe	Microsoft Corporation	Microsoft.VisualStudioCode	app	Development
+Visual Studio Community 2022	C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe	Microsoft Corporation	Microsoft.VisualStudio.2022.Community	app	Development
+Notepad++ (64-bit x64)	C:\Program Files\Notepad++\notepad++.exe	Notepad++ Team	Notepad++.Notepad++	app	Development
+Android Studio	C:\Program Files\Android\Android Studio\bin\studio64.exe	Google LLC		app	Development
+IntelliJ IDEA Community Edition 2024.3	C:\Program Files\JetBrains\IntelliJ IDEA Community Edition 2024.3\bin\idea64.exe	JetBrains s.r.o.	JetBrains.IntelliJIDEA.Community	app	Development
+PyCharm 2024.3	C:\Program Files\JetBrains\PyCharm 2024.3\bin\pycharm64.exe	JetBrains s.r.o.		app	Development
+Docker Desktop	C:\Program Files\Docker\Docker\Docker Desktop.exe	Docker Inc.	Docker.DockerDesktop	app	Development
+GitHub Desktop	C:\Users\me\AppData\Local\GitHubDesktop\GitHubDesktop.exe	GitHub, Inc.		app	Development
+Git Bash	C:\Program Files\Git\git-bash.exe	The Git Development Community		app	Development
+Windows Terminal	shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.WindowsTerminal_8wekyb3d8bbwe!App	store	Development
+Oracle VirtualBox 7.1.4	C:\Program Files\Oracle\VirtualBox\VirtualBox.exe	Oracle and/or its affiliates	Oracle.VirtualBox	app	Development
+XAMPP	C:\xampp\xampp-control.exe	Apache Friends		app	Development
+Arduino IDE	C:\Program Files\Arduino IDE\Arduino IDE.exe	Arduino SA		app	Development
+MATLAB R2024b	C:\Program Files\MATLAB\R2024b\bin\matlab.exe	MathWorks		app	Development
+Cursor	C:\Users\me\AppData\Local\Programs\cursor\Cursor.exe	Anysphere	Anysphere.Cursor	app	Development
+PuTTY	C:\Program Files\PuTTY\putty.exe	Simon Tatham		app	Development
+Postman	C:\Users\me\AppData\Local\Postman\Postman.exe	Postman	Postman.Postman	app	Development
+Ollama	C:\Users\me\AppData\Local\Programs\Ollama\ollama app.exe	Ollama	Ollama.Ollama	app	AI
+LM Studio	C:\Users\me\AppData\Local\Programs\LM Studio\LM Studio.exe	Element Labs		app	AI
+ChatGPT	shell:AppsFolder\OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT	OpenAI	OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0!ChatGPT	store	AI
+Claude	C:\Users\me\AppData\Local\AnthropicClaude\claude.exe	Anthropic PBC		app	AI
+Copilot	shell:AppsFolder\Microsoft.Copilot_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.Copilot_8wekyb3d8bbwe!App	store	AI
+Malwarebytes version 5.2.1	C:\Program Files\Malwarebytes\Anti-Malware\Malwarebytes.exe	Malwarebytes		app	Security and VPN
+NordVPN	C:\Program Files\NordVPN\NordVPN.exe	Nord Security		app	Security and VPN
+Proton VPN	C:\Program Files\Proton\VPN\ProtonVPN.Launcher.exe	Proton AG		app	Security and VPN
+Bitwarden	C:\Users\me\AppData\Local\Programs\Bitwarden\Bitwarden.exe	Bitwarden Inc.	Bitwarden.Bitwarden	app	Security and VPN
+KeePassXC	C:\Program Files\KeePassXC\KeePassXC.exe	KeePassXC Team		app	Security and VPN
+Kaspersky	C:\Program Files (x86)\Kaspersky Lab\Kaspersky 21.19\avpui.exe	Kaspersky		app	Security and VPN
+Avast Free Antivirus	C:\Program Files\Avast Software\Avast\AvastUI.exe	Avast Software		app	Security and VPN
+Super Fast VPN	C:\Apps\sfv\sfv.exe			app	Security and VPN
+Tailscale	C:\Program Files\Tailscale\tailscale-ipn.exe	Tailscale Inc.	Tailscale.Tailscale	app	Security and VPN
+WinRAR 7.01 (64-bit)	C:\Program Files\WinRAR\WinRAR.exe	win.rar GmbH	RARLab.WinRAR	app	Files and cloud
+7-Zip File Manager	C:\Program Files\7-Zip\7zFM.exe	Igor Pavlov	7zip.7zip	app	Files and cloud
+Internet Download Manager	C:\Program Files (x86)\Internet Download Manager\IDMan.exe	Tonec Inc.	Tonec.InternetDownloadManager	app	Files and cloud
+qBittorrent	C:\Program Files\qBittorrent\qbittorrent.exe	The qBittorrent project		app	Files and cloud
+µTorrent	C:\Users\me\AppData\Roaming\uTorrent\uTorrent.exe	BitTorrent Limited		app	Files and cloud
+Google Drive	C:\Program Files\Google\Drive File Stream\100.0\GoogleDriveFS.exe	Google LLC	Google.GoogleDrive	app	Files and cloud
+Microsoft OneDrive	C:\Users\me\AppData\Local\Microsoft\OneDrive\OneDrive.exe	Microsoft Corporation	Microsoft.OneDrive	app	Files and cloud
+Dropbox	C:\Program Files (x86)\Dropbox\Client\Dropbox.exe	Dropbox, Inc.		app	Files and cloud
+FileZilla Client 3.68.1	C:\Program Files\FileZilla FTP Client\filezilla.exe	Tim Kosse		app	Files and cloud
+Everything 1.4.1.1026 (x64)	C:\Program Files\Everything\Everything.exe	voidtools	voidtools.Everything	app	Files and cloud
+TeraBox	C:\Users\me\AppData\Roaming\TeraBox\TeraBox.exe	Flextech Inc.		app	Files and cloud
+NVIDIA Control Panel	shell:AppsFolder\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel	NVIDIA Corp.	NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel	store	System and drivers
+CPUID CPU-Z 2.11	C:\Program Files\CPUID\CPU-Z\cpuz.exe	CPUID, Inc.		app	System and drivers
+HWiNFO64	C:\Program Files\HWiNFO64\HWiNFO64.EXE	Martin Malik, REALiX s.r.o.		app	System and drivers
+Revo Uninstaller 2.5.8	C:\Program Files\VS Revo Group\Revo Uninstaller\RevoUnin.exe	VS Revo Group, Ltd.		app	System and drivers
+MSI Center	shell:AppsFolder\9426MICRO-STARINTERNATION.MSICenter_kzh8wxbdkxb8p!App	MICRO-STAR INTERNATIONAL CO., LTD	9426MICRO-STARINTERNATION.MSICenter_kzh8wxbdkxb8p!App	store	System and drivers
+CCleaner	C:\Program Files\CCleaner\CCleaner64.exe	Piriform	Piriform.CCleaner	app	System and drivers
+Task Manager	C:\Windows\System32\taskmgr.exe	Microsoft Corporation		app	System and drivers
+Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.40.33810	C:\ProgramData\Package Cache\{x}\VC_redist.x64.exe	Microsoft Corporation	Microsoft.VCRedist.2015+.x64	app	System and drivers
+AnyDesk	C:\Program Files (x86)\AnyDesk\AnyDesk.exe	AnyDesk Software GmbH	AnyDeskSoftwareGmbH.AnyDesk	app	Utilities
+TeamViewer	C:\Program Files\TeamViewer\TeamViewer.exe	TeamViewer		app	Utilities
+PowerToys (Preview) x64	C:\Users\me\AppData\Local\PowerToys\PowerToys.exe	Microsoft Corporation	Microsoft.PowerToys	app	Utilities
+Calculator	shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App	Microsoft Corporation	Microsoft.WindowsCalculator_8wekyb3d8bbwe!App	store	Utilities
+Rufus	C:\Apps\rufus-4.6.exe	Akeo Consulting		app	Utilities
+WizTree v4.20	C:\Program Files\WizTree\WizTree64.exe	Antibody Software		app	Utilities
+3uTools	C:\Program Files\3uTools9\3uTools.exe	ShenZhen ZhongLian		app	Utilities
+ripgrep	C:\Users\me\scoop\shims\rg.exe			cli	Command line tools
+Claude Code	C:\Users\me\AppData\Roaming\npm\claude.cmd			cli	Command line tools
+FFmpeg	C:\ffmpeg\bin\ffmpeg.exe			cli	Command line tools
+# ---- traps: a folder, a user name or a piece of a word must not decide
+Ledger Desk	C:\Users\steam\AppData\Local\Programs\Ledger Desk\ledgerdesk.exe			app	Other
+Ledger Desk	C:\Users\discord\AppData\Local\Ledger\ledger.exe			app	Other
+Tidebook	D:\steamapps\common\Tidebook\tidebook.exe			app	Other
+Tidebook	C:\Dev\vpn\browser\Tidebook\tidebook.exe			app	Other
+TheNotepadding Company	C:\Apps\tnc\tnc.exe			app	Other
+Operations Center	C:\Apps\ops\opscenter.exe			app	Other
+Operative	C:\Apps\op\operative.exe			app	Other
+Codexia Reader Kiosk	C:\Apps\ck\kiosk.exe			app	Other
+Setup.msi Viewer	C:\Apps\mv\msiviewer.exe			app	Other
+Edenred Vouchers	C:\Apps\er\er.exe			app	Other
+Eden	C:\Apps\Garden Planner Eden\gardeneden.exe	Green Thumb GmbH		app	Other
+Orca	C:\Program Files (x86)\Orca\orcamsi.exe	Microsoft Corporation		app	Other
+Signal	C:\Apps\Traffic\trafficsignal.exe	City Works		app	Other
+Comet	C:\Apps\Comet\cometassay.exe	Lab Instruments		app	Other
+Harmony Slackline Timer	C:\Apps\hst\hst.exe			app	Other
+Braveheart Archive	C:\Apps\ba\ba.exe			app	Other
+Kitty Zoomies	C:\Apps\kz\kz.exe			app	Other
+Wordle Helper Kit	C:\Apps\whk\whk.exe			app	Other
+Excellent Budget	C:\Apps\eb\eb.exe			app	Other
+Vlcek Family Tree	C:\Apps\vft\vft.exe			app	Other
+Steamer Trunk	C:\Apps\st\st.exe			app	Other
+Archiver Pro	C:\Apps\Steam\archiverpro.exe			app	Files and cloud
+Driver San Francisco	steam://rungameid/33440	Steam		game	Games

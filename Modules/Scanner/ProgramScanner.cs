@@ -16,6 +16,10 @@ using EmilyLauncher.Modules.Services;
 
 namespace EmilyLauncher.Modules.Scanner;
 
+/// <param name="Exe">What starts it. Kept as it is, with its arguments, because an updater stub must stay the way in.</param>
+/// <param name="File">The real program file (or its folder), or "" when it could not be found.</param>
+/// <param name="Helper">A runtime, driver, updater or uninstaller: hidden until asked for.</param>
+/// <param name="Suggested">Worth ticking for somebody who sees this list for the first time.</param>
 public sealed record ProgramRecord(
     string Key,
     string Name,
@@ -29,7 +33,11 @@ public sealed record ProgramRecord(
     string SuggestedCat,
     string[] Tags,
     bool InCatalog = false,
-    bool RecentStartMenu = false);
+    bool RecentStartMenu = false,
+    string File = "",
+    bool Helper = false,
+    bool Suggested = false,
+    bool IsMicrosoft = false);
 
 public interface IProgramSource
 {
@@ -130,6 +138,21 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     ok = true,
                     added,
                     config = cfg,
+                };
+            }
+
+            // An app moved: what on this PC could it be now?
+            case "findAgain":
+            {
+                var id = args.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : "";
+                var entry = _ctx?.Config().Apps.FirstOrDefault(a => a.Id == id);
+                if (entry is null) return new { @event = "foundAgain", id, matches = Array.Empty<object>() };
+                var scan = await ScanAsync(new ProgramScanOptions(false, false), null, ct).ConfigureAwait(false);
+                return new
+                {
+                    @event = "foundAgain",
+                    id,
+                    matches = Matches(entry, scan.Items).Select(r => new { name = r.Name, exe = r.Exe, args = r.Args, file = r.File, kind = r.Kind }).ToList(),
                 };
             }
 
@@ -323,9 +346,8 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 if (string.IsNullOrWhiteSpace(rawKey) || string.IsNullOrWhiteSpace(name)) continue;
 
                 var resolvedKind = string.IsNullOrWhiteSpace(kind) ? "app" : kind;
-                var localCat = Categorizer.Categorize(rawName, rawExe, "", resolvedKind, rawPub, null, packRules, rawWinget, rawAumid);
-                if (!localCat.Equals("Apps", StringComparison.OrdinalIgnoreCase) &&
-                    !localCat.Equals("Other", StringComparison.OrdinalIgnoreCase))
+                var localCat = Categorizer.Categorize(rawName, rawExe, "", resolvedKind, rawPub, packRules, rawWinget, rawAumid.Length > 0 ? rawAumid : null);
+                if (localCat != Categorizer.Other)
                 {
                     if (!localCat.Equals(cat, StringComparison.OrdinalIgnoreCase))
                         mapped[rawKey] = localCat;
@@ -340,7 +362,7 @@ internal sealed partial class ProgramScanner : ILauncherModule
                     name,
                     pub,
                     resolvedKind,
-                    string.IsNullOrWhiteSpace(cat) ? "Apps" : cat));
+                    string.IsNullOrWhiteSpace(cat) ? Categorizer.Other : cat));
             }
         }
 
@@ -446,7 +468,9 @@ internal sealed partial class ProgramScanner : ILauncherModule
         }
 
         var packRules = _getPackRules?.Invoke();
-        var merged = MergeAndCategorize(orderedRecords, cfg, packRules);
+        var located = orderedRecords.AsParallel().AsOrdered().WithDegreeOfParallelism(4).WithCancellation(ct)
+            .Select(r => r.File.Length > 0 || r.Exe.Length == 0 ? r : r with { File = RealFile.Of(r.Exe, r.Args) }).ToList();
+        var merged = MergeAndCategorize(located, cfg, packRules);
         totalSw.Stop();
 
         return new ProgramScanResult(merged, new Dictionary<string, long>(timings), totalSw.ElapsedMilliseconds);
@@ -504,6 +528,18 @@ internal sealed partial class ProgramScanner : ILauncherModule
             }
         }
 
+        // Windows' list of installed programs often names another file than the Start menu does. The same name is the same program.
+        bool OnlyRegistry(ProgramRecord r) => r.Sources.Length == 1 && r.Sources[0] == "registry";
+        string Plain(ProgramRecord r) => KnownPrograms.Key(Categorizer.Simplify(r.Name));
+        var listed = orderedKeys.Where(k => !OnlyRegistry(byKey[k]) && byKey[k].Kind is "app" or "store").GroupBy(k => Plain(byKey[k])).Where(g => g.Key.Length > 1).ToDictionary(g => g.Key, g => g.First());
+        foreach (var key in orderedKeys.Where(k => OnlyRegistry(byKey[k])).ToList())
+        {
+            if (!listed.TryGetValue(Plain(byKey[key]), out var same)) continue;
+            byKey[same] = MergeTwo(byKey[same], byKey[key], same);
+            byKey.Remove(key);
+            orderedKeys.Remove(key);
+        }
+
         // Attach WingetId and "winget" source tag to matching primary records.
         if (wingetOnly.Count > 0)
         {
@@ -520,24 +556,70 @@ internal sealed partial class ProgramScanner : ILauncherModule
         var result = new List<ProgramRecord>(orderedKeys.Count);
         foreach (var key in orderedKeys)
         {
-            var r = byKey[key];
-            var cat = Categorizer.Categorize(r.Name, r.Exe, r.Args, r.Kind, r.Publisher, r.Tags, packRules, r.WingetId, r.Aumid);
-            bool inCat = catalogMatcher(r);
-            result.Add(r with { SuggestedCat = cat, InCatalog = inCat });
+            var r = byKey[key] with { Name = byKey[key].Name.Trim() };
+            if (r.File.Length > 0 && r.File.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) || r.Name == Paths.DefaultBrandName) continue;
+            var facts = new ProgramFacts(r.Name, r.Exe, r.Args, r.Kind, r.Publisher, r.WingetId, r.Aumid, r.File);
+            var v = Categorizer.Judge(facts, packRules);
+            // A console program nobody vouches for as an app belongs with the command line tools.
+            if (r.Kind == "app" && v.Why is "words" or "none" && !v.Helper && RealFile.IsConsole(r.File) == true)
+            {
+                r = r with { Kind = "cli" };
+                v = Categorizer.Judge(facts with { Kind = "cli" }, packRules);
+                if (OnlyRegistry(r)) v = v with { Helper = true };   // no Start menu entry either: a part of something else
+            }
+            if (r.File.Contains(@"\Package Cache\", StringComparison.OrdinalIgnoreCase)) v = v with { Helper = true };   // an installer that stayed behind
+            result.Add(r with
+            {
+                SuggestedCat = v.Cat,
+                InCatalog = catalogMatcher(r),
+                Helper = v.Helper,
+                Suggested = IsSuggested(r, v),
+                IsMicrosoft = Categorizer.IsMicrosoftApp(r.Name, r.Exe, r.Args, r.Kind, r.Publisher, r.WingetId, r.Aumid),
+            });
         }
 
         return result
-            .OrderByDescending(r => r.RecentStartMenu)
-            .ThenBy(r => r.InCatalog)
+            .OrderBy(r => Array.IndexOf(Categorizer.All, r.SuggestedCat) is >= 0 and var i ? i : int.MaxValue)
             .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
+    /// <summary>Programs a person installed and opens. Parts of Windows, helpers and command line tools are listed, but not ticked.</summary>
+    private static bool IsSuggested(ProgramRecord r, Verdict v)
+    {
+        if (v.Helper || v.Cat is "System and drivers" or Categorizer.CommandLine || r.Kind is "cli" or "repo") return false;
+        if (r.Kind == "game") return true;
+        if (r.Kind == "store" && (r.Aumid ?? "").StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase)) return false;   // most came with Windows
+        var windows = PcEdge.Folder(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
+        if ((r.File.Length > 0 ? r.File : r.Exe).StartsWith(windows, StringComparison.OrdinalIgnoreCase)) return false;
+        return r.Sources.Any(s => s is "startmenu" or "appx") || v.Known is not null;   // something without a Start menu entry is rarely opened by hand
+    }
+
+    /// <summary>The same name first, then the same program file, then the same known program.</summary>
+    internal static List<ProgramRecord> Matches(AppEntry entry, IReadOnlyList<ProgramRecord> scan)
+    {
+        var name = NormalizeName(Categorizer.Simplify(entry.Name));
+        var stem = NormalizeName(ExtractExeStem(Catalog.Expand(entry.Path)));
+        var known = KnownPrograms.ByName(Categorizer.Simplify(entry.Name));
+        int Rank(ProgramRecord r) =>
+            NormalizeName(Categorizer.Simplify(r.Name)) == name ? 0
+            : stem.Length > 2 && (NormalizeName(ExtractExeStem(r.File)) == stem || NormalizeName(ExtractExeStem(r.Exe)) == stem) ? 1
+            : known is not null && KnownPrograms.ByName(Categorizer.Simplify(r.Name)) == known ? 2 : 9;
+        return scan.Where(r => r.Exe.Length > 0).Select(r => (r, rank: Rank(r))).Where(x => x.rank < 9).OrderBy(x => x.rank).Take(8).Select(x => x.r).ToList();
+    }
+
+    /// <summary>Web apps share one browser file; only these arguments tell them apart.</summary>
+    [GeneratedRegex(@"--app(?:-id)?=\S+", RegexOptions.IgnoreCase)]
+    private static partial Regex WebAppRegex();
+    internal static bool IsWebApp(string args) => WebAppRegex().IsMatch(args);
+
     internal static string ComputePrimaryMergeKey(ProgramRecord rec)
     {
-        var normExe = NormalizeExe(rec.Exe);
+        // The real file joins what different sources start differently: Update.exe, a shim, a link.
+        var normExe = rec.Kind != "store" && rec.File.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? NormalizeExe(rec.File) : "";
+        if (normExe.Length == 0) normExe = NormalizeExe(rec.Exe);
         if (!string.IsNullOrEmpty(normExe))
-            return "exe:" + normExe;
+            return "exe:" + normExe + (WebAppRegex().Match(rec.Args) is { Success: true } web ? "|" + web.Value.ToLowerInvariant() : "");
 
         var aumid = !string.IsNullOrWhiteSpace(rec.Aumid)
             ? rec.Aumid.Trim().ToLowerInvariant()
@@ -558,8 +640,9 @@ internal sealed partial class ProgramScanner : ILauncherModule
         var sources = a.Sources.Concat(b.Sources).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var name = ChooseBetterName(a, b);
         var publisher = !string.IsNullOrWhiteSpace(a.Publisher) ? a.Publisher : b.Publisher;
-        var exe = !string.IsNullOrWhiteSpace(a.Exe) ? a.Exe : b.Exe;
-        var args = !string.IsNullOrWhiteSpace(a.Args) ? a.Args : b.Args;
+        // What starts it, together with its own arguments. A store knows best how to start its game.
+        var start = b.Kind == "game" && a.Kind != "game" || string.IsNullOrWhiteSpace(a.Exe) ? b : a;
+        var (exe, args) = (start.Exe, start.Args);
         var kind = ChooseKind(a.Kind, b.Kind);
         var wingetId = !string.IsNullOrWhiteSpace(a.WingetId) ? a.WingetId : b.WingetId;
         var aumid = !string.IsNullOrWhiteSpace(a.Aumid) ? a.Aumid : b.Aumid;
@@ -579,7 +662,8 @@ internal sealed partial class ProgramScanner : ILauncherModule
             SuggestedCat: a.SuggestedCat,
             Tags: tags,
             InCatalog: a.InCatalog || b.InCatalog,
-            RecentStartMenu: recent);
+            RecentStartMenu: recent,
+            File: a.File.Length > 0 ? a.File : b.File);
     }
 
     private static string ChooseBetterName(ProgramRecord a, ProgramRecord b)
@@ -708,8 +792,9 @@ internal sealed partial class ProgramScanner : ILauncherModule
 
         return rec =>
         {
-            var normExe = NormalizeExe(rec.Exe);
-            if (!string.IsNullOrEmpty(normExe) && exes.Contains(normExe)) return true;
+            if (IsWebApp(rec.Args)) return names.Contains(NormalizeName(rec.Name));
+            foreach (var file in new[] { NormalizeExe(rec.Exe), rec.Kind == "cli" ? "" : NormalizeExe(rec.File) })
+                if (file.Length > 0 && exes.Contains(file)) return true;
 
             if (!string.IsNullOrWhiteSpace(rec.Aumid) && aumids.Contains(rec.Aumid)) return true;
 
@@ -800,12 +885,14 @@ internal sealed partial class ProgramScanner : ILauncherModule
         catch { return ""; }
     }
 
-    private static int AddSelectedToCatalog(Config cfg, JsonElement itemsEl)
+    internal static int AddSelectedToCatalog(Config cfg, JsonElement itemsEl)
     {
         int added = 0;
         var usedIds = new HashSet<string>(cfg.Apps.Select(a => a.Id), StringComparer.OrdinalIgnoreCase);
-        var existingExes = new HashSet<string>(
-            cfg.Apps.Where(a => !a.Archived).Select(a => NormalizeExe(a.Path)).Where(x => x.Length > 0),
+        // The same file with other arguments is another program: web apps, LibreOffice, one Update.exe for several apps.
+        static string Same(string path, string args) => NormalizeExe(path) is { Length: > 0 } exe ? exe + "|" + Catalog.Expand(args).Trim() : "";
+        var existing = new HashSet<string>(
+            cfg.Apps.Where(a => !a.Archived).Select(a => Same(a.Path, a.Args)).Where(x => x.Length > 0),
             StringComparer.OrdinalIgnoreCase);
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -818,15 +905,15 @@ internal sealed partial class ProgramScanner : ILauncherModule
             var kind = S("kind").Trim();
             var cat = S("suggestedCat").Trim();
             if (string.IsNullOrEmpty(cat)) cat = S("cat").Trim();
-            if (string.IsNullOrEmpty(cat)) cat = "Apps";
+            if (string.IsNullOrEmpty(cat)) cat = Categorizer.Other;
             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(exe)) continue;
 
-            var normExe = NormalizeExe(exe);
-            if (!string.IsNullOrEmpty(normExe) && existingExes.Contains(normExe)) continue;
+            var same = Same(exe, args);
+            if (same.Length > 0 && !existing.Add(same)) continue;
 
             var entryKind = kind switch
             {
-                "game" => "url",
+                "game" when exe.Contains("://", StringComparison.Ordinal) => "url",
                 "repo" => "folder",
                 _ => "app",
             };
@@ -834,8 +921,8 @@ internal sealed partial class ProgramScanner : ILauncherModule
             var id = Store.Slug(name);
             var baseId = id;
             for (int n = 2; !usedIds.Add(id); n++) id = baseId + "-" + n;
-            if (!string.IsNullOrEmpty(normExe)) existingExes.Add(normExe);
 
+            var known = KnownPrograms.ByName(Categorizer.Simplify(name));
             var publisher = S("publisher").Trim();
             var note = kind == "cli" ? "CLI tool"
                 : kind == "repo" ? "Repository"
@@ -847,16 +934,29 @@ internal sealed partial class ProgramScanner : ILauncherModule
                 Id = id,
                 Name = name,
                 Cat = cat,
+                AutoCat = cat,
                 Kind = entryKind,
                 Path = exe,
                 Args = args,
                 Note = note,
+                Icon = entryKind == "url" && S("file").EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? S("file") : "",
+                GameId = kind == "game" ? GameIdOf(el) : "",
+                GpuHeavy = known?.Gpu == true,
+                Port = known?.Port ?? 0,
                 Added = now,
             });
             added++;
         }
 
         return added;
+    }
+
+    /// <summary>The Steam id, for cover art and play time.</summary>
+    private static string GameIdOf(JsonElement el)
+    {
+        if (!el.TryGetProperty("tags", out var tags) || tags.ValueKind != JsonValueKind.Array) return "";
+        var all = tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToList();
+        return all.Contains("steam") ? all.FirstOrDefault(t => t.StartsWith("gameid:", StringComparison.Ordinal))?[7..] ?? "" : "";
     }
 
     private static async Task<object> DetectAiConnectionsAsync(CancellationToken ct)

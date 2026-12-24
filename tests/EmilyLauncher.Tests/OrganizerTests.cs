@@ -182,8 +182,8 @@ public sealed class OrganizerTests
 
             var (batch, updated, groups, archived, tidied) = Organizer.Apply(
                 cfg,
-                acceptedMoves: [("obs", "Content"), ("vm", "Content")],
-                acceptedGroups: [new OrganizeGroupProposal("Streaming kit", "Content", ["obs", "vm"], ["OBS Studio", "Voicemeeter"], "ai")],
+                acceptedMoves: [("obs", "Creative"), ("vm", "Creative")],
+                acceptedGroups: [new OrganizeGroupProposal("Streaming kit", "Creative", ["obs", "vm"], ["OBS Studio", "Voicemeeter"], "ai")],
                 archiveIds: ["obs-dup"],
                 tidyShortcutFiles: [shortcut],
                 undoFilePath: undoPath);
@@ -192,7 +192,7 @@ public sealed class OrganizerTests
             Assert.Equal(1, groups);
             Assert.Equal(1, archived);
             Assert.Equal(1, tidied);
-            Assert.Equal("Content", cfg.Apps.Single(a => a.Id == "obs").Cat);
+            Assert.Equal("Creative", cfg.Apps.Single(a => a.Id == "obs").Cat);
             Assert.True(cfg.Apps.Single(a => a.Id == "obs-dup").Archived);
             Assert.Contains(cfg.Apps, a => a.Kind == "group" && a.Name == "Streaming kit");
             Assert.False(File.Exists(shortcut));
@@ -228,83 +228,83 @@ public sealed class OrganizerTests
             list.Add(new FixtureApp(id, name, kind, string.IsNullOrEmpty(path) ? $@"C:\Apps\{id}.exe" : path, args, cat));
         }
 
-        // Local AI (10)
-        Add("Ollama", "Local AI", @"C:\Apps\ollama\ollama app.exe");
-        Add("LM Studio", "Local AI");
-        Add("ComfyUI", "Local AI");
-        Add("Claude Code", "Local AI", @"C:\Tools\claude.exe", "cli");
-        Add("Codex CLI", "Local AI", @"C:\Tools\codex.cmd", "cli");
-        Add("Gemini CLI", "Local AI", @"C:\Tools\gemini.cmd", "cli");
-        Add("OpenCode", "Local AI", @"C:\Tools\opencode.cmd", "cli");
-        Add("Aider", "Local AI", @"C:\Tools\aider.exe", "cli");
-        Add("Jan.ai", "Local AI");
-        Add("GPT4All", "Local AI");
+        // AI, once Local AI (10)
+        Add("Ollama", "AI", @"C:\Apps\ollama\ollama app.exe");
+        Add("LM Studio", "AI");
+        Add("ComfyUI", "AI");
+        Add("Claude Code", "Command line tools", @"C:\Tools\claude.exe", "cli");
+        Add("Codex CLI", "Command line tools", @"C:\Tools\codex.cmd", "cli");
+        Add("Gemini CLI", "Command line tools", @"C:\Tools\gemini.cmd", "cli");
+        Add("OpenCode", "Command line tools", @"C:\Tools\opencode.cmd", "cli");
+        Add("Aider", "Command line tools", @"C:\Tools\aider.exe", "cli");
+        Add("Jan.ai", "AI");
+        Add("GPT4All", "AI");
 
-        // Dev (16)
-        Add("VS Code", "Dev", @"C:\Apps\vscode\Code.exe");
-        Add("Visual Studio 2022", "Dev");
-        Add("Docker Desktop", "Dev");
-        Add("Alacritty", "Dev");
-        Add("WezTerm", "Dev");
-        Add("Zed", "Dev");
-        Add("Windows Terminal", "Dev", @"C:\Apps\wt.exe");
-        Add("PowerShell 7", "Dev", @"C:\Apps\pwsh.exe");
-        Add("PuTTY", "Dev");
-        Add("IntelliJ IDEA", "Dev");
-        Add("PyCharm", "Dev");
-        Add("JetBrains Rider", "Dev");
-        Add("RustRover", "Dev");
-        Add("Android Studio", "Dev");
-        Add("Neovim", "Dev");
-        Add("Postman", "Dev");
+        // Development, once Dev (16)
+        Add("VS Code", "Development", @"C:\Apps\vscode\Code.exe");
+        Add("Visual Studio 2022", "Development");
+        Add("Docker Desktop", "Development");
+        Add("Alacritty", "Development");
+        Add("WezTerm", "Development");
+        Add("Zed", "Development");
+        Add("Windows Terminal", "Development", @"C:\Apps\wt.exe");
+        Add("PowerShell 7", "Development", @"C:\Apps\pwsh.exe");
+        Add("PuTTY", "Development");
+        Add("IntelliJ IDEA", "Development");
+        Add("PyCharm", "Development");
+        Add("JetBrains Rider", "Development");
+        Add("RustRover", "Development");
+        Add("Android Studio", "Development");
+        Add("Neovim", "Development");
+        Add("Postman", "Development");
 
-        // Content (12)
-        Add("OBS Studio", "Content");
-        Add("DaVinci Resolve", "Content");
-        Add("GIMP", "Content");
-        Add("Audacity", "Content");
-        Add("HandBrake", "Content");
-        Add("Adobe Premiere Pro", "Content");
-        Add("Adobe Photoshop", "Content");
-        Add("Blender", "Content");
-        Add("Spotify", "Content");
-        Add("VLC media player", "Content");
-        Add("ShareX", "Content");
-        Add("Kdenlive", "Content");
+        // Creative, once Content (12)
+        Add("OBS Studio", "Creative");
+        Add("DaVinci Resolve", "Creative");
+        Add("GIMP", "Creative");
+        Add("Audacity", "Creative");
+        Add("HandBrake", "Media");
+        Add("Adobe Premiere Pro", "Creative");
+        Add("Adobe Photoshop", "Creative");
+        Add("Blender", "Creative");
+        Add("Spotify", "Media");
+        Add("VLC media player", "Media");
+        Add("ShareX", "Creative");
+        Add("Kdenlive", "Creative");
 
-        // System (12)
-        Add("Process Hacker", "System");
-        Add("System Informer", "System");
-        Add("WizTree", "System");
-        Add("CrystalDiskInfo", "System");
-        Add("Revo Uninstaller", "System");
-        Add("HWMonitor", "System");
-        Add("MSI Afterburner", "System");
-        Add("PowerToys", "System");
-        Add("Everything", "System");
-        Add("7-Zip File Manager", "System");
-        Add("WinRAR", "System");
-        Add("Rufus", "System");
+        // System and drivers, once System (12)
+        Add("Process Hacker", "System and drivers");
+        Add("System Informer", "System and drivers");
+        Add("WizTree", "Utilities");
+        Add("CrystalDiskInfo", "System and drivers");
+        Add("Revo Uninstaller", "System and drivers");
+        Add("HWMonitor", "System and drivers");
+        Add("MSI Afterburner", "Game tools");
+        Add("PowerToys", "Utilities");
+        Add("Everything", "Files and cloud");
+        Add("7-Zip File Manager", "Files and cloud");
+        Add("WinRAR", "Files and cloud");
+        Add("Rufus", "Utilities");
 
-        // Network (8)
-        Add("AnyDesk", "Network");
-        Add("Tailscale", "Network");
-        Add("WireGuard", "Network");
-        Add("Parsec", "Network");
-        Add("TeamViewer", "Network");
-        Add("LocalSend", "Network");
-        Add("Mullvad VPN", "Network");
-        Add("ProtonVPN", "Network");
+        // Security and VPN, once Network (8)
+        Add("AnyDesk", "Utilities");
+        Add("Tailscale", "Security and VPN");
+        Add("WireGuard", "Security and VPN");
+        Add("Parsec", "Utilities");
+        Add("TeamViewer", "Utilities");
+        Add("LocalSend", "Files and cloud");
+        Add("Mullvad VPN", "Security and VPN");
+        Add("ProtonVPN", "Security and VPN");
 
-        // Productivity (8)
-        Add("Obsidian", "Productivity");
-        Add("Notion", "Productivity");
-        Add("Bitwarden", "Productivity");
-        Add("1Password", "Productivity");
-        Add("KeePassXC", "Productivity");
-        Add("LibreOffice Writer", "Productivity");
-        Add("OneNote", "Productivity");
-        Add("Anki", "Productivity");
+        // Office and notes, once Productivity (8)
+        Add("Obsidian", "Office and notes");
+        Add("Notion", "Office and notes");
+        Add("Bitwarden", "Security and VPN");
+        Add("1Password", "Security and VPN");
+        Add("KeePassXC", "Security and VPN");
+        Add("LibreOffice Writer", "Office and notes");
+        Add("OneNote", "Office and notes");
+        Add("Anki", "Office and notes");
 
         // Games (5)
         Add("Elden Ring", "Games", "steam://rungameid/1245620", "game");
@@ -328,25 +328,25 @@ public sealed class OrganizerTests
         Add("RPCS3", "Emulators");
 
         // Ambiguous / Generic names (19 — rules cannot reliably infer these without AI)
-        Add("Acme ColorPicker", "Content");
-        Add("QuickNotes Pad", "Productivity");
-        Add("DeskTimer Pro", "Productivity");
-        Add("MediaSorter", "Content");
-        Add("NetBench Utility", "Network");
-        Add("StreamDeck Helper", "Content");
-        Add("AudioRouter", "Content");
-        Add("ClipBoarder", "Productivity");
-        Add("LogViewer", "Dev");
-        Add("NetMonitor", "Network");
-        Add("FocusKeeper", "Productivity");
-        Add("PixelCraft", "Content");
-        Add("FontManager", "Content");
-        Add("TaskBoard", "Productivity");
-        Add("SnapGrid", "System");
-        Add("SoundBoard", "Content");
-        Add("VideoTrim", "Content");
-        Add("PortCheck", "Network");
-        Add("MemClean", "System");
+        Add("Acme ColorPicker", "Creative");
+        Add("QuickNotes Pad", "Office and notes");
+        Add("DeskTimer Pro", "Office and notes");
+        Add("MediaSorter", "Creative");
+        Add("NetBench Utility", "Utilities");
+        Add("StreamDeck Helper", "Creative");
+        Add("AudioRouter", "Creative");
+        Add("ClipBoarder", "Office and notes");
+        Add("LogViewer", "Development");
+        Add("NetMonitor", "Security and VPN");
+        Add("FocusKeeper", "Office and notes");
+        Add("PixelCraft", "Creative");
+        Add("FontManager", "Creative");
+        Add("TaskBoard", "Office and notes");
+        Add("SnapGrid", "Utilities");
+        Add("SoundBoard", "Creative");
+        Add("VideoTrim", "Creative");
+        Add("PortCheck", "Security and VPN");
+        Add("MemClean", "Utilities");
 
         return list;
     }
@@ -400,8 +400,7 @@ public sealed class OrganizerTests
 
         var stub = new StubAiOrganizerProvider(new Dictionary<string, string>
         {
-            ["item-0"] = "Dev",
-            ["item-1"] = "Game tools",
+            ["item-0"] = "Game tools",   // VirtualBox is known, so only the other one is asked about
         });
 
         var res = await scanner.CategorizeScanItemsWithAiAsync(inputJson, CancellationToken.None, stub);
@@ -413,7 +412,7 @@ public sealed class OrganizerTests
         Assert.Equal("", root.GetProperty("error").GetString());
         var moves = root.GetProperty("moves").EnumerateArray().ToList();
         Assert.Equal(2, moves.Count);
-        Assert.Contains(moves, m => m.GetProperty("key").GetString() == @"exe:c:\program files\oracle\virtualbox\virtualbox.exe" && m.GetProperty("cat").GetString() == "Dev");
+        Assert.Contains(moves, m => m.GetProperty("key").GetString() == @"exe:c:\program files\oracle\virtualbox\virtualbox.exe" && m.GetProperty("cat").GetString() == "Development");
         Assert.Contains(moves, m => m.GetProperty("key").GetString() == @"exe:e:\games - anti anti\me3\bin\me3.exe" && m.GetProperty("cat").GetString() == "Game tools");
     }
 }

@@ -7,52 +7,113 @@ using EmilyLauncher.Core;
 
 namespace EmilyLauncher.Modules.Scanner;
 
+/// <summary>What is known about a program when it is sorted. File is the real program file, if it was found.</summary>
+internal sealed record ProgramFacts(
+    string Name,
+    string Exe = "",
+    string Args = "",
+    string Kind = "app",
+    string Publisher = "",
+    string? WingetId = null,
+    string? Aumid = null,
+    string File = "");
+
+/// <param name="Why">The evidence that decided: pack, cli, store, id, file, name, exe, words or none.</param>
+/// <param name="Helper">A runtime, driver, updater or uninstaller: hidden in the scan until asked for.</param>
+internal sealed record Verdict(string Cat, string Why, bool Helper = false, KnownProgram? Known = null);
+
 /// <summary>
-/// Single owner of program and shortcut categorization rules.
-/// Combines active pack category rules with built-in rules.
+/// Single owner of program and shortcut categories. Decides by evidence, best first; what a user chose is never asked here.
+/// Folders say nothing about a program (a user can be called "steam"), so only a store's own records and the file name count.
 /// </summary>
 internal static class Categorizer
 {
-    private sealed record CatRule(string Cat, string[] Substrings, string[] ExactExes);
+    public const string CommandLine = "Command line tools", Other = "Other";
 
-    private static readonly string[] GameLaunchers =
+    public static readonly string[] All =
+    [
+        "Games", "Game tools", "Emulators", "Browsers", "Communication", "Media", "Creative", "Office and notes",
+        "Development", "AI", "Security and VPN", "Files and cloud", "System and drivers", "Utilities", CommandLine, Other,
+    ];
+
+    /// <summary>These start other things: their own name says nothing about what a shortcut opens.</summary>
+    private static readonly HashSet<string> Hosts = new(StringComparer.OrdinalIgnoreCase)
     {
-        "steam.exe", "epicgameslauncher", "ealauncher", "eadesktop", "ea app", "battle.net",
-        "ubisoft", "upc.exe", "launcherpatcher", "rockstar", "social club",
-        "overwolf", "polarsteam", "nucleus", "beammp-launcher", "alterware",
-        "vortex", "wemod", "cheat engine", "thunderstore", "plutonium",
-        "anticheatexpert", "riot vanguard", "riotclient", "dlss swapper", "lossless scaling",
-        "rivatuner", "rtss", "steamtools", "save garage", "gryphlink",
-        "ds4windows", "dualsense", "playnite", "heroic", "curseforge", "modrinth",
+        "explorer", "cmd", "powershell", "pwsh", "conhost", "msiexec", "rundll32", "wscript", "cscript", "java", "javaw", "python", "pythonw", "mmc", "update",
     };
 
-    private static readonly CatRule[] Rules =
+    public static Verdict Judge(ProgramFacts p, IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules = null)
     {
-        new("Local AI",
-            ["opencode", "ollama", "comfy", "lm studio", "claude", "harbor", "codex", "gemini", "copilot", "aider", "jan.ai", "gpt4all", "koboldcpp", "orca", "deepseek", "antigravity", "openclaw", "pinokio", "fooocus", "whisper", "huggingface", "kairos", "yapfast", "capri", "perplexity"],
-            ["claude", "codex", "gemini", "agy", "orca", "copilot", "opencode", "aider", "ollama", "yapfast", "kairos", "capri"]),
-        new("Browsers",
-            ["google chrome", "mozilla firefox", "brave", "microsoft edge", "opera", "vivaldi", "zen browser", "comet", "waterfox", "librewolf", "tor browser", "floorp", "chromium"],
-            ["chrome", "firefox", "brave", "msedge", "opera", "vivaldi", "zen", "comet", "waterfox", "librewolf"]),
-        new("Emulators",
-            ["bluestacks", "mumu", "nox", "ldplayer", "retroarch", "dolphin", "pcsx2", "pcsxr", "rpcs3", "ryujinx", "yuzu", "citra", "eden", "azahar", "shadps4", "ppsspp", "cemu", "duckstation", "xemu", "xenia", "mame", "mednafen"],
-            ["shadps4", "rpcs3", "pcsx2", "ryujinx", "dolphin", "retroarch", "azahar", "eden", "xemu"]),
-        new("Content",
-            ["davinci", "obs studio", "obs-studio", "gimp", "audacity", "youtube", "video2x", "handbrake", "myinstants", "premiere", "photoshop", "illustrator", "lightroom", "after effects", "capcut", "figma", "blender", "spotify", "vlc", "ibo player", "sharex", "upscayl", "kdenlive", "ffmpeg", "yt-dlp", "foobar2000", "musicbee", "krita", "inkscape", "stremio", "plex", "tautulli", "jellyfin", "kodi", "iptv", "musehub", "avisynth", "potplayer", "mpc-hc", "mpv", "voicemeeter", "soundpad", "equalizer", "peace", "resanance", "pear desktop", "apple music"],
-            ["ffmpeg", "yt-dlp", "obs", "obs64", "obs32", "gimp-3", "spotify", "vlc", "stremio", "plex", "mpv", "potplayer64", "audacity", "handbrake"]),
-        new("Network",
-            ["anydesk", "radmin", "vpn", "parsec", "sunshine", "moonlight", "teamviewer", "localsend", "tailscale", "wireguard", "kinlink", "mullvad", "protonvpn", "rustdesk", "discord", "telegram", "slack", "zoom", "microsoft teams", "msteams", "whatsapp", "signal", "qbittorrent", "filezilla", "winscp", "cloudflare", "cloudflared", "onedrive", "google drive", "googledrivefs", "dropbox", "syncthing", "synctrayzor", "free download manager", "fdm", "jdownloader", "motrix", "nmap", "wireshark", "zerotier", "hamachi"],
-            ["kl", "kinlink", "tailscale", "discord", "telegram", "slack", "cloudflared", "anydesk", "rustdesk", "parsec", "fdm", "qbittorrent", "filezilla", "localsend", "synctrayzor", "ms-teams"]),
-        new("Dev",
-            ["vscode", "visual studio", "notepad", "renotepad", "sublime", "docker", "putty", "ib gateway", "alacritty", "wezterm", "zed", "yazi", "neovim", "helix", "lazygit", "starship", "jetbrains", "intellij", "pycharm", "rider", "rustrover", "webstorm", "goland", "clion", "datagrip", "dbeaver", "postman", "insomnia", "gitkraken", "sourcetree", "windows terminal", "powershell", "android studio", "inno setup", "tesseract", "argus", "msys2", "mingw", "cmake", "python", "node.js", "deno", "rustup", "postgresql", "sqlite", "redis", "wsl", "ubuntu", "cursor", "windsurf"],
-            ["code", "cursor", "windsurf", "git", "gh", "node", "npm", "pnpm", "bun", "deno", "python", "uv", "pip", "rustc", "cargo", "rustup", "go", "dotnet", "alacritty", "wezterm", "zed", "yazi", "renotepad", "notepad++", "arke", "argus", "nvim", "hx", "rg", "fd", "fzf", "bat", "eza", "zoxide", "delta", "jq", "yq", "starship", "lazygit", "cmake", "ninja", "curl", "wt", "pwsh", "iscc", "tesseract"]),
-        new("Productivity",
-            ["obsidian", "notion", "bitwarden", "1password", "keepass", "libreoffice", "microsoft office", "microsoft 365", "winword", "excel", "powerpnt", "outlook", "acrobat", "foxit", "sumatrapdf", "pdf24", "onenote", "todoist", "ticktick", "anki", "thunderbird", "zotero", "calibre", "siyuan", "logseq", "deepl", "grammarly", "espanso", "raycast", "flow launcher"],
-            ["obsidian", "bitwarden", "winword", "excel", "powerpnt", "outlook", "siyuan", "pdf24", "sumatrapdf", "anki"]),
-        new("System",
-            ["process hacker", "system informer", "wiztree", "crystal", "revo", "hwmonitor", "hwinfo", "afterburner", "atlas", "3utools", "rhi", "ddu", "msi", "powertoys", "everything", "7-zip", "winrar", "nanazip", "rufus", "ventoy", "cpu-z", "gpu-z", "topgrade", "krokiet", "komorebi", "whkd", "bulk rename", "treesize", "windirstat", "autohotkey", "ear trumpet", "eartrumpet", "nvidia", "amd ", "radeon", "realtek", "intel ", "bluetooth", "chipset", "vulkan", "directx", "visual c++", "vcredist", ".net ", "dotnet", "webview2", "npcap", "pawnio", "vigem", "tap-windows", "openrgb", "fancontrol", "startallback", "translucenttb", "sandboxie", "veracrypt", "malwarebytes", "glaze", "frame-ui"],
-            ["topgrade", "krokiet", "dust", "dua", "ouch", "komorebi", "whkd", "7z", "7zfm", "es", "scoop", "choco", "winget", "winrar", "rufus", "wiztree64", "wiztree", "revounin", "everything", "hwmonitor", "crystaldiskinfo", "3utools"]),
-    };
+        if (TryMatchPackRules(p.Name, p.Exe, p.Args, packRules, out var packCat, out _)) return new(packCat, "pack");
+        if (p.Kind.Equals("cli", StringComparison.OrdinalIgnoreCase)) return new(CommandLine, "cli");
+        if (p.Kind.Equals("repo", StringComparison.OrdinalIgnoreCase)) return new("Development", "cli");
+
+        var name = Simplify(p.Name);
+        var stem = ExeStem(p.Exe);
+        if (Hosts.Contains(stem) || ProgramScanner.IsWebApp(p.Args)) stem = "";
+        bool webApp = ProgramScanner.IsWebApp(p.Args);   // its file is the browser
+        var file = webApp ? "" : p.File.Length > 0 ? p.File : Path.IsPathRooted(p.Exe) && File.Exists(p.Exe) ? p.Exe : "";
+        if (file.Length > 0 && !Hosts.Contains(ExeStem(file))) stem = ExeStem(file); else file = "";
+
+        bool Agrees(KnownProgram k) => k.By.Length == 0 ||
+            p.Publisher.Contains(k.By, StringComparison.OrdinalIgnoreCase) ||
+            file.Length > 0 && (RealFile.Read(file).Company.Contains(k.By, StringComparison.OrdinalIgnoreCase) || RealFile.Signer(file).Contains(k.By, StringComparison.OrdinalIgnoreCase));
+
+        // Steam and Epic sell programs too, so a well-known one keeps its category.
+        if (p.Kind.Equals("game", StringComparison.OrdinalIgnoreCase) || file.Length > 0 && Games.Owns(file) || p.Args.Contains("--doorstop", StringComparison.OrdinalIgnoreCase))
+            return KnownPrograms.ByName(name) is { By: "", IsHelper: false } sold ? Is(sold, "store") : new("Games", "store");
+
+        if ((KnownPrograms.ById(p.WingetId) ?? KnownPrograms.ById(PackageName(p.WingetId, p.Aumid))) is { } byId) return Is(byId, "id");
+
+        if (file.Length > 0)
+        {
+            var about = RealFile.Read(file);
+            if (about.Company.Length > 0)
+                foreach (var says in new[] { about.Product, about.Description })
+                    if (says.Length > 0 && KnownPrograms.ByName(Simplify(says)) is { } k && Agrees(k)) return Is(k, "file");
+        }
+
+        if (KnownPrograms.ByName(name) is { } byName && (Agrees(byName) || byName.Exes.Contains(stem, StringComparer.OrdinalIgnoreCase))) return Is(byName, "name");
+        if (KnownPrograms.ByExe(stem) is { } byExe && Agrees(byExe)) return Is(byExe, "exe");
+
+        var words = KnownPrograms.WordsOf(name);
+        bool helper = KnownPrograms.HelperWords.Any(h => h.AtStart ? words.Take(h.Words.Length).SequenceEqual(h.Words) : words.TakeLast(h.Words.Length).SequenceEqual(h.Words));
+        if (helper) return new("System and drivers", "words", Helper: true);
+        if (KnownPrograms.ByLead(words) is { } lead) return Is(lead, "words");
+        foreach (var (hint, cat) in KnownPrograms.Words)
+            if (Holds(words, hint)) return new(cat, "words");
+        return new(Other, "none");
+
+        static Verdict Is(KnownProgram k, string why) => new(k.IsHelper ? "System and drivers" : k.Cat, why, k.IsHelper, k);
+    }
+
+    private static bool Holds(string[] words, string[] hint)
+    {
+        for (int i = 0; i + hint.Length <= words.Length; i++)
+            if (words.AsSpan(i, hint.Length).SequenceEqual(hint)) return true;
+        return false;
+    }
+
+    /// <summary>"Adobe Photoshop 2025 (64-bit)" is Adobe Photoshop.</summary>
+    internal static string Simplify(string name)
+    {
+        var s = Regex.Replace(name, "[™®©]", "").Trim();
+        for (; ; )
+        {
+            var next = ProgramScanner.ShortName(s);
+            next = Regex.Replace(next, @"[\s\-–—,]+$|[\s\-]+(?:(?:19|20)\d\d|x64|x86|64[- ]?bit|32[- ]?bit|preview|portable|\(preview\)|\(portable\)|\((?:19|20)\d\d\))$", "", RegexOptions.IgnoreCase).Trim();
+            if (next.Length == 0 || next == s) return s;
+            s = next;
+        }
+    }
+
+    /// <summary>The Store name of a package: "Microsoft.Paint" of "Microsoft.Paint_8wekyb3d8bbwe!App" or "MSIX\Microsoft.Paint_11_x64__8wekyb3d8bbwe".</summary>
+    private static string? PackageName(string? wingetId, string? aumid)
+    {
+        var id = !string.IsNullOrWhiteSpace(aumid) ? aumid
+            : wingetId?.StartsWith("MSIX\\", StringComparison.OrdinalIgnoreCase) == true ? wingetId[5..] : null;
+        return id?.Split('_', '!')[0];
+    }
 
     public static void ClassifyDesktopItem(
         DeskItem it,
@@ -60,7 +121,6 @@ internal static class Categorizer
     {
         var name = (it.Name ?? "").ToLowerInvariant();
         var t = (it.Target ?? "").ToLowerInvariant();
-        var a = (it.Args ?? "").ToLowerInvariant();
         var u = (it.Url ?? "").ToLowerInvariant();
 
         if (u.StartsWith("steam://rungameid/", StringComparison.Ordinal) ||
@@ -84,30 +144,15 @@ internal static class Categorizer
             return;
         }
 
-        if (TryMatchPackRules(name, t, a, packRules, out var packCat, out var packClass))
+        if (TryMatchPackRules(name, t, it.Args, packRules, out var packCat, out var packClass))
         {
             it.Class = packClass;
             it.Cat = packCat;
             return;
         }
 
-        if (GameLaunchers.Any(k => t.Contains(k, StringComparison.Ordinal) || name.Contains(k, StringComparison.Ordinal)) ||
-            a.Contains("--doorstop", StringComparison.Ordinal))
-        {
-            it.Class = "gametool";
-            it.Cat = "Game tools";
-            return;
-        }
-        if (t.Contains(@"\steamapps\common\", StringComparison.Ordinal) ||
-            t.Contains(@"\steamlibrary\", StringComparison.Ordinal))
-        {
-            it.Class = "game";
-            it.Cat = "Games";
-            return;
-        }
-
-        it.Class = "app";
-        it.Cat = Categorize(it.Name, it.Target, it.Args, "app", "", null, null);
+        it.Cat = Judge(new ProgramFacts(it.Name ?? "", it.Target ?? "", it.Args ?? "", File: RealFile.Of(it.Target, it.Args))).Cat;
+        it.Class = it.Cat switch { "Games" => "game", "Game tools" => "gametool", _ => "app" };
     }
 
     public static string Categorize(
@@ -116,10 +161,12 @@ internal static class Categorizer
         string? args,
         string kind,
         string? publisher = null,
-        IReadOnlyCollection<string>? tags = null,
-        IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules = null) =>
-        Categorize(name, exe, args, kind, publisher, tags, packRules, null, null);
+        IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules = null,
+        string? wingetId = null,
+        string? aumid = null) =>
+        Judge(new ProgramFacts(name ?? "", exe ?? "", args ?? "", kind, publisher ?? "", wingetId, aumid ?? ProgramScanner.ExtractAumid(exe, args)), packRules).Cat;
 
+    /// <summary>Not a category: the updater's "Microsoft" rule and filter use it.</summary>
     public static bool IsMicrosoftApp(
         string? name,
         string? exe,
@@ -140,7 +187,7 @@ internal static class Categorizer
         var wid = (wingetId ?? "").ToLowerInvariant();
         var am = (aumid ?? "").ToLowerInvariant();
         var pub = (publisher ?? "").ToLowerInvariant();
-        var stem = ExtractExeStem(t);
+        var stem = ExeStem(t);
 
         if (t.StartsWith("steam://", StringComparison.Ordinal) ||
             t.StartsWith("com.epicgames.launcher://", StringComparison.Ordinal) ||
@@ -203,124 +250,37 @@ internal static class Categorizer
         return msNames.Any(k => ContainsTokenOrPhrase(n, k) || ContainsTokenOrPhrase(t, k));
     }
 
-    public static string Categorize(
-        string? name,
-        string? exe,
-        string? args,
-        string kind,
-        string? publisher,
-        IReadOnlyCollection<string>? tags,
-        IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules,
-        string? wingetId,
-        string? aumid = null)
-    {
-        if (string.Equals(kind, "game", StringComparison.OrdinalIgnoreCase))
-            return "Games";
-
-        var n = (name ?? "").ToLowerInvariant();
-        var t = (exe ?? "").ToLowerInvariant();
-        var a = (args ?? "").ToLowerInvariant();
-        var pub = (publisher ?? "").ToLowerInvariant();
-        var stem = ExtractExeStem(t);
-
-        if (TryMatchPackRules(n, t, a, packRules, out var packCat, out _))
-            return packCat;
-
-        if (IsMicrosoftApp(name, exe, args, kind, publisher, wingetId, aumid))
-            return "Microsoft";
-
-        if (GameLaunchers.Any(k => t.Contains(k, StringComparison.Ordinal) || n.Contains(k, StringComparison.Ordinal)) ||
-            a.Contains("--doorstop", StringComparison.Ordinal))
-            return "Game tools";
-
-        if (t.Contains(@"\steamapps\common\", StringComparison.Ordinal) ||
-            t.Contains(@"\steamlibrary\", StringComparison.Ordinal))
-            return "Games";
-
-        foreach (var rule in Rules)
-        {
-            if (stem.Length > 0 && rule.ExactExes.Any(ex => string.Equals(stem, ex, StringComparison.Ordinal)))
-                return rule.Cat;
-
-            if (rule.Substrings.Any(k =>
-                    ContainsTokenOrPhrase(n, k) ||
-                    ContainsTokenOrPhrase(t, k) ||
-                    ContainsTokenOrPhrase(pub, k)))
-                return rule.Cat;
-        }
-
-        if (tags is not null)
-        {
-            foreach (var tag in tags)
-            {
-                if (tag.Equals("game", StringComparison.OrdinalIgnoreCase)) return "Games";
-                if (tag.Equals("repo", StringComparison.OrdinalIgnoreCase)) return "Dev";
-            }
-        }
-
-        if (string.Equals(kind, "repo", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(kind, "cli", StringComparison.OrdinalIgnoreCase))
-            return "Dev";
-
-        if (ContainsAnyToken(n, pub, "driver", "runtime", "redistributable", "firmware", "bios", "chipset", "uninstaller", "optimizer", "cleaner", "monitor", "benchmark", "updater", "system", "utility", "tweaker", "service", "daemon"))
-            return "System";
-        if (ContainsAnyToken(n, pub, "audio", "video", "studio", "music", "media", "player", "camera", "stream", "recorder", "photo", "image", "render", "shader", "podcast", "radio"))
-            return "Content";
-        if (ContainsAnyToken(n, pub, "browser", "vpn", "proxy", "remote", "cloud", "sync", "download", "torrent", "mail", "chat", "messenger", "server", "network", "ssh", "ftp"))
-            return "Network";
-        if (ContainsAnyToken(n, pub, "code", "dev", "sdk", "ide", "compiler", "debug", "terminal", "console", "script", "database", "sql", "git", "cli", "build"))
-            return "Dev";
-        if (ContainsAnyToken(n, pub, "notes", "office", "pdf", "doc", "calendar", "planner", "vault", "password", "translator", "dictionary", "reader", "book"))
-            return "Productivity";
-        if (ContainsAnyToken(n, pub, "mod", "mods", "trainer", "overlay", "anticheat", "controller", "gamepad", "vr"))
-            return "Game tools";
-        if (ContainsAnyToken(n, pub, "emulator", "emu"))
-            return "Emulators";
-
-        return "Apps";
-    }
-
-    private static bool ContainsAnyToken(string nameLower, string pubLower, params string[] terms)
-    {
-        foreach (var term in terms)
-        {
-            if (ContainsTokenOrPhrase(nameLower, term) || ContainsTokenOrPhrase(pubLower, term))
-                return true;
-        }
-        return false;
-    }
-
     private static bool TryMatchPackRules(
-        string nameLower,
-        string targetLower,
-        string argsLower,
+        string name,
+        string target,
+        string args,
         IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules,
         out string cat,
         out string cls)
     {
-        cat = "Apps";
+        cat = Other;
         cls = "pack";
         if (packRules is null) return false;
 
         foreach (var (rule, vars) in packRules)
         {
             bool matchPath = string.IsNullOrEmpty(rule.PathContains) ||
-                             targetLower.Contains(PackLoader.Expand(rule.PathContains, vars), StringComparison.OrdinalIgnoreCase);
+                             target.Contains(PackLoader.Expand(rule.PathContains, vars), StringComparison.OrdinalIgnoreCase);
             bool matchArgs = string.IsNullOrEmpty(rule.ArgsContains) ||
-                             argsLower.Contains(PackLoader.Expand(rule.ArgsContains, vars), StringComparison.OrdinalIgnoreCase);
+                             args.Contains(PackLoader.Expand(rule.ArgsContains, vars), StringComparison.OrdinalIgnoreCase);
             bool matchName = string.IsNullOrEmpty(rule.NamePrefix) ||
-                             nameLower.StartsWith(rule.NamePrefix, StringComparison.OrdinalIgnoreCase);
+                             name.StartsWith(rule.NamePrefix, StringComparison.OrdinalIgnoreCase);
             if (matchPath && matchArgs && matchName)
             {
                 cls = string.IsNullOrWhiteSpace(rule.Class) ? "pack" : rule.Class!;
-                cat = string.IsNullOrWhiteSpace(rule.Cat) ? "Apps" : rule.Cat;
+                cat = string.IsNullOrWhiteSpace(rule.Cat) ? Other : rule.Cat;
                 return true;
             }
         }
         return false;
     }
 
-    private static string ExtractExeStem(string exeLower)
+    internal static string ExeStem(string exeLower)
     {
         if (string.IsNullOrWhiteSpace(exeLower) || exeLower.StartsWith("shell:", StringComparison.Ordinal))
             return "";

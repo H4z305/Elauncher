@@ -125,18 +125,21 @@ internal sealed class CliPathSource : IProgramSource
                     if (!KnownTools.TryGetValue(stem, out var meta)) continue;
                     if (!seenTools.Add(stem)) continue;
 
+                    // Some of them open a window of their own ("code", "alacritty"): those are apps.
+                    var real = RealFile.Of(file);
                     list.Add(new ProgramRecord(
                         Key: "",
                         Name: meta.DisplayName,
                         Publisher: "",
                         Exe: file,
                         Args: "",
-                        Kind: "cli",
+                        Kind: RealFile.IsConsole(real) == false ? "app" : "cli",
                         Sources: [Id],
                         WingetId: null,
                         Aumid: null,
-                        SuggestedCat: "Dev",
-                        Tags: meta.Tags));
+                        SuggestedCat: "",
+                        Tags: meta.Tags,
+                        File: real));
                 }
             }
 

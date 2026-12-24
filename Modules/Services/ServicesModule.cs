@@ -224,6 +224,7 @@ internal sealed class ServicesModule : ILauncherModule
                         Port = s.Port,
                         Mode = string.IsNullOrWhiteSpace(s.Mode) ? "menu" : s.Mode,
                         Items = s.Items ?? new List<SubItem>(),
+                        Pack = info.Id,
                         Added = now,
                     });
                     added++;

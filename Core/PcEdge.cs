@@ -19,6 +19,13 @@ namespace EmilyLauncher.Core;
 internal static class PcEdge
 {
     public static Func<Environment.SpecialFolder, string> Folder = Environment.GetFolderPath;
+    /// <summary>Is there a file or folder at this path? And is the drive or network place it is on connected?</summary>
+    public static Func<string, bool> PathThere = p => File.Exists(p) || Directory.Exists(p);
+    public static Func<string, bool> DriveThere = Directory.Exists;
+    /// <summary>Windows has no SpecialFolder for Downloads. Like Documents, it may be on another drive.</summary>
+    public static Func<string> Downloads = () => SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out var path) == 0 ? path : "";
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, [MarshalAs(UnmanagedType.LPWStr)] out string path);
     public static Func<string, RegistryKey> Hive = name =>
         name.Equals("HKLM", StringComparison.OrdinalIgnoreCase) ? Registry.LocalMachine : Registry.CurrentUser;
     public static Func<string, (bool Ok, string Error)> Recycle = RecycleBin.Move;
@@ -37,6 +44,8 @@ internal static class PcEdge
     public static Func<string, Process?> ShutdownTool = args => Process.Start(new ProcessStartInfo(Elevated.HelperTool("shutdown")!, args)
         { CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, UseShellExecute = false });
     public static Func<string, bool> AppxInstalled = IsAppxInstalled;
+    /// <summary>The program file of a Store app, or its folder; "" when it is not installed.</summary>
+    public static Func<string, string> StoreApp = FindStoreApp;
     public static Func<string, string, (bool Ok, string Error)> RemoveTask = RemoveScheduledTask;
 
     private static bool RunRegExport(string fullKey, string file)
@@ -60,6 +69,18 @@ internal static class PcEdge
     {
         try { return new PackageManager().FindPackageForUser("", fullName) is not null; }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or ArgumentException) { return true; }   // unsure counts as "still there"
+    }
+
+    private static string FindStoreApp(string aumid)
+    {
+        int bang = aumid.IndexOf('!');
+        try
+        {
+            foreach (var pkg in new PackageManager().FindPackagesForUser("", bang > 0 ? aumid[..bang] : aumid))
+                return RealFile.InPackage(pkg.InstalledPath, bang > 0 ? aumid[(bang + 1)..] : "");
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or ArgumentException or FileNotFoundException) { }
+        return "";
     }
 
     /// <summary>Exports a task and then removes it the way Windows wants it, so that no registration is left behind.</summary>

@@ -132,8 +132,9 @@ internal sealed class ReposSource : IProgramSource
                         Sources: ["repos"],
                         WingetId: null,
                         Aumid: null,
-                        SuggestedCat: "Dev",
-                        Tags: ["repo", marker]));
+                        SuggestedCat: "",
+                        Tags: ["repo", marker],
+                        File: dir));
                 }
             }
 

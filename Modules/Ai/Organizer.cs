@@ -71,6 +71,7 @@ public sealed class OrganiseBatchChange
 {
     public string AppId { get; set; } = "";
     public string PreviousCat { get; set; } = "";
+    public string PreviousAutoCat { get; set; } = "";
 }
 
 public sealed class OrganiseBatchRecord
@@ -85,11 +86,13 @@ public sealed class OrganiseBatchRecord
 
 internal static partial class Organizer
 {
-    public static readonly string[] DefaultCategories =
-    [
-        "Local AI", "Dev", "Microsoft", "System", "Content", "Browsers", "Network", "Productivity",
-        "Games", "Game tools", "Emulators", "Web", "Folders", "Workspaces", "Apps", "Other",
-    ];
+    public static readonly string[] DefaultCategories = [.. Categorizer.All[..^1], "Web", "Folders", "Workspaces", Categorizer.Other];
+
+    /// <summary>These hold entries nobody has sorted yet.</summary>
+    private static readonly HashSet<string> Unsorted = new(StringComparer.OrdinalIgnoreCase) { "Other", "Apps", "Inbox", "" };
+
+    /// <summary>A category the user chose is never questioned: only one we picked ourselves, or none at all.</summary>
+    internal static bool MaySort(AppEntry a) => a.Kind is not ("group" or "folder") && a.Pack.Length == 0 && (a.Cat == a.AutoCat || Unsorted.Contains(a.Cat));
 
     private static readonly HashSet<string> GenericHostExes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -201,7 +204,7 @@ internal static partial class Organizer
         if (ContainsSensitiveToken(body, username))
             throw new InvalidOperationException("AI payload failed final privacy gate.");
 
-        return "Categorize every launcher app using the most specific provided category (avoid leaving 'Apps' or 'Other' if any real category fits). " +
+        return "Categorize every launcher app using the most specific provided category (avoid leaving 'Other' if any real category fits). " +
                "Return ONLY a JSON array of objects: [{\"key\":\"...\",\"cat\":\"...\",\"tags\":[\"...\"],\"group\":\"optional group name\"}].\n" +
                body;
     }
@@ -219,18 +222,16 @@ internal static partial class Organizer
 
         foreach (var a in activeApps)
         {
-            if (a.Kind == "group") continue;
-            var cat = Categorizer.Categorize(a.Name, a.Path, a.Args, a.Kind, a.Note, null, packRules);
-            ruleCats[a.Id] = cat;
+            if (!MaySort(a) || a.Kind == "url" && !Games.IsGame(a.Path)) continue;
+            ruleCats[a.Id] = Judge(a, packRules).Cat;
         }
 
         var movesByKey = new Dictionary<string, OrganizeMove>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in activeApps)
         {
-            if (a.Kind == "group") continue;
-            var proposed = ruleCats.TryGetValue(a.Id, out var rc) ? rc : a.Cat;
-            if (!string.Equals(a.Cat, proposed, StringComparison.OrdinalIgnoreCase) &&
-                !(a.Cat == "Apps" && proposed == "Apps"))
+            if (!ruleCats.TryGetValue(a.Id, out var proposed)) continue;
+            // "Other" means nothing was found out, which is no reason to move anything.
+            if (proposed != Categorizer.Other && !string.Equals(a.Cat, proposed, StringComparison.OrdinalIgnoreCase))
             {
                 movesByKey[a.Id] = new OrganizeMove(a.Id, a.Name, a.Cat, proposed, Array.Empty<string>(), null, "rules");
             }
@@ -244,7 +245,7 @@ internal static partial class Organizer
         {
             try
             {
-                var nonGroupApps = activeApps.Where(a => a.Kind != "group").ToList();
+                var nonGroupApps = activeApps.Where(MaySort).ToList();
                 var payload = BuildSanitizedPayload(nonGroupApps);
                 var safeKeyToApp = new Dictionary<string, AppEntry>(StringComparer.OrdinalIgnoreCase);
                 foreach (var app in nonGroupApps)
@@ -294,6 +295,15 @@ internal static partial class Organizer
         var cleanup = BuildCleanupProposals(cfg, activeApps, packRules, desktopItems);
 
         return new OrganizePlan(moves, smartGroups, cleanup, aiUsed, providerId, aiError);
+    }
+
+    /// <summary>Sorts an entry that is already in the catalog. A tidied shortcut is judged by the program it opens.</summary>
+    internal static Verdict Judge(AppEntry a, IReadOnlyList<(PackCategoryRule Rule, Dictionary<string, string> Vars)>? packRules = null)
+    {
+        var kind = a.Kind == "url" ? "game" : a.Note == "CLI tool" ? "cli" : a.Kind;
+        var file = a.Kind == "url" ? "" : RealFile.Of(a.Path, a.Args);
+        var exe = a.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && file.Length > 0 ? file : a.Path;
+        return Categorizer.Judge(new ProgramFacts(a.Name, exe, a.Args, kind, a.Note, null, ProgramScanner.ExtractAumid(a.Path, a.Args), file), packRules);
     }
 
     public static IReadOnlyList<(string Key, string Cat, string[] Tags, string? Group)> ParseAiResponse(
@@ -389,13 +399,13 @@ internal static partial class Organizer
                 byGroup[groupName] = hits.Select(a => (a.Id, a.Name, cat)).ToList();
         }
 
-        TrySuggest("Streaming kit", "Content", a =>
+        TrySuggest("Streaming kit", "Creative", a =>
             a.Name.Contains("OBS", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Contains("Elgato", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Contains("Voicemeeter", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Contains("Stream Deck", StringComparison.OrdinalIgnoreCase));
 
-        TrySuggest("Local AI stack", "Local AI", a =>
+        TrySuggest("Local AI stack", "AI", a =>
             a.Name.Contains("Ollama", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Contains("ComfyUI", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Contains("LM Studio", StringComparison.OrdinalIgnoreCase));
@@ -440,7 +450,7 @@ internal static partial class Organizer
         }
 
         var dead = activeApps
-            .Where(a => a.Kind != "group" && !Catalog.Exists(a))
+            .Where(a => a.Kind != "group" && !Catalog.Exists(a) && !Catalog.IsOffline(a))
             .Select(a => new DeadEntryProposal(a.Id, a.Name, a.Path))
             .ToList();
 
@@ -478,8 +488,8 @@ internal static partial class Organizer
             if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(proposedCat)) continue;
             var app = cfg.Apps.FirstOrDefault(a => a.Id.Equals(appId, StringComparison.OrdinalIgnoreCase));
             if (app is null || string.Equals(app.Cat, proposedCat, StringComparison.OrdinalIgnoreCase)) continue;
-            rec.Changes.Add(new OrganiseBatchChange { AppId = app.Id, PreviousCat = app.Cat });
-            app.Cat = proposedCat;
+            rec.Changes.Add(new OrganiseBatchChange { AppId = app.Id, PreviousCat = app.Cat, PreviousAutoCat = app.AutoCat });
+            app.Cat = app.AutoCat = proposedCat;
             updated++;
         }
 
@@ -567,6 +577,7 @@ internal static partial class Organizer
             var app = cfg.Apps.FirstOrDefault(a => a.Id.Equals(ch.AppId, StringComparison.OrdinalIgnoreCase));
             if (app is null) continue;
             app.Cat = ch.PreviousCat;
+            app.AutoCat = ch.PreviousAutoCat;
             reverted++;
         }
 

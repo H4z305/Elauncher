@@ -185,7 +185,7 @@ internal static class ProfileBundle
             Density = src.Density is "compact" or "cozy" or "comfortable" ? src.Density : "cozy",
             UiFont = src.UiFont ?? "",
             MonoFont = src.MonoFont ?? "",
-            Scale = Math.Clamp(src.Scale <= 0 ? 1.0 : src.Scale, 0.8, 1.5),
+            Scale = src.Scale > 0 ? Math.Clamp(src.Scale, ThemeSettings.MinScale, ThemeSettings.MaxScale) : ThemeSettings.DefaultScale,
             Radius = Math.Clamp(src.Radius, 0, 24),
         };
     }

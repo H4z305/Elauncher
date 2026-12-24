@@ -1,0 +1,1033 @@
+# Programs Elauncher knows, and the category each one belongs to.
+#
+# To add a program, put one line in the right group, in alphabetical order:
+#
+#   Name | file names without .exe | WinGet or Store ids | other names | extras
+#
+# Leave a column empty if you don't know it. A * at the end of an id stands for anything.
+# Extras:  by=Publisher  the name is an ordinary word, so the publisher, id or file name has to agree
+#          exact         only this exact name counts, not a longer name that starts with it
+#          gpu           needs the graphics card
+#          port=1234     a local service that answers on this port
+#
+# "Helpers" are runtimes, drivers and updaters. The scan hides them until asked.
+# The last two groups are used only when a program is not listed. "Helper words" count at the end of a name,
+# or at its start if the line ends with *. "Words" hint at a category, anywhere in the name.
+# Both match whole words only, and the first line that fits wins.
+
+[Games]
+Among Us | among us
+Asphalt Legends | | GAMELOFTSA.Asphalt9Legends | Asphalt 9: Legends
+Candy Crush Saga | | king.com.CandyCrushSaga
+Candy Crush Soda Saga | | king.com.CandyCrushSodaSaga
+Counter-Strike 2 | cs2
+Dota 2 | dota2
+FIFA 23 | fifa23
+Fortnite | fortniteclient-win64-shipping
+Forza Horizon 5 | forzahorizon5 | Microsoft.624F8B84B80
+Genshin Impact | genshinimpact | miHoYo.GenshinImpact
+Grand Theft Auto V | gta5 | | GTA V
+League of Legends | leagueclient | RiotGames.LeagueOfLegends*
+Mahjong | | Microsoft.MicrosoftMahjong | Microsoft Mahjong
+Minecraft | minecraft.windows | Microsoft.MinecraftUWP | Minecraft for Windows, Minecraft: Java Edition
+Minesweeper | | Microsoft.MicrosoftMinesweeper | Microsoft Minesweeper
+Osu! | osu! | ppy.osu | osu!lazer
+PUBG: BATTLEGROUNDS | tslgame | | PUBG
+Roblox | robloxplayerbeta | Roblox.Roblox, ROBLOXCORPORATION.ROBLOX | Roblox Player
+Roblox Studio | robloxstudiobeta
+Rocket League | rocketleague
+Solitaire & Casual Games | | Microsoft.MicrosoftSolitaireCollection | Solitaire Collection, Microsoft Solitaire Collection
+Star Citizen | rsi launcher | CloudImperiumGames.RSILauncher | RSI Launcher
+VALORANT | valorant | RiotGames.Valorant*
+World of Tanks | worldoftanks
+World of Warcraft | wow
+Wuthering Waves | wuthering waves
+
+[Game tools]
+AlterWare Launcher | alterware-launcher
+Amazon Games | amazon games | Amazon.Games
+Battle.net | battle.net launcher, battle.net | Blizzard.BattleNet | Blizzard Battle.net
+BeamMP Launcher | beammp-launcher
+Cheat Engine | cheatengine-x86_64, cheat engine | CheatEngine.CheatEngine
+chiaki-ng | chiaki | StreetPea.chiaki-ng | Chiaki
+CurseForge | curseforge | Overwolf.CurseForge
+DLSS Swapper | dlss swapper | beeradmoore.dlss-swapper
+DS4Windows | ds4windows | Ryochan7.DS4Windows, schmaldeo.DS4Windows
+EA app | eadesktop, ealauncher | ElectronicArts.EADesktop | EA, EA Desktop
+Epic Games Launcher | epicgameslauncher | EpicGames.EpicGamesLauncher
+FACEIT | faceit | FACEITLTD.FACEITClient | FACEIT Client
+Game Bar | gamebar | Microsoft.XboxGamingOverlay | Xbox Game Bar
+GameJolt | gamejoltclient | GameJolt.Client | Game Jolt Client
+Garena | garena | Garena.Garena
+Geforce Experience | nvidia geforce experience | Nvidia.GeForceExperience | NVIDIA GeForce Experience
+GeForce NOW | geforcenow | Nvidia.GeForceNow | NVIDIA GeForce NOW
+GOG GALAXY | galaxyclient | GOG.Galaxy | GOG Galaxy 2.0
+Heroic Games Launcher | heroic | HeroicGamesLauncher.HeroicGamesLauncher | Heroic
+HoYoPlay | hyp, launcher-hoyoplay | miHoYo.HoYoPlay
+itch | itch | ItchIo.Itch | itch.io | exact
+Legacy Games Launcher | legacy games launcher
+Lossless Scaling | losslessscaling
+Lunar Client | lunar client | Moonsworth.LunarClient
+Medal | medal | Medal.TV | Medal.tv | exact
+Minecraft Launcher | minecraftlauncher, minecraft | Mojang.MinecraftLauncher, Microsoft.4297127D64EC6 | Minecraft for Windows Launcher
+Mod Organizer 2 | modorganizer | ModOrganizer2.modorganizer | Mod Organizer
+Modrinth App | modrinth app | Modrinth.ModrinthApp | Modrinth
+MSI Afterburner | msiafterburner | Guru3D.Afterburner
+MultiMC | multimc | MultiMC.MultiMC
+Nexus Mods App | nexusmods.app
+Nucleus Co-op | nucleuscoop
+NVIDIA App | nvidia app | Nvidia.NvidiaApp
+Overwolf | overwolf, overwolflauncher | Overwolf.Overwolf | | exact
+Playnite | playnite.desktopapp, playnite.fullscreenapp | Playnite.Playnite
+Plutonium | plutonium | | | exact
+Prism Launcher | prismlauncher | PrismLauncher.PrismLauncher
+PS Remote Play | remoteplay | PlayStation.PSRemotePlay
+Razer Cortex | razercortex | | Razer Cortex Game Booster
+reWASD | rewasd | DiscSoft.reWASD
+Riot Client | riotclientservices | RiotGames.RiotClient
+RivaTuner Statistics Server | rtss | Guru3D.RTSS | RTSS
+Rockstar Games Launcher | launcherpatcher | Rockstar.RockstarGamesLauncher* | Rockstar Games Social Club, Social Club
+Steam | steam | Valve.Steam | Steam Client | exact
+Steam ROM Manager | steam rom manager | SteamGridDB.RomManager
+SteamTools | steamtools
+SteamVR | vrstartup
+TcNo Account Switcher | tcno-acc-switcher | TechNobo.TcNoAccountSwitcher
+Thunderstore Mod Manager | thunderstore mod manager | | r2modman
+TLauncher | tlauncher | TLauncher.TLauncher
+Ubisoft Connect | upc, ubisoftconnect | Ubisoft.Connect | Uplay
+Vortex | vortex | NexusMods.Vortex | | by=Black Tree Gaming
+Wargaming Game Center | wgc | Wargaming.GameCenter
+WeMod | wemod | WeMod.WeMod
+Xbox | xboxpcapp | Microsoft.GamingApp, Microsoft.XboxApp | Xbox App | by=Microsoft
+XSplit Broadcaster | xsplit.core | XSplit.Broadcaster
+
+[Emulators]
+Azahar | azahar | AzaharEmu.Azahar
+BlueStacks | hd-player, bluestacks | BlueStack.BlueStacks* | BlueStacks 5, BlueStacks App Player, BlueStacks X
+Cemu | cemu | Cemu.Cemu
+Citra | citra-qt | | Citra Nightly
+Dolphin | dolphin | DolphinEmulator.Dolphin | Dolphin Emulator | by=Dolphin
+DOSBox | dosbox, dosbox-x | DOSBox.DOSBox | DOSBox-X, DOSBox Staging
+DuckStation | duckstation-qt-x64-releaseltcg | Stenzek.DuckStation
+Eden | eden | | Eden Emulator | by=Eden
+ePSXe | epsxe
+GameLoop | gameloop, androidemulatoren | Tencent.GameLoop | Tencent Gaming Buddy
+Genymotion | genymotion | Genymobile.Genymotion
+Google Play Games | googleplaygames | Google.PlayGames* | Google Play Games on PC
+LDPlayer | dnplayer | XuanZhi.LDPlayer* | LDPlayer 9
+MAME | mame | MAMEDev.MAME
+melonDS | melonds | melonDS.melonDS
+MEmu | memu | Microvirt.MEmu | MEmu Play
+mGBA | mgba | JeffreyPfau.mGBA
+MuMu Player | mumuplayer, mumuplayerglobal | Netease.MuMuPlayer* | MuMuPlayer, MuMu Player 12, MuMuPlayerGlobal
+NoxPlayer | nox | BigNox.NoxPlayer | Nox
+PCSX2 | pcsx2, pcsx2-qt | PCSX2Team.PCSX2*
+PCSXR | pcsxr
+PPSSPP | ppssppwindows64, ppssppwindows | PPSSPPTeam.PPSSPP
+Project64 | project64 | Project64.Project64
+RetroArch | retroarch | Libretro.RetroArch
+RPCS3 | rpcs3 | RPCS3.RPCS3
+Ryujinx | ryujinx | Ryujinx.Ryujinx*
+ScummVM | scummvm | ScummVM.ScummVM
+shadPS4 | shadps4 | shadPS4-emu.shadPS4
+Snes9x | snes9x-x64, snes9x | Snes9x.Snes9x
+Suyu | suyu
+Visual Boy Advance | visualboyadvance-m | | VisualBoyAdvance-M, VBA-M
+Vita3K | vita3k
+xemu | xemu | xemu-project.xemu
+Xenia | xenia, xenia_canary
+yuzu | yuzu | YuzuEmu.Yuzu* | yuzu Early Access
+
+[Browsers]
+Arc | arc | TheBrowserCompany.Arc | Arc Browser | by=Browser Company
+Avast Secure Browser | avastbrowser | AVAST.AvastSecureBrowser
+AVG Secure Browser | avgbrowser
+Basilisk | basilisk | Basilisk.Basilisk | Basilisk Browser | by=Basilisk
+Brave | brave | Brave.Brave* | Brave Browser
+Cent Browser | centbrowser | CentStudio.CentBrowser
+Chromium | chromium | Hibbiki.Chromium, eloston.ungoogled-chromium | Ungoogled Chromium
+Coc Coc | cocbrowser | CocCoc.CocCoc | CocCoc
+Comet | comet | Perplexity.Comet | Comet Browser | by=Perplexity
+Dia | dia | TheBrowserCompany.Dia | | by=Browser Company
+DuckDuckGo | duckduckgo | DuckDuckGo.DesktopBrowser
+Epic Privacy Browser
+Firefox | firefox | Mozilla.Firefox* | Mozilla Firefox, Firefox Developer Edition, Firefox Private Browsing, Nightly, Nightly Private Browsing, Firefox Nightly, Firefox ESR
+Floorp | floorp | Ablaze.Floorp
+Google Chrome | chrome | Google.Chrome* | Chrome, Chrome Beta, Google Chrome Canary
+Internet Explorer | iexplore
+LibreWolf | librewolf | LibreWolf.LibreWolf
+Maxthon | maxthon | Maxthon.Maxthon | Maxthon Browser
+Microsoft Edge | msedge | Microsoft.Edge*, Microsoft.MicrosoftEdge* | Edge, Edge Beta
+Min | min | Min.Min | Min Browser | by=Min
+Mullvad Browser | mullvadbrowser | MullvadVPN.MullvadBrowser
+Naver Whale | whale | Naver.Whale | Whale
+Opera | opera | Opera.Opera*, Opera.OperaGX | Opera Browser, Opera Stable, Opera GX, Opera GX Browser, Opera Air, Opera Internet Browser | exact
+Pale Moon | palemoon | MoonchildProductions.PaleMoon
+Puffin | puffin | CloudMosa.Puffin | Puffin Secure Browser | exact
+QQ Browser | qqbrowser | Tencent.QQBrowser
+SeaMonkey | seamonkey | Mozilla.SeaMonkey
+Sidekick | sidekick | | Sidekick Browser | by=Sidekick
+Slimjet | slimjet | FlashPeak.Slimjet
+Tor Browser | | TorProject.TorBrowser
+Torch Browser
+UC Browser | ucbrowser
+Vivaldi | vivaldi | Vivaldi.Vivaldi*
+Waterfox | waterfox | Waterfox.Waterfox
+Wavebox | wavebox | Wavebox.Wavebox
+Yandex Browser | | Yandex.Browser | Yandex
+Zen Browser | zen | Zen-Team.Zen-Browser | Zen
+
+[Communication]
+AliWangWang | aliim
+Beeper | beeper | Beeper.Beeper
+BiP | bip | Turkcell.BiP
+BOTIM | botim | Algento.BOTIM
+Caprine | caprine | SindreSorhus.Caprine
+Cisco Webex | ciscocollabhost, webex | Cisco.Webex, Cisco.CiscoWebexMeetings | Webex, Cisco Webex Meetings
+DingTalk | dingtalk | Alibaba.DingTalk
+Discord | discord | Discord.Discord* | Discord PTB, Discord Canary
+Dorion | dorion | SpikeHD.Dorion
+Element | element | Element.Element | | by=Element
+eM Client | mailclient | eMClient.eMClient
+Facebook Messenger | messenger | Facebook.Messenger | Messenger
+Feishu | feishu | ByteDance.Feishu
+Ferdium | ferdium | Ferdium.Ferdium
+Franz | franz | MeetFranz.Franz
+Gajim | gajim | Gajim.Gajim
+GoTo Meeting | g2mcomm | LogMeIn.GoToMeeting | GoToMeeting, GoTo
+Guilded | guilded | Guilded.Guilded
+HexChat | hexchat | HexChat.HexChat
+imo | imo | | imo messenger, imo Messenger for Windows
+Jitsi Meet | jitsi meet | Jitsi.Meet
+KakaoTalk | kakaotalk | Kakao.KakaoTalk
+Lark | lark | ByteDance.Lark | | by=Lark
+LINE | line | LINE.LINE | LINE for Windows | by=LINE
+Mailbird | mailbird | Mailbird.Mailbird
+Mailspring | mailspring | Foundry376.Mailspring
+Mattermost | mattermost | Mattermost.MattermostDesktop | Mattermost Desktop
+Microsoft Outlook | outlook, olk | Microsoft.Outlook*, Microsoft.OutlookForWindows | Outlook, Outlook (new), Outlook (classic)
+Microsoft Teams | ms-teams, teams | Microsoft.Teams*, MSTeams, MicrosoftTeams | Microsoft Teams (work or school), Microsoft Teams classic, Teams
+mIRC | mirc | mIRC.mIRC
+Mozilla Thunderbird | thunderbird | Mozilla.Thunderbird* | Thunderbird
+Mumble | mumble | Mumble.Mumble.Client | Mumble Client
+Phone Link | phoneexperiencehost | Microsoft.YourPhone | Your Phone
+Pidgin | pidgin | Pidgin.Pidgin
+QQ | qq | Tencent.QQ* | Tencent QQ
+Quassel | quasselclient | Quassel.Quassel.Client
+Rambox | rambox | Rambox.Rambox
+RingCentral | ringcentral | RingCentral.RingCentral
+Rocket.Chat | rocket.chat | RocketChat.RocketChat
+Session | session | Oxen.Session | | by=Oxen
+Signal | signal | OpenWhisperSystems.Signal | Signal Desktop | by=Signal
+Skype | skype | Microsoft.Skype, Microsoft.SkypeApp | Skype for Desktop, Skype for Business
+Slack | slack | SlackTechnologies.Slack | | by=Slack
+Spark Mail | spark desktop | Readdle.Spark | Spark Desktop
+TeamSpeak | ts3client_win64, teamspeak | TeamSpeakSystems.TeamSpeakClient* | TeamSpeak 3 Client, TeamSpeak 3, TeamSpeak 5
+Telegram | telegram | Telegram.TelegramDesktop, TelegramMessengerLLP.TelegramDesktop | Telegram Desktop
+Tox | qtox | Tox.qTox | qTox
+Trillian | trillian | CeruleanStudios.Trillian
+Unigram | unigram | Telegram.Unigram, 38833FF26BA1D.UnigramPreview | Unigram—Telegram for Windows
+Ventrilo | ventrilo
+Vesktop | vesktop | Vencord.Vesktop
+Viber | viber | Rakuten.Viber, Viber.Viber
+WeChat | wechat, weixin | Tencent.WeChat* | Weixin
+WeCom | wxwork | Tencent.WeCom
+WhatsApp | whatsapp, whatsapp.root | WhatsApp.WhatsApp*, 5319275A.WhatsAppDesktop | WhatsApp Desktop, WhatsApp Web
+Windows Mail | | microsoft.windowscommunicationsapps | Mail, Mail and Calendar
+Wire | wire | Wire.Wire | | by=Wire
+Zalo | zalo | VNGCorp.Zalo
+Zello | zello
+Zoom | zoom | Zoom.Zoom* | Zoom Workplace, Zoom Meetings | by=Zoom
+Zulip | zulip | Zulip.Zulip
+
+[Media]
+AIMP | aimp | AIMP.AIMP
+Amazon Music | amazon music | Amazon.Music
+Amazon Prime Video | | AmazonVideo.PrimeVideo | Prime Video for Windows, Prime Video
+Anghami | anghami
+Apple Music | applemusic | AppleInc.AppleMusicWin
+Apple TV | appletv | AppleInc.AppleTVWin
+beIN CONNECT | | | TOD
+Camera | | Microsoft.WindowsCamera | Windows Camera | by=Microsoft
+Crunchyroll
+CyberLink PowerDVD | powerdvd | | PowerDVD
+Deezer | deezer | Deezer.Deezer | Deezer Music
+Disney+ | | Disney.37853FC22B2CE
+Equalizer APO | configurator-apo | jthedering.EqualizerAPO
+foobar2000 | foobar2000 | PeterPawlowski.foobar2000
+FreeTube | freetube | PrestonN.FreeTube
+GOM Player | gom | GOMLab.GOMPlayer
+Groove Music | | Microsoft.ZuneMusic | Windows Media Player, Media Player
+HandBrake | handbrake | HandBrake.HandBrake
+IbO Player | ibo player | | IBO Player
+ImageGlass | imageglass | DuongDieuPhap.ImageGlass
+IPTV Smarters Pro | iptvsmarterspro | | IPTVSmartersPro
+IrfanView | i_view64, i_view32 | IrfanSkiljan.IrfanView
+iTunes | itunes | Apple.iTunes, AppleInc.iTunes
+Jellyfin Media Player | jellyfinmediaplayer | Jellyfin.JellyfinMediaPlayer | Jellyfin
+K-Lite Codec Pack | | CodecGuide.K-LiteCodecPack* | K-Lite Mega Codec Pack
+KMPlayer | kmplayer, kmplayer64 | PandoraTV.KMPlayer | KMPlayer 64X
+Kodi | kodi | XBMCFoundation.Kodi
+Media Player Classic | mpc-hc64, mpc-hc, mpc-be64 | clsid2.mpc-hc, MPC-BE.MPC-BE | MPC-HC, MPC-HC x64, MPC-BE
+MediaMonkey | mediamonkey | VentisMedia.MediaMonkey*
+Movies & TV | | Microsoft.ZuneVideo | Films & TV
+mpv | mpv | mpv.net, shinchiro.mpv | mpv.net
+MusicBee | musicbee | MusicBee.MusicBee
+Nero | nero | | | exact
+Netflix | | Netflix.Netflix, 4DF9E0F8.Netflix | | exact
+OSN+
+Peace | peace | | Peace Equalizer | exact
+Photos | | Microsoft.Windows.Photos | Microsoft Photos | by=Microsoft
+Picasa | picasa3
+Plex | plex, plex htpc | Plex.Plex, Plex.PlexHTPC | Plex for Windows, Plex HTPC | exact
+Plex Media Server | plex media server | Plex.PlexMediaServer
+PotPlayer | potplayermini64, potplayer64, potplayermini | Daum.PotPlayer | PotPlayer 64 bit, Daum PotPlayer
+QuickTime Player | quicktimeplayer
+RealPlayer | realplay
+Resanance | resanance
+Shahid | | | | exact
+SMPlayer | smplayer | SMPlayer.SMPlayer
+Sound Recorder | | Microsoft.WindowsSoundRecorder | Voice Recorder
+SoundCloud
+Soundpad | soundpad
+Spotify | spotify | Spotify.Spotify, SpotifyAB.SpotifyMusic | Spotify Music
+Stremio | stremio, stremio-shell-ng | Stremio.Stremio* | Stremio Desktop
+SVP 4 Pro | svpmanager | | SVP 4 Free, SmoothVideo Project
+Tautulli | tautulli | Tautulli.Tautulli
+TIDAL | tidal | TIDALMusicAS.TIDAL
+TikTok | | BytedancePte.Ltd.TikTok, ByteDance.TikTok
+Twitch | | | | exact
+VLC media player | vlc | VideoLAN.VLC* | VLC
+Voicemeeter | voicemeeter, voicemeeterpro, voicemeeter8 | VB-Audio.Voicemeeter* | Voicemeeter Banana, Voicemeeter Potato
+Wallpaper Engine | wallpaper32, wallpaper64
+Winamp | winamp | Winamp.Winamp | | exact
+Windows Media Player Legacy | wmplayer
+XnView | xnview, xnviewmp | XnSoft.XnView* | XnView MP
+YouTube
+YouTube Music | youtube music | Ytmdesktop.Ytmdesktop, th-ch.YouTubeMusic | YouTube Music Desktop App
+
+[Creative]
+3ds Max | 3dsmax | | Autodesk 3ds Max
+Ableton Live | ableton live 12 suite | Ableton.Live* | Ableton
+Adobe After Effects | afterfx | | After Effects
+Adobe Animate | animate
+Adobe Audition | adobe audition
+Adobe Bridge | adobe bridge
+Adobe Creative Cloud | creative cloud | Adobe.CreativeCloud
+Adobe Illustrator | illustrator
+Adobe InDesign | indesign
+Adobe Lightroom | lightroom | | Adobe Lightroom Classic, Lightroom Classic, Lightroom
+Adobe Media Encoder | adobe media encoder
+Adobe Photoshop | photoshop | | Photoshop, Adobe Photoshop Elements
+Adobe Premiere Pro | adobe premiere pro | | Premiere Pro, Adobe Premiere Elements, Premiere Rush
+Adobe Substance 3D Painter | adobe substance 3d painter | | Substance 3D Painter
+Adobe XD | xd
+Affinity Designer | | SerifEuropeLtd.AffinityDesigner* | Affinity Designer 2, Affinity
+Affinity Photo | | SerifEuropeLtd.AffinityPhoto* | Affinity Photo 2
+Affinity Publisher | | SerifEuropeLtd.AffinityPublisher* | Affinity Publisher 2
+Aseprite | aseprite
+Audacity | audacity | Audacity.Audacity
+AutoCAD | acad | Autodesk.AutoCAD | Autodesk AutoCAD, AutoCAD LT
+Autodesk Fusion | fusion360 | Autodesk.Fusion360 | Fusion 360, Autodesk Fusion 360
+Autodesk Maya | maya
+Avidemux | avidemux | Avidemux.Avidemux
+Bambu Studio | bambu-studio | Bambulab.Bambustudio
+Bandicam | bdcam | BandicamCompany.Bandicam
+Bandicut | bandicut | BandicamCompany.Bandicut
+Blender | blender, blender-launcher | BlenderFoundation.Blender* | | gpu
+Camtasia | camtasiastudio | TechSmith.Camtasia
+Canva | canva | Canva.Canva | | exact
+CapCut | capcut | ByteDance.CapCut
+Capture One | captureone | CaptureOne.CaptureOne
+Cinema 4D | cinema 4d | Maxon.Cinema4D
+CLIP STUDIO PAINT | clipstudiopaint | | Clip Studio
+Clipchamp | clipchamp | Clipchamp.Clipchamp, Microsoft.Clipchamp | Microsoft Clipchamp
+CorelDRAW | coreldrw | | CorelDRAW Graphics Suite
+Cubase | cubase14
+Cura | ultimaker-cura | Ultimaker.Cura | UltiMaker Cura
+darktable | darktable | darktable.darktable
+DaVinci Resolve | resolve | BlackmagicDesign.DaVinciResolve | | gpu
+draw.io | draw.io | JGraph.Draw | diagrams.net
+FastStone Capture | fscapture | FastStone.Capture
+Figma | figma | Figma.Figma | Figma Desktop
+Filmora | wondershare filmora | Wondershare.Filmora | Wondershare Filmora
+FL Studio | fl64, fl | ImageLine.FLStudio
+FreeCAD | freecad | FreeCAD.FreeCAD
+GIMP | gimp, gimp-2.10, gimp-3, gimp-3.0 | GIMP.GIMP* | GNU Image Manipulation Program
+Greenshot | greenshot | Greenshot.Greenshot
+Houdini | houdini | | | exact
+Inkscape | inkscape | Inkscape.Inkscape
+Kdenlive | kdenlive | KDE.Kdenlive
+Kelk | kelk | | Kelk 2010 | exact
+Krita | krita | KDE.Krita
+Lightshot | lightshot | Skillbrains.Lightshot
+Lightworks | lightworks | LWKS.lightworks
+LMMS | lmms | LMMS.LMMS
+Loom | loom | Loom.Loom | | by=Loom
+Lunacy | lunacy | Icons8.Lunacy
+Magix Vegas Pro | vegas180 | | VEGAS Pro
+MediBang Paint | medibangpaintpro | | MediBang Paint Pro
+Movavi Video Editor | | Movavi.VideoEditor
+MuseHub | muse.client | Muse.MuseHub | Muse Hub
+MuseScore | musescore4, musescore3 | Musescore.Musescore | MuseScore Studio, MuseScore 4
+OBS Studio | obs64, obs32 | OBSProject.OBSStudio* | OBS
+OpenShot | openshot-qt | OpenShot.OpenShot | OpenShot Video Editor
+OrcaSlicer | orca-slicer | SoftFever.OrcaSlicer
+Paint | mspaint | Microsoft.Paint, Microsoft.MSPaint | Microsoft Paint | exact
+Paint 3D | paintstudio.view | Microsoft.3DPaint
+Paint.NET | paintdotnet | dotPDN.PaintDotNet
+PhotoScape X | | MooiiTech.PhotoScapeX | PhotoScape
+Picsart | picsart | PicsArt.PicsArt
+Pro Tools | protools
+PrusaSlicer | prusa-slicer | Prusa3D.PrusaSlicer
+RawTherapee | rawtherapee | RawTherapee.RawTherapee
+REAPER | reaper | Cockos.REAPER | REAPER (x64)
+Reason | reason | | | exact
+Rhinoceros | rhino | RobertMcNeel.Rhino | Rhino 8
+ScreenToGif | screentogif | NickeManarin.ScreenToGif
+Scribus | scribus | Scribus.Scribus
+ShareX | sharex | ShareX.ShareX
+Shotcut | shotcut | Meltytech.Shotcut
+SketchUp | sketchup | Trimble.SketchUp.Pro* | SketchUp Pro
+Snagit | snagit32, snagiteditor | TechSmith.Snagit* | | exact
+Snipping Tool | snippingtool | Microsoft.ScreenSketch | Snip & Sketch
+SOLIDWORKS | sldworks
+Streamlabs Desktop | streamlabs obs, streamlabs desktop | Streamlabs.Streamlabs* | Streamlabs OBS, Streamlabs
+Studio One | studio one | | PreSonus Studio One
+Topaz Photo AI | topaz photo ai | | | gpu
+Topaz Video AI | topaz video ai | | | gpu
+TouchDesigner | touchdesigner | Derivative.TouchDesigner
+Unity Hub | unity hub | Unity.UnityHub
+Unreal Engine | unrealeditor
+Upscayl | upscayl | Upscayl.Upscayl | | gpu
+Video2X | video2x qt6, video2x | | | gpu
+VideoPad | videopad | NCHSoftware.VideoPad | VideoPad Video Editor
+VoiceMod | voicemod | Voicemod.Voicemod | Voicemod
+VRoid Studio | vroidstudio
+VSDC Video Editor | | FlashIntegro.VSDC* | VSDC Free Video Editor
+XnConvert | xnconvert | XnSoft.XnConvert
+ZBrush | zbrush
+
+[Office and notes]
+Abbyy FineReader | finereader | ABBYY.FineReader* | ABBYY FineReader PDF
+Adobe Acrobat | acrobat, acrord32 | Adobe.Acrobat* | Adobe Acrobat Reader, Adobe Acrobat DC, Adobe Reader, Adobe Acrobat Pro
+AFFiNE | affine | ToEverything.AFFiNE
+Al-Ameen | | | الأمين
+Al-Wafi | alwafi | | Golden Al-Wafi, Golden Al-Wafi Translator, الوافي الذهبي
+Anki | anki | Anki.Anki
+AnyType | anytype | AnyAssociation.Anytype | Anytype
+AppFlowy | appflowy | AppFlowy.AppFlowy
+Asana | asana | Asana.Asana
+Athan | athan | | Athan Pro, الأذان | exact
+Ayat | ayat | | آيات, Ayat - Al Quran | exact
+Calendar
+Calibre | calibre, ebook-viewer | calibre.calibre | calibre 64bit, E-book viewer
+ClickUp | clickup | ClickUp.ClickUp
+DeepL | deepl | DeepL.DeepL
+EndNote | endnote
+Evernote | evernote | Evernote.Evernote
+Foxit PDF Editor | foxitpdfeditor | Foxit.PhantomPDF | Foxit PhantomPDF
+Foxit PDF Reader | foxitpdfreader, foxitreader | Foxit.FoxitReader | Foxit Reader
+FreeMind | freemind
+Freeplane | freeplane | Freeplane.Freeplane
+GnuCash | gnucash | GnuCash.GnuCash
+Google Docs
+Google Keep
+Google Sheets
+Google Slides
+Grammarly | grammarly.desktop | Grammarly.Grammarly* | Grammarly for Windows
+Hancom Office | hwp
+IBM SPSS Statistics | | | SPSS
+Joplin | joplin | Joplin.Joplin
+Kindle | kindle | Amazon.Kindle | Kindle for PC, Amazon Kindle
+LibreOffice | soffice, swriter, scalc, simpress, sdraw, sbase, smath | TheDocumentFoundation.LibreOffice* | LibreOffice Writer, LibreOffice Calc, LibreOffice Impress, LibreOffice Draw, LibreOffice Base, LibreOffice Math
+Logseq | logseq | Logseq.Logseq
+Master PDF Editor | masterpdfeditor | CodeIndustry.MasterPDFEditor
+Mendeley Reference Manager | mendeley reference manager | Mendeley.MendeleyReferenceManager | Mendeley
+Microsoft 365 | officehub | Microsoft.Office, Microsoft.MicrosoftOfficeHub | Office, Microsoft Office, Microsoft 365 (Office), Microsoft 365 Copilot
+Microsoft Access | msaccess | | Access
+Microsoft Excel | excel | | Excel | exact
+Microsoft Journal | | Microsoft.MicrosoftJournal
+Microsoft OneNote | onenote, onenoteim | Microsoft.OneNote, Microsoft.Office.OneNote | OneNote, OneNote for Windows 10
+Microsoft PowerPoint | powerpnt | | PowerPoint
+Microsoft Project | winproj
+Microsoft Publisher | mspub | | Publisher
+Microsoft To Do | todo | Microsoft.Todos | Microsoft To-Do, To Do
+Microsoft Visio | visio | | Visio
+Microsoft Whiteboard | microsoftwhiteboard | Microsoft.Whiteboard
+Microsoft Word | winword | | Word | exact
+Milanote | milanote
+MindManager | mindmanager
+Miro | miro | Miro.Miro | | by=Miro
+Nitro PDF Pro | nitropdf | Nitro.NitroPro | Nitro Pro, Nitro PDF
+Notepad | notepad | Microsoft.WindowsNotepad | Windows Notepad | exact
+Notion | notion | Notion.Notion | | exact
+Notion Calendar | notion calendar, cron | Notion.NotionCalendar
+Obsidian | obsidian | Obsidian.Obsidian
+Okular | okular | KDE.Okular
+ONLYOFFICE | desktopeditors | ONLYOFFICE.DesktopEditors | ONLYOFFICE Desktop Editors
+OpenOffice | | Apache.OpenOffice | Apache OpenOffice
+PDF Architect | pdfarchitect
+PDF-XChange Editor | pdfxedit | TrackerSoftware.PDF-XChangeEditor
+PDF24 Creator | pdf24, pdf24-creator, pdf24-toolbox | geeksoftwareGmbH.PDF24Creator | PDF24
+PDFgear | pdfgear, pdflauncher | PDFgear.PDFgear
+PDFsam | pdfsam | PDFsam.PDFsam | PDFsam Basic
+QuickBooks | qbw32
+Quran Flash | | | Zekr, Golden Quran, المصحف, القرآن الكريم
+Sejda PDF Desktop | sejda pdf desktop
+Shamela | shamela | | المكتبة الشاملة, Al-Maktaba Al-Shamela, Maktabah Shamela
+Simplenote | simplenote | Automattic.Simplenote
+SiYuan | siyuan | B3log.SiYuan
+Standard Notes | standard notes | StandardNotes.StandardNotes
+Sticky Notes | stikynot | Microsoft.MicrosoftStickyNotes | Microsoft Sticky Notes
+SumatraPDF | sumatrapdf | SumatraPDF.SumatraPDF
+Tally Prime | tally | | TallyPrime
+TickTick | ticktick | Appest.TickTick
+Todoist | todoist | Doist.Todoist
+Trello | trello | Atlassian.Trello
+Typora | typora | appmakes.Typora
+WordPad | wordpad
+WPS Office | wps, wpsoffice | Kingsoft.WPSOffice* | WPS Writer, WPS PDF
+XMind | xmind | Xmind.Xmind | Xmind
+Zettlr | zettlr | Zettlr.Zettlr
+Zotero | zotero | DigitalScholar.Zotero
+
+[Development]
+Alacritty | alacritty | Alacritty.Alacritty
+Anaconda Navigator | anaconda-navigator | Anaconda.Anaconda3 | Anaconda
+Android Studio | studio64 | Google.AndroidStudio*
+Arduino IDE | arduino ide, arduino | ArduinoSA.IDE*, Arduino.Arduino | Arduino
+Atom | atom | GitHub.Atom | | by=GitHub
+Azure Data Studio | azuredatastudio | Microsoft.AzureDataStudio
+Beekeeper Studio | beekeeper studio | beekeeper-studio.beekeeper-studio
+Beyond Compare | bcompare | ScooterSoftware.BeyondCompare*
+Bruno | bruno | Bruno.Bruno | | by=Bruno
+CLion | clion64 | JetBrains.CLion
+Code::Blocks | codeblocks | Codeblocks.Codeblocks | CodeBlocks
+Command Prompt | | | cmd
+Cursor | cursor | Anysphere.Cursor | | by=Anysphere
+DataGrip | datagrip64 | JetBrains.DataGrip
+DB Browser for SQLite | db browser for sqlite | DBBrowserForSQLite.DBBrowserForSQLite
+DBeaver | dbeaver | DBeaver.DBeaver* | DBeaver Community
+Dev-C++ | devcpp | Embarcadero.Dev-C++
+Docker Desktop | docker desktop | Docker.DockerDesktop* | Docker
+Eclipse | eclipse | EclipseFoundation.* | Eclipse IDE | by=Eclipse
+Emacs | runemacs, emacs | GNU.Emacs | GNU Emacs
+Fork | fork | Fork.Fork | | by=Fork
+Geany | geany | Geany.Geany
+Git GUI | git-gui | Git.Git | Git, Git Bash, Git CMD
+GitHub Desktop | githubdesktop | GitHub.GitHubDesktop
+GitKraken | gitkraken | Axosoft.GitKraken | GitKraken Desktop
+Godot Engine | godot | GodotEngine.GodotEngine* | Godot
+GoLand | goland64 | JetBrains.GoLand
+HeidiSQL | heidisql | HeidiSQL.HeidiSQL
+Hyper | hyper | Vercel.Hyper | | by=Vercel
+Inno Setup | compil32, iscc | JRSoftware.InnoSetup | Inno Setup Compiler
+Insomnia | insomnia | Insomnia.Insomnia | | by=Kong
+IntelliJ IDEA | idea64 | JetBrains.IntelliJIDEA* | IntelliJ IDEA Community Edition, IntelliJ IDEA Ultimate
+JetBrains Toolbox | jetbrains-toolbox | JetBrains.Toolbox
+Jupyter Notebook | jupyter-notebook | ProjectJupyter.JupyterLab | JupyterLab
+Kate | kate | KDE.Kate | | by=KDE
+Kiro | kiro | Amazon.Kiro | | exact
+Laragon | laragon | LeNgocKhoa.Laragon
+MATLAB | matlab | MathWorks.MATLAB
+Microsoft SQL Server Management Studio | ssms | Microsoft.SQLServerManagementStudio* | SQL Server Management Studio, SSMS
+MobaXterm | mobaxterm | Mobatek.MobaXterm
+MongoDB Compass | mongodbcompass | MongoDB.Compass*
+MSYS2 | msys2 | MSYS2.MSYS2 | MSYS2 UCRT64, MSYS2 MINGW64, MSYS2 MSYS
+MySQL Workbench | mysqlworkbench | Oracle.MySQLWorkbench
+Neovim | nvim-qt | Neovim.Neovim
+NetBeans | netbeans64 | Apache.NetBeans | Apache NetBeans, Apache NetBeans IDE
+ngrok | | Ngrok.Ngrok, 1g87z0zv29zzc.ngrok
+Notepad++ | notepad++ | Notepad++.Notepad++
+Oracle SQL Developer | sqldeveloper
+Orca | orca | stablyai.orca | Orca IDE | by=Stably
+pgAdmin 4 | pgadmin4 | PostgreSQL.pgAdmin | pgAdmin
+PhpStorm | phpstorm64 | JetBrains.PHPStorm
+Postman | postman | Postman.Postman
+PowerShell 7 | pwsh | Microsoft.PowerShell* | PowerShell 7 (x64), PowerShell, Windows PowerShell
+PowerShell ISE | powershell_ise | | Windows PowerShell ISE
+PuTTY | putty | PuTTY.PuTTY
+PyCharm | pycharm64 | JetBrains.PyCharm* | PyCharm Community Edition, PyCharm Professional
+Python | | Python.Python* | IDLE
+RAD Studio | bds | | Embarcadero RAD Studio, Delphi
+Rider | rider64 | JetBrains.Rider | JetBrains Rider
+RStudio | rstudio | Posit.RStudio, RStudio.RStudio.OpenSource
+RubyMine | rubymine64 | JetBrains.RubyMine
+RustRover | rustrover64 | JetBrains.RustRover
+Scratch | scratch 3 | MITMediaLab.Scratch.3 | Scratch Desktop, Scratch 3 | exact
+SmartGit | smartgit | syntevo.SmartGit
+Sourcetree | sourcetree | Atlassian.Sourcetree
+Spyder | spyder | Spyder.Spyder | Spyder IDE
+Sublime Merge | sublime_merge | SublimeHQ.SublimeMerge
+Sublime Text | sublime_text | SublimeHQ.SublimeText*
+Tabby | tabby | Eugeny.Tabby | Tabby Terminal | by=Eugene
+TablePlus | tableplus | TablePlus.TablePlus
+Termius | termius | Termius.Termius
+TortoiseGit | tortoisegitproc | TortoiseGit.TortoiseGit
+TortoiseSVN | tortoiseproc | TortoiseSVN.TortoiseSVN
+Trae | trae | ByteDance.Trae | | exact
+Ubuntu | ubuntu | Canonical.Ubuntu*, CanonicalGroupLimited.Ubuntu*
+Vim | gvim | vim.vim | gVim, gVim 9
+VirtualBox | virtualbox | Oracle.VirtualBox | Oracle VirtualBox, Oracle VM VirtualBox
+Visual Studio | devenv | Microsoft.VisualStudio.20* | Visual Studio Community, Visual Studio Professional, Visual Studio Enterprise, Microsoft Visual Studio
+Visual Studio Code | code, code - insiders | Microsoft.VisualStudioCode* | VS Code, VSCode, Visual Studio Code - Insiders
+Visual Studio Installer | | | Microsoft Visual Studio Installer
+VMware Workstation | vmware, vmplayer | VMware.WorkstationPro, VMware.WorkstationPlayer | VMware Workstation Pro, VMware Workstation Player, VMware Player
+VSCodium | vscodium | VSCodium.VSCodium
+WAMP Server | wampmanager | WampServer.WampServer | Wampserver64
+Warp | warp | Warp.Warp | | by=Denver
+WebStorm | webstorm64 | JetBrains.WebStorm
+WezTerm | wezterm-gui, wezterm | wez.wezterm
+Windows Subsystem for Linux | wsl | Microsoft.WSL, MicrosoftCorporationII.WindowsSubsystemForLinux | WSL, WSL Settings
+Windows Terminal | wt, windowsterminal | Microsoft.WindowsTerminal* | Terminal, Windows Terminal Preview
+Windsurf | windsurf | Codeium.Windsurf
+WinMerge | winmergeu | WinMerge.WinMerge
+Wireshark | wireshark | WiresharkFoundation.Wireshark
+XAMPP | xampp-control | ApacheFriends.Xampp* | XAMPP Control Panel
+Zeal | zeal | OlegShparber.Zeal | | by=Zeal
+Zed | zed | ZedIndustries.Zed* | Zed Editor | by=Zed
+
+[AI]
+Aider | aider | Aider.Aider
+Antigravity | antigravity | Google.Antigravity
+AnythingLLM | anythingllm | MintplexLabs.AnythingLLM | AnythingLLM Desktop
+Chatbox | chatbox | Bin-Huang.Chatbox | Chatbox AI
+ChatGPT | chatgpt | OpenAI.ChatGPT, OpenAI.ChatGPT-Desktop
+Cherry Studio | cherry studio | kangfenmao.CherryStudio
+Claude | claude | Anthropic.Claude, Claude | Claude Desktop
+Codex | codex | OpenAI.Codex | Codex CLI | by=OpenAI
+ComfyUI | comfyui | Comfy.ComfyUI-Desktop | Comfy Desktop | gpu port=8188
+Copilot | copilot | Microsoft.Copilot | Microsoft Copilot | by=Microsoft
+DeepSeek | deepseek | | DeepSeek Desktop
+DiffusionBee | diffusionbee
+Fooocus | fooocus | | | gpu
+Gemini | gemini | Google.Gemini | Google Gemini | by=Google
+GPT4All | gpt4all | NomicAI.GPT4All | GPT4All Desktop
+InvokeAI | invokeai | | Invoke AI, Invoke Community Edition | gpu
+Jan | jan | Jan.Jan | Jan AI, Jan.ai | by=Menlo
+KoboldCpp | koboldcpp | LostRuins.KoboldCpp | | gpu
+LM Studio | lm studio | ElementLabs.LMStudio
+Msty | msty | CloudStack.Msty | | exact
+NotebookLM | notebooklm
+Ollama | ollama app, ollama | Ollama.Ollama | | port=11434
+Open WebUI | open-webui
+OpenCode | opencode | SST.opencode | OpenCode Desktop
+Perplexity | perplexity | Perplexity.Perplexity | | by=Perplexity
+Pinokio | pinokio | pinokiocomputer.pinokio
+Poe | poe | Quora.Poe | | by=Quora
+Stability Matrix | stabilitymatrix | LykosAI.StabilityMatrix | | gpu
+Stable Diffusion WebUI | | | Stable Diffusion, AUTOMATIC1111 | gpu
+Superwhisper | superwhisper
+Whisper Desktop | whisperdesktop
+
+[Security and VPN]
+1Password | 1password | AgileBits.1Password
+360 Total Security | qhsafemain | 360.360TotalSecurity
+AdGuard | adguard | AdGuard.AdGuard | AdGuard for Windows
+AdGuard VPN | adguardvpn | AdGuard.AdGuardVPN
+Authy | authy desktop | Twilio.Authy | Authy Desktop
+Avast Free Antivirus | avastui | AVAST.AvastFreeAntivirus | Avast Antivirus, Avast
+AVG AntiVirus | avgui | AVG.AVGAntiVirusFree | AVG AntiVirus FREE
+Avira | avira.systray, avira.spotlight.ui.application | Avira.Avira | Avira Security
+Bitdefender | bdagent, seccenter | Bitdefender.Bitdefender | Bitdefender Total Security, Bitdefender Antivirus Free
+Bitwarden | bitwarden | Bitwarden.Bitwarden
+Cisco Secure Client | csc_ui, vpnui | | Cisco AnyConnect, Cisco AnyConnect Secure Mobility Client
+Cloudflare WARP | cloudflare warp | Cloudflare.Warp | Cloudflare One Client
+CyberGhost VPN | cyberghost 8 | CyberGhost.CyberGhostVPN | CyberGhost 8
+Dashlane | dashlane | Dashlane.Dashlane
+Enpass | enpass | SinewSoftwareSystems.EnpassPasswordManager | Enpass Password Manager
+Ente Auth | | ente-io.auth-desktop
+ESET Security | egui | ESET.Nod32 | ESET NOD32 Antivirus, ESET Internet Security
+ExpressVPN | expressvpn | ExpressVPN.ExpressVPN
+FortiClient | forticlient | Fortinet.FortiClientVPN | FortiClient VPN
+GlassWire | glasswire | GlassWire.GlassWire
+GlobalProtect | pangpa
+Gpg4win | kleopatra | GnuPG.Gpg4win | Kleopatra
+Hiddify | hiddify | Hiddify.Next | Hiddify Next
+Hotspot Shield | hsscp | AnchorFree.HotspotShield
+Kaspersky | avpui | | Kaspersky Free, Kaspersky Standard, Kaspersky Plus, Kaspersky Premium, Kaspersky Internet Security
+KeePass | keepass | DominikReichl.KeePass | KeePass 2, KeePass Password Safe 2
+KeePassXC | keepassxc | KeePassXCTeam.KeePassXC
+LastPass | lastpass | LogMeIn.LastPass
+Malwarebytes | malwarebytes, mbam | Malwarebytes.Malwarebytes
+McAfee | mcuicnt | | McAfee LiveSafe, McAfee Total Protection, McAfee Security
+Mullvad VPN | mullvad vpn | MullvadVPN.MullvadVPN | Mullvad
+NordPass | nordpass | NordSecurity.NordPass
+NordVPN | nordvpn | NordSecurity.NordVPN
+Norton 360 | nortonui | | Norton Security, Norton
+OpenVPN Connect | openvpnconnect | OpenVPNTechnologies.OpenVPNConnect
+OpenVPN GUI | openvpn-gui | OpenVPNTechnologies.OpenVPN | OpenVPN
+Outline Client | outline | Jigsaw.OutlineClient | Outline
+Private Internet Access | pia-client | PrivateInternetAccess.PrivateInternetAccess
+Proton Pass | protonpass | Proton.ProtonPass
+Proton VPN | protonvpn, protonvpn.client | Proton.ProtonVPN, ProtonTechnologies.ProtonVPN | ProtonVPN
+Psiphon | psiphon3 | | Psiphon 3
+Radmin VPN | rvrvpngui | Famatech.RadminVPN
+Sandboxie-Plus | sandman | Sandboxie.Plus | Sandboxie
+simplewall | simplewall | Henry++.simplewall
+SoftEther VPN Client | vpncmgr_x64 | SoftEtherVPNProject.SoftEtherVPNClient* | SoftEther VPN Client Manager
+Surfshark | surfshark | Surfshark.Surfshark
+Tailscale | tailscale-ipn | Tailscale.Tailscale
+TunnelBear | tunnelbear | TunnelBear.TunnelBear
+v2rayN | v2rayn | 2dust.v2rayN
+VeraCrypt | veracrypt | IDRIX.VeraCrypt
+Windows Security | securityhealthsystray | Microsoft.SecHealthUI | Windows Defender
+Windscribe | windscribe | Windscribe.Windscribe
+WireGuard | wireguard | WireGuard.WireGuard
+ZeroTier | zerotier_desktop_ui | ZeroTier.ZeroTierOne | ZeroTier One
+
+[Files and cloud]
+7-Zip | 7zfm, 7zg | 7zip.7zip, 7zip.7zip* | 7-Zip File Manager, 7Zip
+Ant Download Manager | antdm | AntGROUP.AntDM
+Ares | ares | | Ares Galaxy | exact
+aria2 | aria2c
+Baidu Netdisk | baidunetdisk | Baidu.BaiduNetdisk
+Bandizip | bandizip | Bandisoft.Bandizip
+BiglyBT | biglybt | BiglySoftware.BiglyBT
+BitTorrent | bittorrent | BitTorrent.BitTorrent
+Box Drive | | Box.Box | Box
+Bulk Rename Utility | bulk rename utility | TGRMNSoftware.BulkRenameUtility
+Cyberduck | cyberduck | Iterate.Cyberduck
+Deluge | deluge | DelugeTeam.Deluge
+Directory Opus | dopus | GPSoftware.DirectoryOpus
+Double Commander | doublecmd | alexx2000.DoubleCommander
+Dropbox | dropbox | Dropbox.Dropbox
+EagleGet | eagleget
+Everything | everything | voidtools.Everything* | | by=voidtools
+FastCopy | fastcopy | FastCopy.FastCopy
+File Explorer | explorer | | Windows Explorer
+Files | files | FilesCommunity.Files, 49306atecsolution.FilesUWP | Files App | by=Files Community
+FileZilla | filezilla | TimKosse.FileZilla.Client | FileZilla Client
+Free Download Manager | fdm | SoftDeluxe.FreeDownloadManager
+FreeFileSync | freefilesync | FreeFileSync.FreeFileSync
+Google Drive | googledrivefs | Google.GoogleDrive | Google Drive for desktop
+iCloud | icloudhome, icloud | Apple.iCloud, AppleInc.iCloud | iCloud for Windows, iCloud Drive
+IDrive | idrive
+Internet Download Manager | idman | Tonec.InternetDownloadManager | IDM
+JDownloader | jdownloader2, jdownloader | AppWork.JDownloader | JDownloader 2
+LocalSend | localsend, localsend_app | LocalSend.LocalSend
+MEGAsync | megasync | Mega.MEGASync | MEGA, MEGA Desktop App
+Microsoft OneDrive | onedrive | Microsoft.OneDrive*, microsoft.microsoftskydrive | OneDrive
+MiPony | mipony
+Motrix | motrix | agalwood.Motrix
+NanaZip | nanazip | M2Team.NanaZip*, 40174MouriNaruto.NanaZip*
+Nearby Share | nearby_share | Google.QuickShare | Quick Share, Quick Share from Google
+Nextcloud | nextcloud | Nextcloud.NextcloudDesktop | Nextcloud Desktop
+ownCloud | owncloud | ownCloud.ownCloudDesktop
+Parabolic | nickvision.parabolic.winui | Nickvision.Parabolic
+pCloud Drive | pcloud | pCloudAG.pCloudDrive
+PeaZip | peazip | Giorgiotani.Peazip
+Persepolis | persepolis download manager | persepolisdm.PersepolisDownloadManager | Persepolis Download Manager
+Proton Drive | protondrive | Proton.ProtonDrive
+Q-Dir | q-dir | SoftwareOK.Q-Dir
+qBittorrent | qbittorrent | qBittorrent.qBittorrent*
+Resilio Sync | rslsync, resilio sync | Resilio.ResilioSync
+Send Anywhere | send anywhere | Estmob.SendAnywhere
+SHAREit | shareit | | SHAREit for Windows
+Syncthing | syncthing, syncthingtray | Syncthing.Syncthing, SyncTrayzor.SyncTrayzor | SyncTrayzor
+Synology Drive Client | cloud-drive-ui | Synology.DriveClient
+Tablacus Explorer | te64
+TeraBox | terabox, teraboxunite | Baidu.TeraBox
+TeraCopy | teracopy | CodeSector.TeraCopy
+Total Commander | totalcmd64, totalcmd | Ghisler.TotalCommander
+Transmission | transmission-qt | Transmission.Transmission | Transmission Qt Client | exact
+uTorrent | utorrent | BitTorrent.uTorrent | µTorrent, uTorrent Web, µTorrent Web
+Vuze | azureus | Azureus.Vuze
+WinRAR | winrar | RARLab.WinRAR
+WinSCP | winscp | WinSCP.WinSCP
+WinZip | winzip64, winzip32 | Corel.WinZip
+Xdown | xdown
+XYplorer | xyplorer | XYplorer.XYplorer
+
+[System and drivers]
+Advanced SystemCare | asc | IObit.AdvancedSystemCare
+AIDA64 | aida64 | FinalWire.AIDA64* | AIDA64 Extreme
+AMD Ryzen Master | amd ryzen master | AMD.RyzenMaster
+AMD Software | radeonsoftware | AdvancedMicroDevices.AMDSoftware* | AMD Software: Adrenalin Edition, AMD Radeon Software
+Armoury Crate | armourycrate | Asus.ArmouryCrate, B9ECED6F.ArmouryCrate
+Autoruns | autoruns64, autoruns | Microsoft.Sysinternals.Autoruns
+Bulk Crap Uninstaller | bcuninstaller | Klocman.BulkCrapUninstaller | BCUninstaller
+CCleaner | ccleaner64, ccleaner | Piriform.CCleaner*
+Control Panel | control
+Core Temp | core temp | ALCPU.CoreTemp
+CPU-Z | cpuz_x64, cpuz | CPUID.CPU-Z* | CPUID CPU-Z
+CrystalDiskInfo | diskinfo64, diskinfo32 | CrystalDewWorld.CrystalDiskInfo*
+CrystalDiskMark | diskmark64 | CrystalDewWorld.CrystalDiskMark*
+Defraggler | defraggler | Piriform.Defraggler
+Dell Command Update | dellcommandupdate | Dell.CommandUpdate*
+Device Manager | devmgmt
+Disk Cleanup | cleanmgr
+Disk Management | diskmgmt
+Display Driver Uninstaller | display driver uninstaller | Wagnardsoft.DisplayDriverUninstaller | DDU
+Driver Booster | driverbooster | IObit.DriverBooster* | IObit Driver Booster
+Event Viewer | eventvwr
+Fan Control | fancontrol | Rem0o.FanControl | FanControl
+FurMark | furmark | Geeks3D.FurMark*
+G HUB | lghub | Logitech.GHUB | Logitech G HUB
+Geek Uninstaller | geek | GeekUninstaller.GeekUninstaller
+GPU-Z | gpu-z | TechPowerUp.GPU-Z | TechPowerUp GPU-Z
+HP Smart | | HPInc.HPSmart | HP Support Assistant
+HWiNFO | hwinfo64, hwinfo32 | REALiX.HWiNFO | HWiNFO64, HWiNFO 64
+HWMonitor | hwmonitor_x64, hwmonitor | CPUID.HWMonitor | CPUID HWMonitor
+iCUE | icue | Corsair.iCUE* | Corsair iCUE, CORSAIR iCUE 5 Software
+Intel Driver & Support Assistant | dsatray | Intel.IntelDriverAndSupportAssistant
+Intel Graphics Command Center | igcc | AppUp.IntelGraphicsExperience | Intel Arc Control
+IObit Uninstaller | iobituninstaler | IObit.Uninstaller
+Lenovo Vantage | lenovovantage | E046963F.LenovoCompanion, Lenovo.Vantage
+LibreHardwareMonitor | librehardwaremonitor | LibreHardwareMonitor.LibreHardwareMonitor
+Logitech Options | logioptions, logioptionsplus | Logitech.Options* | Logi Options+
+Macrium Reflect | reflect | Macrium.Reflect*
+Microsoft Store | winstore.app | Microsoft.WindowsStore
+MiniTool Partition Wizard | partitionwizard | MiniTool.PartitionWizard.Free | MiniTool Partition Wizard Free
+MSI Center | msi center | Micro-StarInternational.MSICenter, 9426MICRO-STARINTERNATION.MSICenter
+NVIDIA Control Panel | nvcplui | NVIDIACorp.NVIDIAControlPanel
+OCCT | occt | OCBase.OCCT*
+OpenRGB | openrgb | CalcProgrammer1.OpenRGB
+PC Manager | mspcmanager | Microsoft.PCManager, Microsoft.MicrosoftPCManager | Microsoft PC Manager
+Process Explorer | procexp64, procexp | Microsoft.Sysinternals.ProcessExplorer
+Process Hacker | processhacker | ProcessHacker.ProcessHacker | Process Hacker 2
+Process Lasso | processlasso | BitSum.ProcessLasso
+Process Monitor | procmon64, procmon | Microsoft.Sysinternals.ProcessMonitor
+Razer Synapse | razer synapse 3, razerappengine | RazerInc.RazerInstaller* | Razer Synapse 3
+Realtek Audio Console | rtkuwp | RealtekSemiconductorCorp.RealtekAudioControl | Realtek Audio Control
+Recuva | recuva64, recuva | Piriform.Recuva
+Registry Editor | regedit
+Resource Monitor | resmon, perfmon
+Revo Uninstaller | revouninpro, revounin | RevoUninstaller.RevoUninstaller* | Revo Uninstaller Pro
+Services | services | | | exact
+Snappy Driver Installer | sdi_x64 | GlennDelahoy.SnappyDriverInstallerOrigin | Snappy Driver Installer Origin
+Speccy | speccy64, speccy | Piriform.Speccy
+SteelSeries GG | steelseriesgg | SteelSeries.GG
+System Configuration | msconfig
+System Information | msinfo32
+System Informer | systeminformer | WinsiderSS.SystemInformer
+Task Manager | taskmgr
+Task Scheduler | taskschd
+Windows Memory Diagnostic | mdsched
+Windows Settings | systemsettings | windows.immersivecontrolpanel | Settings
+Windows Update Assistant | windows10upgraderapp
+
+[Utilities]
+3uTools | 3utools | 3uTools.3uTools
+AltSnap | altsnap | AltSnap.AltSnap
+AnyDesk | anydesk | AnyDeskSoftwareGmbH.AnyDesk*
+AutoHotkey | autohotkeyux, autohotkey64, autohotkey | AutoHotkey.AutoHotkey* | AutoHotkey Dash, AutoHotkey Window Spy
+balenaEtcher | balenaetcher | Balena.Etcher | Etcher
+Calculator | calculatorapp, calc | Microsoft.WindowsCalculator | Windows Calculator
+CDBurnerXP | cdbxpp | Canneverbe.CDBurnerXP
+Character Map | charmap
+Chrome Remote Desktop | | Google.ChromeRemoteDesktop*
+Clock | time | Microsoft.WindowsAlarms | Alarms & Clock, Windows Clock | by=Microsoft
+Czkawka | czkawka_gui | qarmin.czkawka.gui | Krokiet
+DAEMON Tools Lite | dtlite | DiscSoft.DAEMONToolsLite | DAEMON Tools
+Deskflow | deskflow | Deskflow.Deskflow
+Ditto | ditto | Ditto.Ditto | Ditto Clipboard | by=Ditto
+EarTrumpet | eartrumpet | File-New-Project.EarTrumpet, 40459File-New-Project.EarTrumpet
+Elgato Stream Deck | streamdeck | Elgato.StreamDeck | Stream Deck
+Espanso | espansod | Espanso.Espanso
+f.lux | flux | flux.flux
+Feedback Hub | | Microsoft.WindowsFeedbackHub
+Flow Launcher | flow.launcher | Flow-Launcher.Flow-Launcher
+Get Help | | Microsoft.GetHelp
+Google Earth | googleearth | Google.EarthPro | Google Earth Pro
+HxD | hxd | MHNexus.HxD | HxD Hex Editor
+iMazing | imazing | DigiDNA.iMazing
+KDE Connect | kdeconnect-app | KDE.KDEConnect
+Kinlink | kinlink
+Komorebi | komorebi | LGUG2Z.komorebi | komorebi
+Lively Wallpaper | lively | rocksdanister.LivelyWallpaper
+LogMeIn Hamachi | hamachi-2-ui | LogMeIn.Hamachi | Hamachi
+Magnifier | magnify
+Microsoft Remote Desktop | mstsc, msrdc | Microsoft.RemoteDesktopClient, Microsoft.WindowsApp | Remote Desktop Connection, Remote Desktop, Windows App
+Moonlight | moonlight | MoonlightGameStreamingProject.Moonlight | Moonlight Game Streaming | by=Moonlight
+Mouse Without Borders | mousewithoutborders | Microsoft.MouseWithoutBorders
+Narrator | narrator
+Nero Burning ROM | nero burning rom
+On-Screen Keyboard | osk
+OP Auto Clicker | autoclicker | OPAutoClicker.OPAutoClicker
+Parsec | parsecd | Parsec.Parsec | | by=Parsec
+Power Automate | pad.console.host | Microsoft.PowerAutomateDesktop | Power Automate Desktop
+PowerToys | powertoys, powertoys.settings | Microsoft.PowerToys, XP89DCGQ3K6VLD | PowerToys (Preview), Microsoft PowerToys
+PureText | puretext
+Quick Assist | quickassist | MicrosoftCorporationII.QuickAssist
+QuickLook | quicklook | QL-Win.QuickLook
+Radmin Viewer | radmin | Famatech.RadminViewer | Radmin Viewer 3
+Rainmeter | rainmeter | Rainmeter.Rainmeter
+Raycast | raycast | Raycast.Raycast
+Rufus | rufus | Rufus.Rufus
+RustDesk | rustdesk | RustDesk.RustDesk
+SpaceSniffer | spacesniffer | UderzoSoftware.SpaceSniffer
+StartAllBack | startallbackcfg | StartIsBack.StartAllBack
+Steps Recorder | psr
+Sunshine | sunshine | LizardByte.Sunshine | | by=LizardByte
+TeamViewer | teamviewer | TeamViewer.TeamViewer* | TeamViewer 15
+Tips | | Microsoft.Getstarted | | exact
+Topgrade | topgrade | topgrade-rs.topgrade
+TranslucentTB | translucenttb | CharlesMilette.TranslucentTB, 28017CharlesMilette.TranslucentTB
+TreeSize Free | treesizefree, treesize | JAMSoftware.TreeSize* | TreeSize
+UltraISO | ultraiso | EZBSystems.UltraISO
+Ultraviewer | ultraviewer_desktop | DucFabulous.UltraViewer | UltraViewer
+UltraVNC | | uvncbvba.UltraVnc
+Ventoy | ventoy2disk | Ventoy.Ventoy
+VNC Viewer | vncviewer | RealVNC.VNCViewer | RealVNC Viewer
+Weather | | Microsoft.BingWeather | MSN Weather
+Winaero Tweaker | winaerotweaker | | WinaeroTweaker
+Windhawk | windhawk | RamenSoftware.Windhawk
+WinDirStat | windirstat | WinDirStat.WinDirStat
+Windows Maps | | Microsoft.WindowsMaps | Maps
+Wise Care 365 | wisecare365 | WiseCleaner.WiseCare365
+WizTree | wiztree64, wiztree | AntibodySoftware.WizTree
+Wox | wox | Wox.Wox
+
+[Helpers]
+Advanced Micro Devices Chipset Software | | AMD.Chipset* | AMD Chipset Software, AMD Chipset Drivers
+App Installer | | Microsoft.DesktopAppInstaller
+Application Verifier | appverif | | Application Verifier x64 External Package
+Bonjour | mdnsresponder | Apple.Bonjour
+Brave Update | braveupdate
+Google Update | googleupdate
+HEIF Image Extensions | | Microsoft.HEIFImageExtension | HEVC Video Extensions, AV1 Video Extension, VP9 Video Extensions, Webp Image Extensions, Web Media Extensions, Raw Image Extension
+Intel Chipset Device Software | | Intel.Chipset*
+Java Runtime Environment | javacpl, javaws | Oracle.JavaRuntimeEnvironment, EclipseAdoptium.Temurin* | Java, Java 8, About Java, Configure Java, Check For Updates, Eclipse Temurin JRE
+K-Lite Codec Tweak Tool | codectweaktool
+Microsoft .NET Runtime | | Microsoft.DotNet.* | Microsoft Windows Desktop Runtime, Microsoft ASP.NET Core Shared Framework, Microsoft .NET Framework, Microsoft .NET Host, Microsoft .NET SDK
+Microsoft DirectX | dxwebsetup | Microsoft.DirectX | DirectX End-User Runtime
+Microsoft Edge Update | microsoftedgeupdate | Microsoft.EdgeUpdate
+Microsoft Edge WebView2 Runtime | msedgewebview2 | Microsoft.EdgeWebView2Runtime | WebView2 Runtime
+Microsoft GameInput | | Microsoft.GameInput
+Microsoft Update Health Tools
+Microsoft Visual C++ Redistributable | vcredist_x64, vcredist_x86, vc_redist.x64, vc_redist.x86 | Microsoft.VCRedist*, Microsoft.VCLibs*
+Mozilla Maintenance Service | maintenanceservice
+Npcap | npfinstall | Insecure.Npcap
+NVIDIA Graphics Driver | | Nvidia.GraphicsDriver | NVIDIA HD Audio Driver, NVIDIA PhysX System Software, NVIDIA USBC Driver, NVIDIA FrameView SDK
+Realtek High Definition Audio Driver | | | Realtek Audio Driver, Realtek Ethernet Controller Driver
+Steamworks Common Redistributables
+TAP-Windows | | OpenVPNTechnologies.TAPWindows
+Unity Web Player
+VB-Audio Virtual Cable | vbcable_setup_x64 | VB-Audio.VBCABLE | VBCABLE, VB-Cable
+ViGEm Bus Driver | | ViGEm.ViGEmBus | Nefarius Virtual Gamepad Emulation Bus Driver
+Vulkan Runtime | vulkaninfo | KhronosGroup.VulkanRT | Vulkan Run Time Libraries, Vulkan RT
+Windows SDK | | Microsoft.WindowsSDK* | Windows Software Development Kit, Windows App Certification Kit
+WinFsp | | WinFsp.WinFsp
+
+[Helper words]
+bug report
+changelog
+crash handler
+crash reporter
+documentation
+driver
+driver package
+drivers
+license
+readme
+readme *
+redistributable
+redistributables
+release notes
+runtime
+shared framework
+software development kit
+uninstall
+uninstall *
+updater
+user guide
+user manual
+website
+إزالة *
+إلغاء تثبيت *
+
+[Words]
+download manager = Files and cloud
+torrent = Files and cloud
+browser = Browsers
+متصفح = Browsers
+vpn = Security and VPN
+antivirus = Security and VPN
+firewall = Security and VPN
+internet security = Security and VPN
+password = Security and VPN
+passwords = Security and VPN
+authenticator = Security and VPN
+emulator = Emulators
+محاكي = Emulators
+mod manager = Game tools
+modloader = Game tools
+trainer = Game tools
+gamepad = Game tools
+xbox = Game tools
+pdf = Office and notes
+notes = Office and notes
+note = Office and notes
+planner = Office and notes
+calendar = Office and notes
+dictionary = Office and notes
+translator = Office and notes
+accounting = Office and notes
+invoice = Office and notes
+spreadsheet = Office and notes
+ebook = Office and notes
+قاموس = Office and notes
+مترجم = Office and notes
+القرآن = Office and notes
+محاسبة = Office and notes
+messenger = Communication
+chat = Communication
+mail = Communication
+email = Communication
+meeting = Communication
+meetings = Communication
+video editor = Creative
+photo editor = Creative
+image editor = Creative
+audio editor = Creative
+screen recorder = Creative
+محرر الصور = Creative
+محرر الفيديو = Creative
+drawing = Creative
+paint = Creative
+cad = Creative
+3d = Creative
+photo = Media
+photos = Media
+player = Media
+radio = Media
+podcast = Media
+music = Media
+مشغل = Media
+موسيقى = Media
+ide = Development
+sdk = Development
+compiler = Development
+debugger = Development
+database = Development
+git = Development
+terminal = Development
+command prompt = Development
+python = Development
+developer = Development
+driver = System and drivers
+drivers = System and drivers
+bios = System and drivers
+firmware = System and drivers
+overclocking = System and drivers
+benchmark = System and drivers
+uninstaller = System and drivers
+cloud = Files and cloud
+backup = Files and cloud
+sync = Files and cloud
+ftp = Files and cloud
+archiver = Files and cloud
+downloader = Files and cloud
+file manager = Files and cloud
+تنزيل = Files and cloud
+remote desktop = Utilities
+clipboard = Utilities
+calculator = Utilities
+converter = Utilities
+utility = Utilities
+utilities = Utilities
+آلة حاسبة = Utilities
+game = Games
+لعبة = Games

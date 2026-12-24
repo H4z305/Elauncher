@@ -58,6 +58,8 @@ internal sealed class AppxSource : IProgramSource
                         if (entries is null || entries.Count == 0) continue;
 
                         var publisher = pkg.PublisherDisplayName ?? "";
+                        var folder = pkg.InstalledPath ?? "";
+                        bool xboxGame = folder.Length > 0 && System.IO.File.Exists(System.IO.Path.Combine(folder, "MicrosoftGame.config"));
                         foreach (var entry in entries)
                         {
                             var aumid = entry.AppUserModelId;
@@ -70,12 +72,13 @@ internal sealed class AppxSource : IProgramSource
                                 Publisher: publisher.Trim(),
                                 Exe: $"shell:AppsFolder\\{aumid}",
                                 Args: "",
-                                Kind: "store",
+                                Kind: xboxGame ? "game" : "store",
                                 Sources: [Id],
                                 WingetId: null,
                                 Aumid: aumid,
-                                SuggestedCat: "Apps",
-                                Tags: ["store"]));
+                                SuggestedCat: "",
+                                Tags: xboxGame ? ["store", "xbox"] : ["store"],
+                                File: RealFile.InPackage(folder, aumid[(aumid.IndexOf('!') + 1)..])));
                         }
                     }
                     catch { }

@@ -27,6 +27,9 @@ internal static class Paths
 
     public static string JobsDir => Path.Combine(LocalDir, "jobs");
 
+    /// <summary>A downloaded Elauncher update waits here until it is installed.</summary>
+    public static string UpdatesDir => Path.Combine(HasDataOverride ? DataDir : LocalDir, "updates");
+
     public static string PacksDir => Path.Combine(DataDir, "packs");
 
     public static string WuShieldDir => Path.Combine(DataDir, "wushield");
@@ -47,7 +50,7 @@ internal static class Paths
 
     /// <summary>Kinlink's per-user installer puts kl.exe here, beside kinlink.exe.</summary>
     public static string KinlinkCli => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Kinlink", "kl.exe");
+        PcEdge.Folder(Environment.SpecialFolder.LocalApplicationData), "Programs", "Kinlink", "kl.exe");
 
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
 
