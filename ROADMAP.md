@@ -1,6 +1,6 @@
 # Elauncher Roadmap
 
-Current release: **v2.1.1** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
+Current release: **v2.2.0** (Universal open-source Windows launcher — built with .NET 10 WPF + WebView2).
 
 ## Shipped in v2
 
@@ -14,15 +14,15 @@ Current release: **v2.1.1** (Universal open-source Windows launcher — built wi
 | **Themes, Shortcuts & Customization** | Taskbar-resident window + minimize-to-tray + contextual Spotlight pin, inline calculator & currency converter, full-page Settings, WCAG AA presets (*Amber Terminal*, *Graphite*, *Paper*, *High Contrast*), keymap conflict detector, saved window layouts, portable `.elprofile.json`, full sidebar customization (`Flat`/`Pills`/`Minimal`, width slider, drag/reorder, rename, hide), built-in GitHub Feedback & ★ Star links | **Done** |
 | **Auto-Update & Verification** | GitHub Releases auto-updater with SHA-256 verification, `SHA256SUMS.txt` release integrity manifests, `node --check` + Playwright CDP smoke checks, WCAG contrast audit, security audit ([AUDIT-V2-SECURITY.md](AUDIT-V2-SECURITY.md)), AI onboarding ([AGENTS.md](AGENTS.md)) | **Done** |
 | **Low Memory & Complete Arabic (2.1)** | Page paused and memory returned to Windows while in the tray, with a memory budget in the release gate ([docs/memory.md](docs/memory.md)); views, dialogs and tray menu in Arabic, with an automatic check of the main ones; light theme with a matching window backdrop; live Kinlink tile and working workspace builder | **Done** |
+| **Made for Any PC (2.2)** | No assumed programs, one-time cleanup of the old starter list with undo, real program files behind every entry, 16 categories decided by evidence, size 80% to 175%, full screen and maximize on every screen, multi-selection, background self-update, fast quit | **Done** |
 
 ## Planned / Exploring
 
 0. **Signed updates and a signed administrator helper** — sign `latest.json` with a key kept off GitHub, and install the helper under Program Files. What it needs: [AUDIT-V2-SECURITY.md](AUDIT-V2-SECURITY.md#not-done-yet).
 1. **Contextual Spotlight Pin (`#btnKeep`) — Implemented** — automatically hidden in default Taskbar mode and appears dynamically whenever Spotlight click-away mode (`hideOnBlur = true`) is enabled; default updater blocklist protects `onedrive` + `python` and warns on `dev-runtime` packages.
-2. **Optional auto-download & staged installer** — pre-verify installer in background when idle so clicking **Update** swaps immediately.
-3. **WinGet / Scoop community manifest** — publish Elauncher directly to WinGet & Scoop alongside GitHub Releases.
-4. **Expanded Spotlight Extensions** — unit converter, color swatches, Live Window Switcher, Audio/Brightness controls, and File Locksmith-lite.
-5. **Custom Plugin Hooks** — lightweight JSON/script action packs with sandboxed timeouts and permission manifests.
+2. **WinGet / Scoop community manifest** — publish Elauncher directly to WinGet & Scoop alongside GitHub Releases.
+3. **Expanded Spotlight Extensions** — unit converter, color swatches, Live Window Switcher, Audio/Brightness controls, and File Locksmith-lite.
+4. **Custom Plugin Hooks** — lightweight JSON/script action packs with sandboxed timeouts and permission manifests.
 
 ## Design Principles
 

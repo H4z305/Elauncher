@@ -6,12 +6,13 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 
 ---
 
-## Quick Status (`v2.1.1`)
+## Quick Status (`v2.2.0`)
 
 - **Target framework:** `net10.0-windows10.0.19041.0` (`UseWPF`, x64/portable per-user install under `%LOCALAPPDATA%\Programs\Elauncher\`)
 - **App data:** `%APPDATA%\Elauncher\` (`config.json` v2 schema, DPAPI `secrets.bin`, `backups\`, `logs\`, `packs\`, `wushield\`, `organise-undo.json`; overrideable via `ELAUNCHER_DATA`)
 - **Local state:** `%LOCALAPPDATA%\Elauncher\` (`Shortcuts\`, `Notes\`, `jobs\`, `icons\`, `webview\`)
-- **Latest shipped features through `v2.1.1`:**
+- **Latest shipped features through `v2.2.0`:**
+  - `v2.2.0`: no assumed programs, real program files, evidence-based categories, whole-window size, full screen, multi-selection, background self-update, fast quit. Release notes: `docs/releases/2.2.0.md`
   - `v2.1.1` is a safety release: Clean Uninstall offers only what belongs to the program, and updates no longer close the user's programs. Release notes: `docs/releases/2.1.1.md`
   - Resting in the tray (`docs/memory.md`), complete Arabic UI (`ui/ar.js`), theme-aware window backdrop, live Kinlink tile, and a working workspace builder. Release notes: `docs/releases/2.1.0.md`
   - Taskbar-visible main window + minimize-to-tray default + contextual Spotlight pin (`hideOnBlur` mode)
@@ -28,8 +29,10 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 - `App.xaml.cs` — single-instance named-pipe routing, `--tray`, `--selftest`, CLI forwarding, `--elevated` worker entry
 - `MainWindow.xaml.cs` — WPF host window, WebView2 message dispatch (`mod` / `openCleanUninstall` / settings / feedback), tray icon, global hotkeys, config persistence (`ScheduleSave` / immediate `SaveCatalog` flush)
 - `Catalog.cs` — config v1/v2 model & migration, `GetEffectivePathDirs()`, shortcut resolution, app launch
+- `MainWindow.Placement.cs` — size, place, maximized and full screen, in real pixels
+- `Starter.cs` — the two folders a new catalog starts with. `Upgrade.cs` — the one-time upgrade to 2.2.0 (backup first, `UpgradeRev`)
 - `Cli.cs` — headless CLI (`--list`, `--find`, `--launch`, `--scan`, `--updates`, `--wu-status`, `--ai`, `--modules`, `--services`)
-- `Updater.cs` — GitHub Releases auto-updater (`latest.json` SHA-256 verification before install)
+- `Updater.cs` — GitHub Releases auto-updater: resumable background download into `updates\`, SHA-256 checked after the download and again before the start, installed on quit or on request
 - `Store.cs`, `Launcher.cs`, `Desktop.cs`, `Games.cs`, `Gpu.cs`, `Layout.cs`, `Search.cs`, `Ask.cs`, `Capture.cs`, `SysActions.cs`, `Native.cs` — catalog persistence, process management, tidy desktop shortcuts, Steam/Epic games + GPU busy gate, Everything (`es.exe`) search, quick notes, Recycle Bin P/Invoke
 
 ### `Core/`
@@ -44,7 +47,7 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 - `CurrencyRates.cs`, `GithubLinks.cs`, `KeymapHelper.cs`, `Onboard.cs`, `ProfileBundle.cs`
 
 ### `Modules/`
-- `Scanner/` — `ProgramScanner.cs`, `Categorizer.cs`, `CleanUninstaller.cs`, `Ownership.cs` (does this folder or key belong to the program?), `StartupSwitch.cs` (Task Manager's on/off switch), `Sources\` (`AppxSource`, `CliPathSource`, `GamesSource`, `RegistryUninstallSource`, `ReposSource`, `StartMenuSource`, `WingetSource`)
+- `Scanner/` — `ProgramScanner.cs`, `Categorizer.cs` + `KnownPrograms.cs` + `Data\known-programs.txt` (the list of known programs: sorted, one per line, add new ones there), `OldCategories.cs` (rules up to 2.1.1, frozen), `RealFile.cs` (the program file behind a shortcut, stub, shim or Store app; never runs anything), `CleanUninstaller.cs`, `Ownership.cs` (does this folder or key belong to the program?), `StartupSwitch.cs` (Task Manager's on/off switch), `Sources\` (`AppxSource`, `CliPathSource`, `GamesSource`, `RegistryUninstallSource`, `ReposSource`, `StartMenuSource`, `WingetSource`)
 - `Updater/` — `SetupUpdater.cs`, `TopgradeRunner.cs`, `UpdateModels.cs`, `Sources\` (`Cargo`, `Choco`, `Npm`, `Pip`, `Pnpm`, `Rustup`, `Scoop`, `Uv`, `WindowsUpdate`, `Winget`)
 - `Ai/` — `AiHub.cs`, `Organizer.cs`, `Providers\` (`Cli`, `Ollama`, `OpenAiCompatible`, `Pack`)
 - `WuShield/` — `WuShield.cs` (edition-aware Windows Update policies + snapshots + `.reg` revert)
@@ -56,13 +59,15 @@ Universal Windows 10/11 desktop app launcher, PC updater, clean uninstaller, AI 
 Vanilla JS modules loaded inside `ui/index.html`, attached to `window.EL`:
 - `app.js` (core state, WebView2 bridge, grid/list/spotlight, context menus, feedback modal)
 - `ar.js` (Arabic for built-in names and host messages via `EL.loc`, and counted nouns via `EL.arCount`; other text sits inline as `tr("…", "…")` / `t("…", "…")`)
+- `care.js` (file location, missing entries, upgrade note, self-update window), `selection.js` (selecting several entries)
 - `themes.js`, `settings.js`, `scanner.js`, `uninstall.js`, `updates.js`, `wushield.js`, `organize.js`, `ai.js`, `apps.js`, `services.js`, `wizard.js`, `kinlink.js`, `style.css`
 
 ### `tests/` & `tools/`
-- `tests/EmilyLauncher.Tests/` — 370+ xUnit tests. `FakePc.cs` is a pretend PC (own folders, private registry hive, recorder for the Recycle Bin); `NothingReal.cs` blocks real elevation, uninstallers, recycling, task removal and shutdown calls in every test (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
+- `tests/EmilyLauncher.Tests/` — 440+ xUnit tests. `FakePc.cs` is a pretend PC (own folders, private registry hive, recorder for the Recycle Bin); `NothingReal.cs` blocks real elevation, uninstallers, recycling, task removal and shutdown calls in every test (`AssemblyInfo.cs` disables parallel test execution so `ELAUNCHER_DATA` env overrides never race across suites)
 - `tools/verify-v2.ps1` — canonical 9-stage release & CI gate
 - `tools/measure-memory.ps1` — RAM, reserved memory, CPU and hotkey time of an isolated copy; `-Gate` is stage 9. Results and what was tried: `docs/memory.md`
 - `tools/cdp-smoke.mjs` — Playwright headless WebView2 smoke test & screenshot generator (31+ views across English LTR and Arabic RTL themes). It talks to `tests/fixtures/kl-stub.mjs`, never to an installed Kinlink; `--engine <kl.exe>` runs the workspace builder part against a real engine
+- `tools/cdp-window.mjs` — second half of stage 8: first run on an empty profile, the upgrade of a 2.1.1 catalog, window states measured by Windows, selection, sort again, sizes and narrow windows, a self-update with a stand-in installer, quit time
 - `tools/contrast-check.mjs` — checks all 64 theme text/background color pairs against WCAG AA (`>= 4.5:1`)
 - `tools/check-universal.ps1` — enforces zero personal paths, emails, IPs, or blocked patterns across core code, UI, and docs
 
@@ -84,6 +89,10 @@ Do not weaken any of these:
 
 9. **Resting in the Tray:** A few seconds after hiding, `MainWindow.RestAsync` pauses the page and returns our memory to Windows. `Post` wakes the page first, because it does real work with some messages (auto-tidy adds the catalog entries). Send everything through `Post`, and do not rely on a page timer while hidden. If the page's process ends or it stops answering, `ReplacePage` starts a new one at once and delivers what was posted meanwhile, so a new page must work from `init` alone.
 
+10. **The Catalog Belongs to the User:** Never put a program into a catalog that the scan did not find on this PC. Never remove, move or re-categorize an entry the user added or chose: `AppEntry.AutoCat` says what Elauncher picked, and if `Cat` differs, the user chose it. Changes to many entries need a preview or an undo. An entry from a pack (`Pack`) is not ours to change.
+
+11. **Size and Window:** The size setting is WebView2's `ZoomFactor`, so page sizes are ordinary CSS pixels and the narrowest page is about 190 px wide. Close must stay visible at every width.
+
 ---
 
 ## Standard Development, Build & Release Workflow
@@ -100,7 +109,7 @@ This runs all 9 gates:
 5. `.\build.ps1 -NoShortcut`
 6. Isolated fresh-profile CLI checks (`--selftest`, `--modules`, `--scan`, `--updates`, `--wu-status`, `--ai`, `--elevated` injection gate)
 7. Isolated config migration & pack parity checks
-8. Playwright CDP UI smoke (`tools\cdp-smoke.mjs`, `0` console/page errors, no English left in the Arabic UI, no see-through screenshots, live config SHA-256 unchanged)
+8. Playwright CDP UI smoke (`tools\cdp-smoke.mjs` and `tools\cdp-window.mjs`, `0` console/page errors, no English left in the Arabic UI, no see-through screenshots, live config SHA-256 unchanged)
 9. Memory budget (`tools\measure-memory.ps1 -Gate`: open, in the tray, and the time to come back)
 
 ### 2. Bump version & package installer
@@ -129,7 +138,6 @@ This builds `dist\Elauncher.exe`, compiles `releases\Elauncher-Setup-X.Y.Z.exe` 
 ## Good Next Directions (see `ROADMAP.md`)
 
 1. Live interactive smoke test of Clean Uninstall UAC elevation (`HKLM`/`Program Files`), Microsoft Store `Remove-AppxPackage`, and `winget uninstall` on a disposable app.
-2. Staged background update pre-download & instant apply.
-3. WinGet / Scoop community package manifests.
-4. Additional Spotlight extensions (unit converter, audio/brightness quick controls, live window switcher).
-5. Sandboxed JSON/script custom plugin hooks.
+2. WinGet / Scoop community package manifests.
+3. Additional Spotlight extensions (unit converter, audio/brightness quick controls, live window switcher).
+4. Sandboxed JSON/script custom plugin hooks.

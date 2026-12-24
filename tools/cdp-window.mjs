@@ -197,10 +197,26 @@ async function firstRun({ page, child, dataDir, shot }) {
   await page.click(".toast button, #toasts button");
   check(same(before, await order()), "Undo after removing the missing is not exact");
 
-  // D. Sort again, with a preview.
+  // D. Sort again: a preview first, the user's own choice is left alone, and undo.
+  const pair = await page.evaluate(() => {
+    const [wrong, own] = EL.state.cfg.apps.filter((x) => x.cat === "Browsers" && x.kind === "app");
+    wrong.cat = wrong.autoCat = "Other"; own.cat = "خاص بي";        // sorted wrongly by the scan; moved by the user
+    EL.commit(); EL.flush();
+    return [wrong.id, own.id];
+  });
+  const cats = () => page.evaluate((ids) => ids.map((id) => EL.byId(id).cat), pair);
+  await wait(700);
   await pickView(page, "organize");
-  await wait(400);
+  await page.click("#org-run-rules");
+  await page.waitForSelector("#org-apply");
   await shot("organize-en");
+  check(same(await cats(), ["Other", "خاص بي"]), "Sort again changed something before the preview was accepted");
+  await page.click("#org-apply");
+  await page.waitForSelector("#org-undo");
+  check(same(await cats(), ["Browsers", "خاص بي"]), `Sort again made ${await cats()}`);
+  await page.click("#org-undo");
+  await page.waitForFunction((id) => EL.byId(id).cat === "Other", pair[0]);
+  check(same(await cats(), ["Other", "خاص بي"]), "Undo after sorting is not exact");
 
   // F. Window states, measured by Windows.
   const win = (action = "get", ...n) => probe.ask(action, child.pid, ...n);
@@ -329,14 +345,14 @@ async function upgraded({ page, dataDir, shot }) {
 
 // E. Our own update from a local feed, up to the installer that runs on quit, and the page for app updates with made-up data.
 // The "installer" only writes down how it was started.
-function fakeRelease(dataDir) {
+function fakeRelease(dataDir, windowState = "normal") {
   const exe = path.join(dataDir, "setup.exe"), source = path.join(dataDir, "setup.cs");
   fs.writeFileSync(source, 'class P { static void Main(string[] a) { System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("ELAUNCHER_DATA"), "installer-ran.txt"), string.Join(" ", a)); } }');
   const csc = spawnSync(path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), ["/nologo", `/out:${exe}`, source], { encoding: "utf8" });
   check(csc.status === 0, `The stand-in installer was not built: ${csc.stdout}`);
   const sha256 = crypto.createHash("sha256").update(fs.readFileSync(exe)).digest("hex");
   fs.writeFileSync(path.join(dataDir, "latest.json"), JSON.stringify({ version: "9.9.9", url: "setup.exe", sha256, notes: "v9.9.9: Faster start\n- Larger buttons" }));
-  fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({ version: 2, upgradeRev: 220, apps: [], settings: { setupDone: true, theme: { scale: 1.25 } } }));
+  fs.writeFileSync(path.join(dataDir, "config.json"), JSON.stringify({ version: 2, upgradeRev: 220, apps: [], settings: { setupDone: true, windowState, theme: { scale: 1.25 } } }));
 }
 
 async function updates({ page, child, dataDir, shot }) {
@@ -395,6 +411,12 @@ async function updates({ page, child, dataDir, shot }) {
   await page.click('[data-up-retry="winget:B.Atlas"]');
   check(same((await last("apply")).keys, ["winget:B.Atlas"]), "Try again does not start that one program");
 
+  // Quitting while programs are being updated asks first.
+  await page.evaluate(() => window.chrome.webview.dispatchEvent(new MessageEvent("message", { data: { type: "askQuit", data: {} } })));
+  await page.waitForSelector("#quit-ask #qa-now"); await wait(200);
+  await shot("quit-ask-en");
+  await page.evaluate(() => EL.closeModal());
+
   // Quitting installs what is ready, and leaves the program closed.
   await page.evaluate(() => EL.send("quit", { sure: true })).catch(() => {});
   check(await waitForExit(child, 8000), "The launcher did not end");
@@ -405,7 +427,9 @@ async function updates({ page, child, dataDir, shot }) {
 }
 
 // The start after an installation that did not work: the old version is there and says so, and does not try again by itself.
-async function afterFailure({ page, dataDir, shot }) {
+async function afterFailure({ page, child, dataDir, shot }) {
+  const here = await probe.ask("get", child.pid);
+  check(here.visible && same(here.rect, here.work), `Left maximized, opened again at ${JSON.stringify(here)}`);
   await page.evaluate(() => { document.querySelector("#wizardHost").hidden || document.querySelector("#wiz-skip-all").click(); EL.send("checkUpdate"); });
   await page.waitForFunction(() => EL.state.update && EL.state.update.failed === "9.9.9" && EL.state.update.state !== "unknown");
   await page.evaluate(() => EL.care.openUpdate()); await wait(300);
@@ -426,7 +450,7 @@ try {
       (dir) => ({ LOCALAPPDATA: dir })),   // so that the old starter programs below %LOCALAPPDATA% are not there
     withLauncher("update", third, chromium, fakeRelease, updates, feed),
     withLauncher("failed-update", fourth, chromium, (dir) => {
-      fakeRelease(dir);
+      fakeRelease(dir, "maximized");
       fs.mkdirSync(path.join(dir, "updates"));
       fs.writeFileSync(path.join(dir, "updates", "attempt.txt"), "9.9.9");
     }, afterFailure, feed),

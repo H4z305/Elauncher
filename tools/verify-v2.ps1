@@ -239,6 +239,8 @@ try {
         Step "8/9 Playwright CDP UI smoke & screenshots (cdp-smoke.mjs)"
         & node (Join-Path $root 'tools\cdp-smoke.mjs') --exe $distExe --out (Join-Path $root 'tests\artifacts')
         if ($LASTEXITCODE -ne 0) { Fail "cdp-smoke.mjs failed" }
+        & node (Join-Path $root 'tools\cdp-window.mjs') --exe $distExe --out (Join-Path $root 'tests\artifacts')
+        if ($LASTEXITCODE -ne 0) { Fail "cdp-window.mjs failed" }
     } else {
         Step "8/9 Playwright CDP UI smoke skipped (-SkipCdp)"
     }
