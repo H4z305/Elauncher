@@ -183,12 +183,13 @@ public partial class MainWindow : Window
         {
             // Entries that packs brought along: older files do not mark them, but the packs know their names.
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool allRead = true;
             foreach (var pack in _cfg.Settings.Packs)
             {
                 try { names.UnionWith((PackLoader.Read(pack.Path).Def.Catalog?.Seed ?? []).Select(s => s.Name)); }
-                catch (Exception ex) { Log.Error("pack " + pack.Id + " could not be read for the upgrade", ex); }
+                catch (Exception ex) { Log.Error("pack " + pack.Id + " could not be read for the upgrade", ex); allRead = false; }
             }
-            changed |= Upgrade.Run(_cfg, names);
+            changed |= Upgrade.Run(_cfg, names, allRead);
             _grown = _cfg.Notice?.Resized == true;
             Log.Info($"upgraded the catalog: {_cfg.Notice?.Removed.Count ?? 0} starter entries removed");
         }

@@ -90,6 +90,16 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public void WhenAPackCannotBeRead_NothingIsRemoved()
+    {
+        var c = Open("2.1.1");
+        int before = c.Apps.Count;
+        Upgrade.Run(c, new HashSet<string>(), allPacksRead: false);
+        Assert.Equal(before, c.Apps.Count);
+        Assert.Equal(Upgrade.Rev, c.UpgradeRev);
+    }
+
+    [Fact]
     public void AProgramOnADriveThatIsNotConnected_IsNotMissing()
     {
         var onD = new AppEntry { Kind = "app", Path = @"D:\Apps\x.exe" };

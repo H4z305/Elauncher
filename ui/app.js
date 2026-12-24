@@ -1331,7 +1331,7 @@
         <div class="iplace"><span>${te("Window", "النافذة")}</span><select class="in ipl">${placeOptions(it.place)}</select><select class="in ipm">${monitorOptions(it.place)}</select></div></div>`;
 
     openModal(`<div class="modal" style="width:min(620px,100%)">
-      <header><h2>${isNew ? te("Add an app", "إضافة تطبيق") : te(`Edit ${entry.name}`, `تعديل ${entry.name}`)}</h2><button class="x" data-close>×</button></header>
+      <header><h2>${isNew ? te("Add an app", "إضافة تطبيق") : `${te("Edit", "تعديل")} <bdi>${esc(appName(entry))}</bdi>`}</h2><button class="x" data-close>×</button></header>
       <div class="content">
         <div class="row2">
           <label class="f"><span>${te("NAME", "الاسم")}</span><input class="in" id="ed-name" value="${esc(e.name)}" autofocus></label>

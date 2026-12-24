@@ -145,8 +145,8 @@ async function assertArabicUi(page, label) {
 }
 
 // Lists English left in the Arabic UI. Skips what is data, not text: names, notes, paths, IDs, keys and code.
-const DATA = "kbd,code,pre,script,style,datalist,bdi,#wordmark,.railfoot,.nm,.nt,.pn,.pp,.gn,.gl,.in-name,.in-sub,.fb-diag,#gpuChip,.sc-row,.up-row,.wiz-pill,.up-ver,[data-set-lang]";
-const NAMES = /\b(?:Elauncher|VS Revo Group|Revo Uninstaller|Kinlink|Windows|Microsoft|WebView2|GitHub|Steam|Epic|TcNo|Ollama|LM Studio|OpenAI|Claude Code|Codex|Gemini|Antigravity|Defender|DPAPI|[Ww]in[Gg]et|Chocolatey|Scoop|Cargo|Astral|[Tt]opgrade(?:-rs)?|Everything|onedrive|python|p?npm|pip|Windows Update|Win|Mica|Acrylic|Markdown|Wi-Fi|Bluetooth|Home|Pro|Enterprise|Core|EditionID|WindowsUpdateClient|wuauserv|UsoSvc|WaaSMedicSvc|SHA-256|GPU|CPU|CLIs?|MCP|API|HTTP|URL|UAC|RTL|PATH|JSON|Ctrl|Alt|Shift|Enter|Esc|Space|Comma|Click)\b|\S*[\\/%@:]\S*|\S+\.\w+|\.reg|-\w+/g;
+const DATA = "kbd,code,pre,script,style,datalist,bdi,#wordmark,.railfoot,.nm,.nt,.pn,.pp,.gn,.gl,.in-name,.in-sub,.fb-diag,#gpuChip,.sc-row,.up-row,.wiz-pill,.up-ver,[data-set-lang],[data-up-menu],[data-up-allow]";
+const NAMES = /\b(?:Elauncher|VS Revo Group|Revo Uninstaller|Kinlink|Windows|Microsoft|WebView2|GitHub|Steam|Epic|VPN|rustup|TcNo|Ollama|LM Studio|OpenAI|Claude Code|Codex|Gemini|Antigravity|Defender|DPAPI|[Ww]in[Gg]et|Chocolatey|Scoop|Cargo|Astral|[Tt]opgrade(?:-rs)?|Everything|onedrive|python|p?npm|pip|Windows Update|Win|Mica|Acrylic|Markdown|Wi-Fi|Bluetooth|Home|Pro|Enterprise|Core|EditionID|WindowsUpdateClient|wuauserv|UsoSvc|WaaSMedicSvc|SHA-256|GPU|CPU|CLIs?|MCP|API|HTTP|URL|UAC|RTL|PATH|JSON|Ctrl|Alt|Shift|Enter|Esc|Space|Comma|Click)\b|\S*[\\/%@:]\S*|\S+\.\w+|\.reg|-\w+/g;
 async function leftoverEnglish(page) {
   return page.evaluate(([skip, names]) => {
     const re = new RegExp(names, "g"), found = new Set();
@@ -229,8 +229,18 @@ async function setLook(page, preset, language) {
 const BACKDROP = `html.glass { background: #202020 !important; } html.glass[data-scheme="light"] { background: #f3f3f3 !important; }`;
 
 // Saves a screenshot and fails if any pixel is not fully opaque: a viewer would show its own background through it.
-async function saveScreenshot(page, take, options) {
-  const png = await take({ ...options, style: BACKDROP });
+// Taken through the debugger: Playwright's own screenshot applies the window's zoom twice and cuts off the right side.
+async function saveScreenshot(page, options) {
+  await page.evaluate((css) => new Promise((done) => {
+    const el = Object.assign(document.createElement("style"), { id: "shot-backdrop", textContent: css });
+    document.head.appendChild(el);
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  }), BACKDROP);
+  const session = await page.context().newCDPSession(page);
+  const png = Buffer.from((await session.send("Page.captureScreenshot", { format: "png" })).data, "base64");
+  await session.detach();
+  await page.evaluate(() => document.querySelector("#shot-backdrop").remove());
+  fs.writeFileSync(options.path, png);
   const alpha = await page.evaluate(async (base64) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
@@ -393,8 +403,7 @@ async function main() {
     page = await findLauncherPage(browser);
     watchConnection(browser, page, "first connection");
 
-    const take = page.screenshot.bind(page);
-    page.screenshot = (options) => saveScreenshot(page, take, options);
+    page.screenshot = (options) => saveScreenshot(page, options);
 
     page.on("console", (msg) => {
       if (msg.type() === "error") {
@@ -630,7 +639,6 @@ async function main() {
       window.EL.render();
     });
     await page.click('#rail .tab[data-view="scanner"]');
-    await page.waitForSelector("#sc-startup-open", { timeout: 10000 });
     await page.waitForSelector("[data-sc-uninst]", { timeout: 20000 });
     await page.click("[data-sc-uninst]");
     await page.waitForSelector("#un-clean, #un-confirm", { timeout: 20000 });
@@ -652,6 +660,7 @@ async function main() {
       return Boolean(ov && ov.hidden === true);
     }, null, { timeout: 5000 });
 
+    await page.click(".sc-more-opts summary");
     await page.click("#sc-startup-open");
     await page.waitForSelector("#sm-x", { timeout: 10000 });
     await page.waitForSelector("#sm-refresh:not([disabled])", { timeout: 15000 });
@@ -807,16 +816,16 @@ async function main() {
     page = null;
     await new Promise((r) => setTimeout(r, 12000));
     const launcher = (args) => spawnSync(opts.exe, args, { env: { ...process.env, ELAUNCHER_DATA: tempDataDir }, encoding: "utf8", timeout: 15000 });
-    note("pinning from outside");
-    const pin = launcher(["--pin", "wiztree"]);
-    if (pin.status !== 0) throw new Error(`--pin failed while hidden: ${pin.stdout}${pin.stderr}`);
+    note("unpinning from outside");
+    const pin = launcher(["--unpin", "documents"]);
+    if (pin.status !== 0) throw new Error(`--unpin failed while hidden: ${pin.stdout}${pin.stderr}`);
     note("reconnecting");
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     page = await findLauncherPage(browser);
     watchConnection(browser, page, "second connection");
     note("page found");
     // Polled by time: a hidden page draws no frames, so the default polling would look only once.
-    const rested = await page.waitForFunction(() => window.EL.state.cfg.apps.find((a) => a.id === "wiztree").pinned && window.__gap, null, { timeout: 10000, polling: 100 });
+    const rested = await page.waitForFunction(() => window.EL.state.cfg.apps.some((a) => a.id === "documents" && !a.pinned) && window.__gap, null, { timeout: 10000, polling: 100 });
     const gap = await rested.jsonValue();
     if (gap < 3000) throw new Error(`The page kept running in the tray (longest pause ${gap} ms)`);
     launcher([]);
@@ -832,8 +841,8 @@ async function main() {
     await new Promise((r) => setTimeout(r, 7500));
     process.kill(renderer);
     note(`ended the page's process on purpose, PID ${renderer}`);
-    const unpin = launcher(["--unpin", "wiztree"]);
-    if (unpin.status !== 0) throw new Error(`--unpin failed after the page was lost: ${unpin.stdout}${unpin.stderr}`);
+    const again = launcher(["--pin", "documents"]);
+    if (again.status !== 0) throw new Error(`--pin failed after the page was lost: ${again.stdout}${again.stderr}`);
     launcher([]);
     note("opened after the loss");
     await new Promise((r) => setTimeout(r, 3000));
@@ -841,8 +850,8 @@ async function main() {
     page = await findLauncherPage(browser);
     watchConnection(browser, page, "third connection");
     await page.waitForFunction(() => {
-      const app = window.EL && window.EL.state && window.EL.state.cfg.apps.find((a) => a.id === "wiztree");
-      return app && !app.pinned && document.visibilityState === "visible" && document.querySelector("#main .card");
+      const app = window.EL && window.EL.state && window.EL.state.cfg.apps.find((a) => a.id === "documents");
+      return app && app.pinned && document.visibilityState === "visible" && document.querySelector("#main .card");
     }, null, { timeout: 15000, polling: 100 });
 
     // Ask the launcher to quit cleanly via its bridge, then close CDP.
@@ -886,7 +895,11 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error("CDP SMOKE FAILED:", err && err.stack ? err.stack : err);
-  process.exit(1);
-});
+export { rootDir, parseArgs, loadPlaywright, findAvailablePort, waitForCdpReady, findLauncherPage, assertArabicUi, assertLayoutHealthy, leftoverEnglish, saveScreenshot, waitForExit, killPidTree };
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error("CDP SMOKE FAILED:", err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}

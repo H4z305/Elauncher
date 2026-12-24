@@ -43,13 +43,14 @@ internal static class Upgrade
     };
 
     /// <param name="packNames">Names of entries that service packs bring along. They are never touched.</param>
-    public static bool Run(Config c, IReadOnlySet<string> packNames)
+    /// <param name="allPacksRead">False when a pack could not be read. An entry of that pack cannot be told from ours, so none is removed.</param>
+    public static bool Run(Config c, IReadOnlySet<string> packNames, bool allPacksRead = true)
     {
         if (c.UpgradeRev >= Rev) return false;
         c.UpgradeRev = Rev;
         var notice = new UpgradeNotice();
 
-        RemoveMissingStarters(c, packNames, notice);
+        if (allPacksRead) RemoveMissingStarters(c, packNames, notice);
         notice.Resorted = MoveToNewCategories(c, packNames);
         if (c.Settings.Theme.Scale == 1.0)
         {
