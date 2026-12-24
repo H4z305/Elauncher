@@ -90,6 +90,7 @@
     askProviders: [{ id: "ollama", name: "Local (Ollama)", kind: "ollama", canTerminal: false }], captureFolder: "",
     keepOpen: false, modal: null, pickTarget: null, capturing: false, animate: true,
     imp: null, update: null, ownerPins: {}, pendingConfig: false,
+    offline: new Set(), starter: [], winMode: "normal", picked: new Set(), anchor: "", files: {},
   };
 
   const GITHUB_REPO_URL = "https://github.com/H4z305/Elauncher";
@@ -127,10 +128,14 @@
     state.cfg.apps.forEach((a) => { if (!a.added) a.added = now; });
     clearTimeout(commitT);
     state.pendingConfig = true;
-    commitT = setTimeout(() => {
-      state.pendingConfig = false;
-      send("saveConfig", { config: state.cfg, basePins: state.ownerPins });
-    }, 120);
+    commitT = setTimeout(flush, 120);
+  }
+  // Before the window goes away: a change made in the last moment must not be lost.
+  function flush() {
+    clearTimeout(commitT);
+    if (!state.pendingConfig) return;
+    state.pendingConfig = false;
+    send("saveConfig", { config: state.cfg, basePins: state.ownerPins });
   }
 
   function toast(text, err, action) {
@@ -151,6 +156,8 @@
   const catOrder = () => {
     const seen = [];
     for (const a of visibleApps()) if (!seen.includes(a.cat)) seen.push(a.cat);
+    const place = (c) => { const i = CATEGORIES.findIndex((x) => x.id === c); return i < 0 ? CATEGORIES.length : i; };
+    seen.sort((a, b) => place(a) - place(b));   // the user's own categories keep their order after ours
     const pref = ensureRail().categoryOrder;
     if (!pref.length) return seen;
     const have = new Set(seen);
@@ -251,7 +258,8 @@
     toast(tr("Sidebar reset to defaults", "تمت استعادة إعدادات الشريط الجانبي"));
   }
   const byId = (id) => state.cfg.apps.find((a) => a.id === id);
-  const isMissing = (a) => state.exists[a.id] === false;
+  const isOffline = (a) => state.offline.has(a.id);                       // on a drive that is not connected
+  const isMissing = (a) => state.exists[a.id] === false && !isOffline(a);
   const isRunning = (a) => state.running.has(a.id);
   const isGame = (a) => a.cat === "Games";
 
@@ -260,11 +268,10 @@
     amber: "232,162,58", orange: "255,140,66", rose: "240,106,138", pink: "236,120,214", violet: "167,139,250",
     blue: "96,150,255", cyan: "58,199,232", teal: "46,196,182", green: "95,211,141", lime: "178,222,70", sand: "233,230,223",
   };
-  const CAT_DEFAULTS = {
-    "Local AI": "violet", Content: "rose", Browsers: "cyan", Dev: "cyan", Microsoft: "blue", System: "green", Network: "blue",
-    Productivity: "orange", Games: "pink", "Game tools": "lime", Emulators: "pink", Folders: "sand", Workspaces: "teal", Apps: "blue",
-    Accounts: "violet", Inbox: "amber", Other: "sand",
-  };
+  const CAT_DEFAULTS = Object.assign(Object.fromEntries(CATEGORIES.map((c) => [c.id, c.color])), {
+    Folders: "sand", Workspaces: "teal", Accounts: "violet", Inbox: "amber",
+    "Local AI": "violet", Content: "rose", Dev: "cyan", Microsoft: "blue", System: "green", Network: "blue", Productivity: "orange", Apps: "blue",   // until 2.1.1; still there if the user put something in them
+  });
   function catKey(cat) {
     const m = state.cfg.settings.catColors || {};
     if (m[cat] && CAT_PALETTE[m[cat]]) return m[cat];
@@ -300,7 +307,7 @@
 
   function fmtHotkey(s) {
     return String(s || "").split("+").map((p) => p.replace(/^Key/, "").replace(/^Digit/, "")
-      .replace("Backquote", "`")).join(" + ");
+      .replace("Backquote", "`").replace("Comma", ",").replace("Period", ".").replace("Slash", "/")).join(" + ");
   }
 
   // ───────────────────────────── search ─────────────────────────────
@@ -384,7 +391,6 @@
     if (v === "all") return catOrder().map((c) => ({ title: loc(c), items: apps.filter((a) => a.cat === c).sort(byPinThenName), cat: c }));
     if (v === "games") return gamesSections();
     if (v === "running") return [{ title: tr("Running now", "يعمل الآن"), items: apps.filter(isRunning).sort(byName) }];
-    if (v === "missing") return [{ title: tr("Can't be found", "تعذّر العثور عليها"), items: apps.filter(isMissing).sort(byName), missingHint: true }];
     if (v === "actions") {
       const by = {};
       sysItems().forEach((x) => { (by[x.group] = by[x.group] || []).push(x); });
@@ -414,7 +420,8 @@
   }
 
   function noteFor(a) {
-    if (isMissing(a)) return tr("Not found — right-click → Edit to fix", "غير موجود — انقر بالزر الأيمن ثم «تعديل» لإصلاحه");
+    if (isOffline(a)) return tr("Drive not connected", "القرص غير موصول");
+    if (isMissing(a)) return tr("Not found. Open Missing to fix it.", "غير موجود. افتح «مفقود» لإصلاحه.");
     if (a.kind === "group") {
       const n = (a.items || []).length;
       return loc(a.note) || (a.mode === "all" ? tr(`Starts ${n} apps`, `يشغّل ${cnt(n, "app", true)}`) : tr(`${n} actions`, cnt(n, "action")));
@@ -423,14 +430,21 @@
   }
 
   // The starter folders and workspace get their Arabic name until the user renames them.
-  const appName = (a) => a.kind !== "app" && DEFAULT_APPS.some((d) => d.kind === a.kind && d.name === a.name) ? loc(a.name) : a.name;
+  const appName = (a) => (a.kind === "folder" && /^(Downloads|Documents)$/.test(a.name)) || (a.kind === "group" && a.name === "AI stack") ? loc(a.name) : a.name;
 
   function badgeHtml(a, num) {
     return `<div class="badge">
       ${isRunning(a) ? `<span class="dot" title="${a.port ? te("Up on :" + a.port, "يعمل على المنفذ " + a.port) : te("Running", "يعمل")}"></span>` : ""}
-      <button class="pin" data-act="pin" title="${a.pinned ? te("Unpin", "إلغاء التثبيت") : te("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام")}">${a.pinned ? "★" : "☆"}</button>
+      <button class="pin" data-act="pin" tabindex="-1" title="${a.pinned ? te("Unpin", "إلغاء التثبيت") : te("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام")}">${a.pinned ? "★" : "☆"}</button>
       ${num ? `<span class="num">${num}</span>` : ""}
     </div>`;
+  }
+
+  // Cards are options of one list. The search field keeps the focus and points at the current one.
+  const optionAttrs = (a, idx, label) => `role="option" id="opt-${idx}" aria-selected="${state.picked.has(a.id)}" aria-label="${esc(label)}"`;
+  const tickHtml = () => `<span class="tick" data-act="tick" aria-hidden="true" title="${te("Select  (Ctrl+click)", "تحديد  (Ctrl+نقرة)")}"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+  function cardLabel(a) {
+    return [appName(a), noteFor(a), loc(a.cat), isRunning(a) ? tr("running", "يعمل") : "", a.pinned ? tr("pinned", "مثبّت") : ""].filter(Boolean).join(", ");
   }
 
   function ptimeHtml(a) {
@@ -451,12 +465,13 @@
     if (a.virtual) return virtualCard(a, idx, num);
     const cls = ["card"];
     if (a.pinned) cls.push("pinned");
-    if (isMissing(a)) cls.push("missing");
+    if (isMissing(a) || isOffline(a)) cls.push("missing");
     if (isRunning(a)) cls.push("running");
     if (a.kind === "group") cls.push("group");
     if (idx === state.sel) cls.push("sel");
-    return `<div class="${cls.join(" ")}" draggable="true" data-id="${esc(a.id)}" data-i="${idx}" style="--i:${Math.min(idx, 24)};${catStyle(a.cat)}" title="${esc(a.kind === "group" ? a.name : a.path + (a.args ? " " + a.args : ""))}">
-      ${iconHtml(a)}
+    if (state.picked.has(a.id)) cls.push("picked");
+    return `<div class="${cls.join(" ")}" ${optionAttrs(a, idx, cardLabel(a))} draggable="true" data-id="${esc(a.id)}" data-i="${idx}" style="--i:${Math.min(idx, 24)};${catStyle(a.cat)}" title="${esc(a.kind === "group" ? a.name : a.name + "\n" + (state.files[a.id] || a.path))}">
+      ${tickHtml()}${iconHtml(a)}
       <div class="meta"><div class="nm">${esc(appName(a))}</div><div class="nt">${esc(noteFor(a))}</div></div>
       ${badgeHtml(a, num)}
     </div>`;
@@ -465,7 +480,8 @@
   function posterHtml(a, idx, num) {
     const cover = state.covers[a.id];
     const cls = ["poster"];
-    if (isMissing(a)) cls.push("missing");
+    if (state.picked.has(a.id)) cls.push("picked");
+    if (isMissing(a) || isOffline(a)) cls.push("missing");
     if (isRunning(a)) cls.push("running");
     if (idx === state.sel) cls.push("sel");
     const art = cover
@@ -473,11 +489,11 @@
       : (state.icons[a.id]
         ? `<div class="pfallback"><img class="picon" src="${esc(state.icons[a.id])}" alt="" draggable="false" data-id="${esc(a.id)}"></div>`
         : `<div class="pfallback" style="--h:${hue(a.name)}"><span>${esc((a.name.trim()[0] || "?").toUpperCase())}</span></div>`);
-    return `<div class="${cls.join(" ")}" draggable="true" data-id="${esc(a.id)}" data-i="${idx}" style="--i:${Math.min(idx, 30)};${catStyle(a.cat)}" title="${esc(a.name)}">
-      <div class="art">${art}
+    return `<div class="${cls.join(" ")}" ${optionAttrs(a, idx, cardLabel(a))} draggable="true" data-id="${esc(a.id)}" data-i="${idx}" style="--i:${Math.min(idx, 30)};${catStyle(a.cat)}" title="${esc(a.name)}">
+      <div class="art">${tickHtml()}${art}
         <div class="play">▶</div>
         ${isRunning(a) ? '<span class="dot"></span>' : ""}
-        <button class="pin" data-act="pin">${a.pinned ? "★" : "☆"}</button>
+        <button class="pin" data-act="pin" tabindex="-1" title="${a.pinned ? te("Unpin", "إلغاء التثبيت") : te("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام")}">${a.pinned ? "★" : "☆"}</button>
         ${num ? `<span class="num">${num}</span>` : ""}
       </div>
       <div class="pname">${esc(a.name)}</div>${ptimeHtml(a)}
@@ -696,20 +712,7 @@
     }
 
     if (spot.kind === "currency") {
-      if (spot.kind === "feedback") {
-      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center;flex-wrap:wrap">
-        <div>
-          <b>${esc(tr("Feedback & GitHub", "الملاحظات و GitHub"))}</b>
-          <div class="hint" style="padding:2px 0 0">${esc(tr("Open the quick report form or give H4z305/Elauncher a star on GitHub.", "افتح نموذج الملاحظات السريع أو امنح H4z305/Elauncher نجمة على GitHub."))}</div>
-        </div>
-        <div class="sc-bulk">
-          <button type="button" class="btn small ${spot.defaultAction === "feedback" ? "primary" : ""}" id="spot-feedback">${esc(tr("Send feedback…", "إرسال ملاحظات…"))}</button>
-          <button type="button" class="btn small ${spot.defaultAction === "star" ? "primary" : ""}" id="spot-star">${esc(tr("★ Star on GitHub", "★ نجمة على GitHub"))}</button>
-        </div>
-      </div>`;
-    }
-
-    return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
+      return `<div class="wu-head-card" id="spot-card" style="margin-bottom:10px;align-items:center">
         <div>
           <div class="hint">${esc(fmtCurVal(spot.amount))} ${esc(spot.from)} = <span class="chip ${rateInfo.isLive ? "ok" : "dim"}">${esc(badge)}</span></div>
           <b style="font-size:1.25rem;color:var(--accent-soft)">${esc(fmtCurVal(spot.result))} ${esc(spot.to)}</b>
@@ -783,10 +786,11 @@
     btnKeep: ["Keep open (don't hide when I click away)", "إبقاء النافذة مفتوحة (لا تُخفَ عند النقر خارجها)", "Keep window open", "إبقاء النافذة مفتوحة"],
     btnDesk: ["", "", "Toggle desktop icons", "إظهار أيقونات سطح المكتب أو إخفاؤها"],
     btnSettings: ["Settings  (Ctrl+,)", "الإعدادات  (Ctrl+,)", "Settings", "الإعدادات"],
-    btnMin: ["Minimize to taskbar", "تصغير إلى شريط المهام", "Minimize window", "تصغير النافذة"],
-    btnClose: ["Minimize to tray  (Shift+Click for exit menu)", "إخفاء في شريط النظام  (Shift+نقرة لقائمة الخروج)", "Minimize to tray or close", "إخفاء في شريط النظام أو إغلاق"],
+    btnMenu: ["Window and quit", "النافذة والإنهاء", "Window menu", "قائمة النافذة"],
+    btnMin: ["Minimize", "تصغير", "Minimize window", "تصغير النافذة"],
     tools: ["", "", "Launcher tools", "أدوات المشغّل"],
     rail: ["", "", "Categories", "الفئات"],
+    selbar: ["", "", "Selected apps", "التطبيقات المحددة"],
   };
 
   function applyDirection() {
@@ -801,6 +805,13 @@
       if (title) el.title = tr(title, titleAr);
       el.setAttribute("aria-label", tr(label, labelAr));
     }
+    const name = (el, text, keys) => { el.title = text + (keys ? `  (${keys})` : ""); el.setAttribute("aria-label", text); };
+    const full = state.winMode === "fullscreen", max = state.winMode === "maximized";
+    name($("#btnFull"), full ? tr("Leave full screen", "الخروج من ملء الشاشة") : tr("Full screen", "ملء الشاشة"), fmtHotkey(keyFor("app:fullscreen", "F11")));
+    name($("#btnMax"), max ? tr("Restore size", "استعادة الحجم") : tr("Maximize", "تكبير"));
+    name($("#btnClose"), { tray: tr("Hide in the tray", "إخفاء في شريط النظام"), minimize: tr("Minimize to the taskbar", "تصغير إلى شريط المهام"), quit: tr("Quit", "إنهاء"), ask: tr("Close", "إغلاق") }[state.cfg.settings.closeAction] || tr("Close", "إغلاق"),
+      tr("Shift+click to choose", "Shift+نقرة للاختيار"));
+    document.body.dataset.window = state.winMode;
   }
 
   function applyRailAttrs(s) {
@@ -821,7 +832,7 @@
     const hiddenCats = new Set(rail.hiddenCategories);
     const hiddenTabs = new Set(rail.hiddenTabs);
     const nRun = apps.filter(isRunning).length;
-    const nMiss = apps.filter(isMissing).length;
+    const nMiss = apps.filter((a) => isMissing(a) || isOffline(a)).length;
     const nGames = apps.filter(isGame).length;
     const nStale = staleEntries().length;
     const nArch = all.filter((a) => a.archived).length;
@@ -876,7 +887,7 @@
     h += '<div class="railsep"></div>';
     h += tab("settings", tr("Settings", "الإعدادات"));
     const brandFoot = (state.brandName || "Elauncher").toLowerCase();
-    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.1.1")}</div>`;
+    h += `<div class="railfoot">${esc(brandFoot)}<br>v${esc(state.version || "2.2.0")}</div>`;
     $("#rail").innerHTML = h;
   }
 
@@ -964,6 +975,16 @@
       return;
     }
 
+    if (!q && state.view === "missing") {
+      main.classList.add("no-anim");
+      main.innerHTML = missingHtml();
+      state.animate = false;
+      state.sel = -1;
+      main.scrollTop = prevScroll;
+      renderSelbar();
+      return;
+    }
+
     if (!q && state.view === "settings") {
       main.classList.add("no-anim");
       if (EL.views.settings) {
@@ -984,9 +1005,17 @@
       const t = q.replace(/^\+\s*/, "");
       html = `<div class="ask"><div class="askicon">+</div><div><b>${te("Quick capture", "التقاط ملاحظة سريعة")}</b>
         <p>${t ? esc(t) : te("Type a note after the +", "اكتب الملاحظة بعد علامة +")}</p><small>${isAr() ? "اضغط <kbd>Enter</kbd> لحفظها كملاحظة Markdown." : "Press <kbd>Enter</kbd> to save it as a markdown note."}</small></div></div>`;
-    } else if (state.cfg.apps.length === 0) {
-      html = `${kinlinkTile}<div class="empty"><h3>${te("Nothing here yet", "لا شيء هنا بعد")}</h3><p>${te("Add the programs you use and launch them from one place.", "أضف البرامج التي تستخدمها وشغّلها من مكان واحد.")}</p>
-        <button class="btn primary" data-act="add">${te("Add an app", "إضافة تطبيق")}</button> <button class="btn" data-act="import">${te("Tidy desktop…", "تنظيم سطح المكتب…")}</button></div>`;
+    } else if (!q && (state.view === "home" || state.view === "all") && !state.cfg.apps.some((a) => a.kind !== "folder" && !a.archived)) {
+      html = `${noticeHtml()}${kinlinkTile}<div class="empty start"><h3>${te("Let’s find your programs", "لنعثر على برامجك")}</h3>
+        <p>${te("Elauncher looks at what is installed on this PC and sorts it into categories. You choose what to add.", "يبحث Elauncher عمّا هو مثبّت على هذا الجهاز ويصنّفه، وأنت تختار ما تضيفه.")}</p>
+        <button class="btn primary big" data-act="scan">${te("Scan this PC", "فحص هذا الجهاز")}</button>
+        <div class="start-more"><button class="btn" data-act="add">${te("Add one app", "إضافة تطبيق واحد")}</button><button class="btn" data-act="import">${te("Tidy desktop…", "تنظيم سطح المكتب…")}</button></div></div>`;
+      const folders = visibleApps().filter((a) => a.kind === "folder");
+      if (folders.length) {
+        html += `<section class="section"><div class="sechead"><b>${esc(loc("Folders"))}</b></div><div class="grid ${list ? "list" : ""}" role="listbox" aria-multiselectable="true">`;
+        for (const a of folders) { state.items.push(a.id); html += cardHtml(a, idx, idx + 1); idx++; }
+        html += "</div></section>";
+      }
     } else if (secs.every((s) => s.items.length === 0)) {
       if (spotHtml) {
         html = spotHtml;
@@ -1000,8 +1029,6 @@
         html = `<div class="empty"><h3>${te("The archive is empty", "الأرشيف فارغ")}</h3><p>${te("Right-click an entry → Archive to tuck it away without deleting it.", "انقر عنصراً بالزر الأيمن ثم «أرشفة» لإبعاده دون حذفه.")}</p></div>`;
       } else if (state.view === "actions") {
         html = `<div class="empty"><h3>${te("Loading quick actions…", "جارٍ تحميل الإجراءات السريعة…")}</h3></div>`;
-      } else if (state.view === "missing") {
-        html = `<div class="empty"><h3>${te("Everything resolves", "كل شيء في مكانه")}</h3><p>${te("No broken launchers.", "لا توجد عناصر معطوبة.")}</p></div>`;
       } else if (state.view === "running") {
         html = `<div class="empty"><h3>${te("Nothing running", "لا شيء يعمل")}</h3><p>${te("Apps you launch show up here with a live dot.", "تظهر هنا التطبيقات التي تشغّلها مع نقطة خضراء.")}</p></div>`;
       } else if (state.view === "games") {
@@ -1012,15 +1039,15 @@
       }
     } else {
       const allCatsBar = (!q && state.view === "all")
-        ? `<div class="sc-actions-bar" style="margin-bottom:10px">
-            <span class="muted">${esc(tr("Organise every app by category or uninstall unwanted programs", "صنّف كل التطبيقات حسب الفئة أو أزل البرامج غير المرغوب بها"))}</span>
+        ? `<div class="sc-actions-bar" style="margin-bottom:14px">
+            <span class="muted">${esc(tr("Drag over empty space or press Ctrl+A to select several apps.", "اسحب فوق مساحة فارغة أو اضغط Ctrl+A لتحديد عدة تطبيقات."))}</span>
             <div class="sc-bulk">
-              <button type="button" class="btn small" id="all-go-scan">${esc(tr("Scan & uninstall PC apps…", "فحص وإزالة برامج الجهاز…"))}</button>
-              <button type="button" class="btn small primary" id="all-categorise">${esc(tr("Categorise all apps…", "تصنيف كل التطبيقات…"))}</button>
+              <button type="button" class="btn small" id="all-go-scan">${esc(tr("Scan this PC", "فحص هذا الجهاز"))}</button>
+              <button type="button" class="btn small" id="all-categorise">${esc(tr("Sort again…", "إعادة التصنيف…"))}</button>
             </div>
           </div>`
         : "";
-      html += spotHtml + profileBarHtml() + kinlinkTile + bannerHtml() + allCatsBar;
+      html += spotHtml + noticeHtml() + profileBarHtml() + kinlinkTile + bannerHtml() + allCatsBar;
       if (secs.hint) html += `<div class="hint">${esc(secs.hint)}</div>`;
       for (const s of secs) {
         if (!s.items.length) continue;
@@ -1028,8 +1055,7 @@
         if (s.title) {
           html += `<div class="sechead"><b>${esc(s.title)}</b><span>${s.items.length}</span>${s.tools ? gamesToolsHtml() : ""}${s.stale ? `<button class="btn small" data-act="archiveStale">${te("Archive all", "أرشفة الكل")}</button>` : ""}</div>`;
         }
-        if (s.missingHint) html += `<div class="hint">${te("These targets no longer exist. Right-click one → Edit to point it at the new location.", "لم تعد هذه الملفات موجودة. انقر أحدها بالزر الأيمن ثم «تعديل» لتحديد موقعه الجديد.")}</div>`;
-        html += `<div class="grid ${s.poster ? "posters" : list ? "list" : ""}">`;
+        html += `<div class="grid ${s.poster ? "posters" : list ? "list" : ""}" role="listbox" aria-multiselectable="true" aria-label="${esc(s.title || tr("Apps", "التطبيقات"))}">`;
         for (const a of s.items) {
           state.items.push(a.id);
           const num = idx < 9 ? idx + 1 : 0;
@@ -1088,7 +1114,7 @@
     if (allCatBtn) allCatBtn.onclick = () => {
       setView("organize");
       if (EL.views.organize && typeof EL.views.organize.analyze === "function")
-        EL.views.organize.analyze(true);
+        EL.views.organize.analyze(false);
     };
     const allScanBtn = main.querySelector("#all-go-scan");
     if (allScanBtn) allScanBtn.onclick = () => setView("scanner");
@@ -1096,6 +1122,7 @@
     main.scrollTop = prevScroll;
     if (state.sel >= state.items.length) state.sel = state.items.length - 1;
     updateSelection(false);
+    renderSelbar();
   }
 
   function renderStatus() {
@@ -1106,7 +1133,9 @@
       ? tr("Enter to ask · Esc to clear", "Enter للسؤال · Esc للمسح")
       : state.q
       ? tr("Enter to open · Shift+Enter as admin · Esc to clear", "Enter للفتح · Shift+Enter كمسؤول · Esc للمسح")
-      : tr("↑↓←→ move · Enter open · Alt+1–9 quick launch · right-click for more · drop files to add", "↑↓←→ للتنقل · Enter للفتح · Alt+1–9 للتشغيل السريع · الزر الأيمن للمزيد · أفلت الملفات لإضافتها");
+      : state.picked.size
+      ? tr("Enter opens · Esc clears", "Enter للفتح · Esc للإلغاء")
+      : tr("Enter opens · Space selects · right-click for more", "Enter للفتح · Space للتحديد · الزر الأيمن للمزيد");
     const chip = $("#hotkeyChip");
     chip.textContent = fmtHotkey(state.cfg.settings.hotkey);
     chip.classList.toggle("bad", state.hotkeyStatus === "in-use" || state.hotkeyStatus === "invalid");
@@ -1146,6 +1175,8 @@
   function updateSelection(scroll) {
     const cards = document.querySelectorAll("#main .card, #main .poster");
     cards.forEach((c) => c.classList.toggle("sel", +c.dataset.i === state.sel));
+    const sr = $("#search");
+    if (cards[state.sel]) sr.setAttribute("aria-activedescendant", "opt-" + state.sel); else sr.removeAttribute("aria-activedescendant");
     if (scroll && state.sel >= 0 && cards[state.sel]) cards[state.sel].scrollIntoView({ block: "nearest" });
   }
 
@@ -1195,18 +1226,21 @@
     toast(a.pinned ? tr(`Pinned ${a.name}`, `تم تثبيت ${a.name}`) : tr(`Unpinned ${a.name}`, `تم إلغاء تثبيت ${a.name}`));
   }
 
-  function removeEntry(id) {
-    const a = byId(id); if (!a) return;
-    confirmModal(tr("Remove from launcher?", "إزالة من المشغّل؟"), tr(`“${a.name}” will be removed from the list. The program itself isn't touched.`, `سيُزال «${a.name}» من القائمة، ويبقى البرنامج نفسه كما هو.`), tr("Remove", "إزالة"), () => {
-      state.cfg.apps = state.cfg.apps.filter((x) => x.id !== id);
-      delete state.cfg.usage[id];
-      commit(); render(); toast(tr(`Removed ${a.name}`, `تمت إزالة ${a.name}`));
-    });
+  const removeEntry = (id) => { const a = byId(id); if (a) EL.selection.remove([a]); };
+  const renderSelbar = () => EL.selection.renderBar();
+  const missingHtml = () => EL.care.missingHtml();
+  const noticeHtml = () => EL.care.noticeHtml();
+
+  function uninstallEntry(a, after) {
+    if (!EL.views.uninstall) return toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
+    EL.views.uninstall.open({ appId: a.id, name: a.name, exe: a.path, publisher: a.note || "", wingetId: "", aumid: "", kind: a.kind || "app" });
+    state.afterModal = after || null;
   }
 
   function setView(v) {
     if (v === "settings") { openSettings(); return; }
     state.view = v; state.sel = -1; state.animate = true;
+    state.picked.clear();
     if (state.q) { state.q = ""; $("#search").value = ""; }
     if (EL.views.kinlink) EL.views.kinlink.poll(v === "home");
     render(); $("#main").scrollTop = 0;
@@ -1237,13 +1271,16 @@
     ov.hidden = true; ov.innerHTML = ""; state.modal = null; state.pickTarget = null; state.capturing = false;
     state.imp = null; state._drawAdd = null; state._drawGames = null; state._ovKey = null;
     $("#search").focus();
+    const next = state.afterModal;
+    state.afterModal = null;
+    if (next) setTimeout(next, 0);
   }
 
-  function confirmModal(title, text, okLabel, onOk) {
+  function confirmModal(title, text, okLabel, onOk, harmless) {
     openModal(`<div class="modal" style="width:min(430px,100%)">
       <header><h2>${esc(title)}</h2><button class="x" data-close>×</button></header>
       <div class="content"><p style="margin:0;color:var(--muted)">${esc(text)}</p></div>
-      <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn danger" id="cfOk" autofocus>${esc(okLabel)}</button></footer>
+      <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn ${harmless ? "primary" : "danger"}" id="cfOk" autofocus>${esc(okLabel)}</button></footer>
     </div>`, (ov) => { ov.querySelector("#cfOk").onclick = () => { closeModal(); onOk(); }; });
   }
 
@@ -1316,6 +1353,7 @@
           <label class="f"><span id="ed-pathlbl"></span>
             <div class="pathrow"><input class="in" id="ed-path" dir="ltr" value="${esc(e.path)}" placeholder="C:\\Program Files\\…\\app.exe">
             <button class="btn" id="ed-browse" type="button">${te("Browse…", "استعراض…")}</button></div></label>
+          ${isNew || e.kind === "group" ? "" : `<div class="f"><span>${te("REAL FILE", "الملف الفعلي")}</span>${EL.care.locationHtml(e.id)}</div>`}
           <label class="f" id="ed-argswrap"><span></span><input class="in" id="ed-args" dir="ltr" value="${esc(e.args)}"></label>
           <div class="row2">
             <div><label class="chk"><input type="checkbox" id="ed-admin" ${e.admin ? "checked" : ""}> ${te("Always run as administrator", "التشغيل كمسؤول دائماً")}</label>
@@ -1342,6 +1380,7 @@
         <button class="btn primary" id="ed-save">${isNew ? te("Add", "إضافة") : te("Save", "حفظ")}</button>
       </footer>
     </div>`, (ov) => {
+      if (!isNew) EL.care.askLocation(entry.id);
       const kind = ov.querySelector("#ed-kind");
       const sync = () => {
         const k = kind.value;
@@ -1395,8 +1434,8 @@
             port: parseInt(ov.querySelector("#ed-port").value, 10) || 0, items: [], mode: "menu",
           });
         }
-        if (isNew) state.cfg.apps.push(Object.assign({ id: uniqueId(name), icon: "", pinned: false, gameId: "", order: 0, batch: "" }, data));
-        else Object.assign(entry, data);
+        if (isNew) state.cfg.apps.push(Object.assign(entry_({ id: uniqueId(name), autoCat: prefill && prefill.cat === data.cat ? data.cat : "" }), data));
+        else { Object.assign(entry, data); delete state.files[entry.id]; }
         commit(); closeModal(); state.animate = false; render();
         toast(isNew ? tr(`Added ${name}`, `تمت إضافة ${name}`) : tr(`Saved ${name}`, `تم حفظ ${name}`));
       };
@@ -1407,19 +1446,7 @@
       const uninstBtn = ov.querySelector("#ed-uninst");
       if (uninstBtn) uninstBtn.onclick = () => {
         closeModal();
-        if (EL.views.uninstall && EL.views.uninstall.open) {
-          EL.views.uninstall.open({
-            appId: entry.id,
-            name: entry.name,
-            exe: entry.path,
-            publisher: entry.note || "",
-            wingetId: entry.wingetId || "",
-            aumid: entry.aumid || "",
-            kind: entry.kind || "app",
-          });
-        } else {
-          toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
-        }
+        uninstallEntry(entry);
       };
     });
   }
@@ -1428,13 +1455,13 @@
   function openAdd(prefillQuery, newOnly) {
     state.pickTarget = "add";
     const cats = catOrder();
-    const defCat = state.view.startsWith("cat:") ? state.view.slice(4) : "Other";
-    openModal(`<div class="modal" style="width:min(680px,100%)">
+    const defCat = state.view.startsWith("cat:") ? state.view.slice(4) : "";
+    openModal(`<div class="modal" style="width:min(760px,100%)">
       <header><h2>${newOnly ? te("Newly installed programs", "برامج مثبتة حديثاً") : te("Add an app", "إضافة تطبيق")}</h2><button class="x" data-close>×</button></header>
       <div class="content">
         <label class="f" style="margin-bottom:6px"><span>${newOnly ? te("INSTALLED SINCE YOU LAST LOOKED", "ثُبّتت منذ آخر مرة") : te("FROM INSTALLED PROGRAMS", "من البرامج المثبتة")}</span>
           <input class="in" id="ad-q" placeholder="${te("filter your Start Menu…", "تصفية قائمة ابدأ…")}" value="${esc(prefillQuery || "")}" autofocus></label>
-        <label class="f" style="margin:8px 0 0;max-width:300px"><span>${te("ADD TO CATEGORY", "الإضافة إلى الفئة")}</span><input class="in" id="ad-cat" list="ad-cats" value="${esc(defCat)}"></label>
+        <label class="f" style="margin:8px 0 0;max-width:300px"><span>${te("ADD TO CATEGORY", "الإضافة إلى الفئة")}</span><input class="in" id="ad-cat" list="ad-cats" value="${esc(defCat)}" placeholder="${te("chosen automatically", "تُختار تلقائياً")}"></label>
         <datalist id="ad-cats">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
         <div class="pick" id="ad-list"><div class="empty" style="padding:26px">${te("Reading your Start Menu…", "جارٍ قراءة قائمة ابدأ…")}</div></div>
       </div>
@@ -1459,16 +1486,13 @@
         box.innerHTML = rows.length ? rows.map((i, k) => {
           const added = have.has((i.path || "").toLowerCase());
           return `<div class="pickrow ${added ? "added" : ""}" data-k="${k}"><span class="pn">${esc(i.name)}</span>
-            <span class="pp">${esc(i.path)}</span>${added ? `<span class="tag">${te("added", "مضاف")}</span>` : ""}</div>`;
+            <span class="pp" title="${esc(i.file || i.path)}">${esc(i.file || te("file not found", "الملف غير موجود"))}</span>${added ? `<span class="tag">${te("added", "مضاف")}</span>` : ""}</div>`;
         }).join("") : `<div class="empty" style="padding:26px">${te("No installed program matches.", "لا يوجد برنامج مثبت مطابق.")}</div>`;
         box.onclick = (ev) => {
           const row = ev.target.closest(".pickrow"); if (!row || row.classList.contains("added")) return;
           const i = rows[+row.dataset.k];
-          state.cfg.apps.push({
-            id: uniqueId(i.name), name: i.name, cat: ov.querySelector("#ad-cat").value.trim() || "Other",
-            kind: "app", path: i.path, args: i.args || "", note: "", icon: "", pinned: false,
-            admin: false, gameId: "", port: 0, order: 0, mode: "menu", items: [], batch: "",
-          });
+          const own = ov.querySelector("#ad-cat").value.trim(), auto = i.cat || "Other";
+          state.cfg.apps.push(entry_({ id: uniqueId(i.name), name: i.name, cat: own || auto, autoCat: own ? "" : auto, path: i.path, args: i.args || "" }));
           commit(); state.animate = false; render(); draw(); toast(tr(`Added ${i.name}`, `تمت إضافة ${i.name}`));
         };
       };
@@ -1490,7 +1514,7 @@
       <header><h2>${te("Choose your games", "اختر ألعابك")}</h2><button class="x" data-close>×</button></header>
       <div class="content" style="display:flex;flex-direction:column;min-height:0;flex:1">
         <input class="in" id="gm-q" placeholder="${te("filter installed games…", "تصفية الألعاب المثبتة…")}" autofocus style="margin-bottom:12px">
-        <div id="gm-grid" class="gpick"><div class="empty">${te("Reading your Steam and Epic libraries…", "جارٍ قراءة مكتبتي Steam وEpic…")}</div></div>
+        <div id="gm-grid" class="gpick"><div class="empty">${te("Reading your Steam, Epic and GOG games…", "جارٍ قراءة ألعاب Steam وEpic وGOG…")}</div></div>
       </div>
       <footer><small class="muted" id="gm-count" style="margin-inline-end:auto">${te("Nothing selected", "لم يُحدد شيء")}</small>
         <button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn primary" id="gm-add" disabled>${te("Add to shelf", "إضافة إلى الرف")}</button></footer>
@@ -1524,11 +1548,10 @@
         let n = 0;
         for (const g of state.games) {
           if (!picked.has(g.source + ":" + g.id)) continue;
-          state.cfg.apps.push({
-            id: uniqueId(g.name), name: g.name, cat: "Games", kind: "url", path: g.launch, args: "",
-            note: g.source === "steam" ? "Steam" : "Epic Games", icon: g.exe || "", pinned: false, admin: false,
-            gameId: g.source === "steam" ? g.id : "", port: 0, order: 0, mode: "menu", items: [], batch: "",
-          });
+          state.cfg.apps.push(entry_({
+            id: uniqueId(g.name), name: g.name, cat: "Games", autoCat: "Games", kind: g.launch.includes("://") ? "url" : "app", path: g.launch,
+            note: { steam: "Steam", epic: "Epic Games", gog: "GOG" }[g.source] || "", icon: g.exe || "", gameId: g.source === "steam" ? g.id : "",
+          }));
           n++;
         }
         commit(); closeModal(); state.view = "games"; state.animate = true; render();
@@ -1623,8 +1646,8 @@
   function previewDesk() {
     const mk = (name, cls, cat, extra) => Object.assign({ file: "C:\\Users\\Alice\\Desktop\\" + name + ".lnk", name, class: cls, cat, target: "C:\\Program Files\\X\\" + name + ".exe", args: "", covered: "", public: false }, extra || {});
     return { tidyFolder: "C:\\Users\\Alice\\AppData\\Local\\Elauncher\\Shortcuts", iconsVisible: true, items: [
-      mk("AnyDesk", "app", "Network", { public: true }), mk("DaVinci Resolve", "app", "Content", { public: true }), mk("Process Hacker 2", "app", "System"),
-      mk("Harbor", "app", "Local AI"), mk("OpenCode", "app", "Local AI"), mk("OBS Studio", "app", "Content", { covered: "obs-studio" }),
+      mk("AnyDesk", "app", "Utilities", { public: true }), mk("DaVinci Resolve", "app", "Creative", { public: true }), mk("Process Hacker 2", "app", "System and drivers"),
+      mk("Harbor", "app", "AI"), mk("OpenCode", "app", "AI"), mk("OBS Studio", "app", "Creative", { covered: "obs-studio" }),
       mk("Switch to Account A  [Steam]", "switcher", "Steam accounts"), mk("Switch to Account B  [Steam]", "switcher", "Steam accounts"), mk("TcNo Account Switcher", "switcher", "Steam accounts"),
       mk("Vortex", "gametool", "Game tools"), mk("Cheat Engine", "gametool", "Game tools"),
       mk("Resident Evil 2", "game", "Games", { ext: ".url", gameId: "883710" }), mk("Watch_Dogs", "game", "Games", { ext: ".url", gameId: "243470" }),
@@ -1728,11 +1751,7 @@
   function entryFromItem(it, to, batch, used) {
     const isGameItem = it.class === "game";
     const kindNote = it.gameId ? "Steam" : /epicgames/i.test(it.url || "") ? "Epic Games" : (it.target ? base(it.target) : "");
-    return {
-      id: uniqueId(it.name, used), name: it.name, cat: it.cat || "Apps", kind: "app", path: to, args: "",
-      note: kindNote, icon: "", pinned: false, admin: false, gameId: it.gameId || "", port: 0, order: 0,
-      mode: "menu", items: [], batch, _g: isGameItem,
-    };
+    return entry_({ id: uniqueId(it.name, used), name: it.name, cat: it.cat || "Other", autoCat: it.cat || "Other", path: to, note: kindNote, gameId: it.gameId || "", batch, _g: isGameItem });
   }
 
   function applyImport(batch, results, units) {
@@ -1797,7 +1816,7 @@
     const prof = (s.profiles || []).find((p) => p.id === next);
     if (prof) {
       if (prof.theme) {
-        s.theme = Object.assign({}, s.theme || {}, prof.theme);
+        s.theme = Object.assign({}, s.theme || {}, { preset: prof.theme.preset || (s.theme || {}).preset, backdrop: prof.theme.backdrop || s.backdrop });
         if (prof.theme.backdrop) s.backdrop = prof.theme.backdrop;
         applyAccent();
       }
@@ -1872,9 +1891,10 @@
     state.cfg.apps = seedApps();
     state.cfg.seedVersion = SEED_VERSION;
     commit();
+    state.view = "home";
     state.animate = true;
     render();
-    toast(tr("Catalog reset", "تمت إعادة ضبط الفهرس"));
+    toast(tr("Catalog emptied. Scan this PC to fill it again.", "أُفرغ الفهرس. افحص هذا الجهاز لملئه من جديد."));
   }
 
   function captureHotkey(e) {
@@ -1925,7 +1945,8 @@
       ["open", isGroup ? (a.mode === "all" ? tr("Start everything", "تشغيل الكل") : tr("Open menu", "فتح القائمة")) : tr("Open", "فتح"), "Enter"],
       isRunning(a) && !isGroup ? ["focus", tr("Switch to window", "الانتقال إلى النافذة"), "Ctrl+Enter"] : null,
       !isGroup && a.kind === "app" ? ["admin", tr("Run as administrator", "تشغيل كمسؤول"), "Shift+Enter"] : null,
-      !isGroup && a.kind !== "url" ? ["loc", tr("Show in folder", "إظهار في المجلد"), ""] : null,
+      !isGroup ? ["details", tr("Details…", "التفاصيل…"), ""] : null,
+      !isGroup && a.kind !== "url" ? ["loc", tr("Open file location", "فتح موقع الملف"), ""] : null,
       a.port && isRunning(a) ? ["stop", tr(`Stop service (:${a.port})`, `إيقاف الخدمة (المنفذ ${a.port})`), ""] : null,
       "sep",
       ["pin", a.pinned ? tr("Unpin", "إلغاء التثبيت") : tr("Pin to Home & tray", "تثبيت في الرئيسية وشريط النظام"), ""],
@@ -1934,9 +1955,10 @@
       !isGroup ? ["copy", tr("Copy path", "نسخ المسار"), ""] : null,
       ["archive", a.archived ? tr("Restore from archive", "استعادة من الأرشيف") : tr("Archive", "أرشفة"), ""],
       a.kind === "app" ? ["blockUpdate", tr("Block updates", "حظر التحديثات"), ""] : null,
-      a.kind === "app" ? ["uninstall", tr("Clean Uninstall…", "إزالة شاملة…"), ""] : null,
+      ["select", state.picked.has(id) ? tr("Unselect", "إلغاء التحديد") : tr("Select", "تحديد"), "Space"],
       "sep",
-      ["remove", tr("Remove", "إزالة"), ""],
+      ["remove", tr("Remove from Elauncher", "إزالة من Elauncher"), ""],
+      a.kind === "app" ? ["uninstall", tr("Uninstall…", "إلغاء التثبيت من الجهاز…"), ""] : null,
     ].filter(Boolean);
     const ctx = $("#ctx");
     ctx.innerHTML = items.map((it) => it === "sep" ? '<div class="csep"></div>'
@@ -1956,8 +1978,10 @@
         case "stop": confirmModal(tr("Stop this service?", "إيقاف هذه الخدمة؟"), tr(`Ends whatever is listening on :${a.port} (and its child processes). It can be started again from here.`, `ينهي ما يعمل على المنفذ ${a.port} مع عملياته الفرعية، ويمكنك تشغيله مجدداً من هنا.`), tr("Stop", "إيقاف"), () => send("stopPort", { port: a.port })); break;
         case "pin": togglePin(id); break;
         case "edit": openEditor(a); break;
-        case "copy": try { navigator.clipboard.writeText(a.path); toast(tr("Path copied", "تم نسخ المسار")); } catch (_) { toast(tr("Couldn't copy", "تعذّر النسخ"), true); } break;
+        case "copy": state.copyFor = id; delete state.files[id]; if (PREVIEW) EL.care.copy(a.path); else send("fileInfo", { id }); break;
         case "remove": removeEntry(id); break;
+        case "details": EL.care.openDetails(id); break;
+        case "select": EL.selection.click({ target: document.body, ctrlKey: true }, { dataset: { id } }); break;
         case "recents": PREVIEW ? toast("Preview — would list recent files") : send("recents", { id }); break;
         case "archive": archiveEntry(id, !a.archived); break;
         case "blockUpdate": {
@@ -1970,21 +1994,7 @@
           }
           break;
         }
-        case "uninstall":
-          if (EL.views.uninstall && EL.views.uninstall.open) {
-            EL.views.uninstall.open({
-              appId: a.id,
-              name: a.name,
-              exe: a.path,
-              publisher: a.note || "",
-              wingetId: a.wingetId || "",
-              aumid: a.aumid || "",
-              kind: a.kind || "app",
-            });
-          } else {
-            toast(tr("Clean Uninstall is unavailable.", "أداة الإزالة الشاملة غير متاحة."), true);
-          }
-          break;
+        case "uninstall": uninstallEntry(a); break;
       }
     };
   }
@@ -2062,11 +2072,68 @@
       applyAccent(); commit(); state.animate = false; render();
     };
   }
-  function hideCtx() { const c = $("#ctx"); c.hidden = true; c.innerHTML = ""; }
+  function hideCtx() { const c = $("#ctx"); c.hidden = true; c.innerHTML = ""; c.onclick = null; }
+
+  // items: { label, keys, checked, danger, dot, run }, null for a line. Arrow keys work in every menu, see menuKey().
+  function showMenu(x, y, items) {
+    const list = items.filter((i, n) => i !== undefined && !(i === null && n === 0));
+    const ctx = $("#ctx");
+    ctx.innerHTML = list.map((i, n) => i === null ? '<div class="csep" role="separator"></div>'
+      : `<div class="ci ${i.danger ? "dangerous" : ""}" role="${i.checked === undefined ? "menuitem" : "menuitemradio"}" ${i.checked === undefined ? "" : `aria-checked="${i.checked}"`} data-n="${n}" style="${i.dot || ""}">${i.dot !== undefined ? '<span class="cdot"></span>' : ""}${i.checked === undefined ? "" : `<span class="cchk">${i.checked ? "✓" : ""}</span>`}${esc(i.label)}${i.keys ? `<kbd>${esc(i.keys)}</kbd>` : ""}</div>`).join("");
+    positionCtx(ctx, x, y);
+    ctx.onclick = (ev) => {
+      const c = ev.target.closest(".ci"); if (!c) return;
+      const i = list[+c.dataset.n];
+      hideCtx(); i.run();
+    };
+  }
+
+  function menuKey(e) {
+    const rows = [...document.querySelectorAll("#ctx .ci")], at = rows.findIndex((r) => r.classList.contains("kf"));
+    const go = (n) => { rows.forEach((r) => r.classList.remove("kf")); rows[n].classList.add("kf"); rows[n].scrollIntoView({ block: "nearest" }); };
+    if (e.key === "ArrowDown") go((at + 1) % rows.length);
+    else if (e.key === "ArrowUp") go((at <= 0 ? rows.length : at) - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(rows.length - 1);
+    else if ((e.key === "Enter" || e.key === " ") && at >= 0) rows[at].click();
+    else if (e.key === "Escape" || e.key === "Tab") hideCtx();
+    else return false;
+    return true;
+  }
+
+  function askText(title, label, ok, done, value) {
+    openModal(`<div class="modal" style="width:min(400px,100%)">
+      <header><h2>${esc(title)}</h2><button class="x" data-close>×</button></header>
+      <div class="content"><label class="f"><span>${esc(label)}</span><input class="in" id="at-in" value="${esc(value || "")}" autofocus></label></div>
+      <footer><button class="btn" data-close>${te("Cancel", "إلغاء")}</button><button class="btn primary" id="at-ok">${esc(ok)}</button></footer></div>`, (ov) => {
+      const inp = ov.querySelector("#at-in"), go = () => { const v = inp.value.trim(); if (!v) return inp.focus(); closeModal(); done(v); };
+      ov.querySelector("#at-ok").onclick = go;
+      inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } };
+    });
+  }
+
+  // ───────────────────────────── window and quitting ─────────────────────────────
+  const setWindow = (mode) => { if (PREVIEW) { handlers.windowMode({ mode: mode === "toggle-full" && state.winMode !== "fullscreen" ? "fullscreen" : mode === "toggle-max" && state.winMode !== "maximized" ? "maximized" : "normal" }); } else send("windowMode", { mode }); };
+  function quit(sure) { flush(); if (PREVIEW) toast("Preview: would quit"); else send("quit", { sure: !!sure }); }
+
+  function windowMenu(x, y) {
+    const s = state.cfg.settings, close = (id, en, ar) => ({ label: tr(en, ar), checked: s.closeAction === id, run: () => { s.closeAction = id; commit(); applyDirection(); toast(tr("The close button does this from now on.", "سيفعل زر الإغلاق هذا من الآن.")); } });
+    showMenu(x, y, [
+      { label: state.winMode === "fullscreen" ? tr("Leave full screen", "الخروج من ملء الشاشة") : tr("Full screen", "ملء الشاشة"), keys: fmtHotkey(keyFor("app:fullscreen", "F11")), run: () => setWindow("toggle-full") },
+      { label: state.winMode === "maximized" ? tr("Restore size", "استعادة الحجم") : tr("Maximize", "تكبير"), run: () => setWindow("toggle-max") },
+      { label: tr("Minimize", "تصغير"), run: () => { flush(); send("minimize"); } }, null,
+      { label: tr("Settings", "الإعدادات"), keys: fmtHotkey(keyFor("app:settings", "Ctrl+Comma")), run: () => openSettings() }, null,
+      close("tray", "Close button hides in the tray", "زر الإغلاق يخفي في شريط النظام"),
+      close("minimize", "Close button minimizes to the taskbar", "زر الإغلاق يصغّر إلى شريط المهام"),
+      close("quit", "Close button quits", "زر الإغلاق ينهي البرنامج"),
+      close("ask", "Close button asks", "زر الإغلاق يسأل"), null,
+      { label: tr("Quit Elauncher", "إنهاء Elauncher"), keys: fmtHotkey(keyFor("app:quit", "Ctrl+KeyQ")), danger: true, run: () => quit() },
+    ]);
+  }
 
   // ───────────────────────────── keyboard ─────────────────────────────
   function spatial(dir) {
-    if ((state.view === "services" || state.view === "scanner" || state.view === "updates" || state.view === "ai" || state.view === "organize") && !state.q) return;
+    if ((state.view === "services" || state.view === "scanner" || state.view === "updates" || state.view === "ai" || state.view === "organize" || state.view === "missing") && !state.q) return;
     const cards = Array.from(document.querySelectorAll("#main .card, #main .poster"));
     if (!cards.length) return;
     if (state.sel < 0) { state.sel = 0; return updateSelection(true); }
@@ -2097,9 +2164,13 @@
     return mods.concat(e.code).join("+");
   }
 
-  function matchesKeyAction(e, actionId, fallbackChord) {
+  function keyFor(actionId, fallbackChord) {
     const km = (state.cfg && state.cfg.settings && state.cfg.settings.keymap) || {};
-    const bound = km[actionId] !== undefined ? km[actionId] : fallbackChord;
+    return km[actionId] !== undefined ? km[actionId] : fallbackChord;
+  }
+
+  function matchesKeyAction(e, actionId, fallbackChord) {
+    const bound = keyFor(actionId, fallbackChord);
     if (!bound) return false;
     const norm = EL.views.settings ? EL.views.settings.normalizeChord : (x) => x;
     return norm(eventToChord(e)) === norm(bound);
@@ -2107,11 +2178,13 @@
 
   function onKey(e) {
     if (state.capturing) return captureHotkey(e);
+    if (matchesKeyAction(e, "app:quit", "Ctrl+KeyQ")) { e.preventDefault(); return quit(); }
+    if (matchesKeyAction(e, "app:fullscreen", "F11")) { e.preventDefault(); return setWindow("toggle-full"); }
+    if (!$("#ctx").hidden && menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (EL.views.wizard && EL.views.wizard.isActive()) return;
     if (state.modal && state._ovKey && state._ovKey(e)) { e.preventDefault(); e.stopPropagation(); return; }
     const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement && document.activeElement.tagName);
 
-    if (!$("#ctx").hidden && e.key === "Escape") { e.preventDefault(); return hideCtx(); }
     if (state.modal) { if (e.key === "Escape") { e.preventDefault(); closeModal(); } return; }
 
     const ctrl = e.ctrlKey || e.metaKey;
@@ -2127,18 +2200,44 @@
       return;
     }
 
+    const inText = typing && (document.activeElement.id !== "search" || state.q !== "");
+    const used = EL.selection.key(e, inText);
+    if (used === "native") return;
+    if (used) { e.preventDefault(); return; }
+    // A focused button is pressed by Enter and Space, not the card that happens to be marked.
+    const button = document.activeElement && document.activeElement.closest("#main button, #tools button, #rail button, #status button, #main a, #main summary");
+    if (button && (e.key === "Enter" || e.key === " ")) return;
+
     if (e.key === "Escape") {
       e.preventDefault();
       if (state.q) { state.q = ""; $("#search").value = ""; state.sel = -1; return render(); }
       if (state.sel >= 0) { state.sel = -1; return updateSelection(false); }
+      if (state.winMode === "fullscreen") return setWindow("leave-full");
+      flush();
       return send("hide");
+    }
+    const marked = state.items[state.sel];
+    if (marked && (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
+      e.preventDefault();
+      const r = document.getElementById("opt-" + state.sel).getBoundingClientRect();
+      state.ownMenu = Date.now();
+      return showCtx(r.left + 24, r.top + 24, marked);
+    }
+    // Shift and an arrow key take the next entry into the selection.
+    if (e.shiftKey && !inText && marked && byId(marked) && /^Arrow/.test(e.key)) {
+      e.preventDefault();
+      if (!state.picked.has(state.anchor)) state.anchor = marked;
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") spatial(e.key === "ArrowUp" ? "up" : "down");
+      else { state.sel = Math.max(0, Math.min(state.items.length - 1, state.sel + ((e.key === "ArrowRight") === !isAr() ? 1 : -1))); updateSelection(true); }
+      return EL.selection.range(state.items[state.sel]);
     }
     if (e.key === "ArrowDown") { e.preventDefault(); return spatial("down"); }
     if (e.key === "ArrowUp") { e.preventDefault(); return spatial("up"); }
-    if (e.key === "ArrowRight" && (!typing || $("#search").selectionStart === $("#search").value.length)) {
+    const ahead = isAr() ? "ArrowLeft" : "ArrowRight", back = isAr() ? "ArrowRight" : "ArrowLeft";
+    if (e.key === ahead && (!typing || $("#search").selectionStart === $("#search").value.length)) {
       e.preventDefault(); if (state.items.length) { state.sel = Math.min(state.sel + 1, state.items.length - 1); updateSelection(true); } return;
     }
-    if (e.key === "ArrowLeft" && (!typing || $("#search").selectionStart === 0)) {
+    if (e.key === back && (!typing || $("#search").selectionStart === 0)) {
       if (state.sel > 0) { e.preventDefault(); state.sel--; updateSelection(true); } return;
     }
     if (e.key === "Enter") {
@@ -2236,14 +2335,27 @@
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("contextmenu", (e) => {
       e.preventDefault();
+      if (Date.now() - (state.ownMenu || 0) < 300) return;            // opened by the menu key a moment ago
       const c = e.target.closest(".card, .poster");
+      if (c && state.picked.size > 1 && state.picked.has(c.dataset.id)) return EL.selection.contextMenu(e.clientX, e.clientY);
       if (c) { state.sel = +c.dataset.i; updateSelection(false); showCtx(e.clientX, e.clientY, c.dataset.id); }
+      else if (e.target.closest("#top") && !e.target.closest("input")) windowMenu(e.clientX, e.clientY);
       else hideCtx();
     });
+    // The title area moves the window once the mouse really moves, so that a double-click stays a double-click.
+    let grip = null;
+    const inTitle = (e) => e.target.closest("#top") && !e.target.closest("input,button,label");
     document.addEventListener("mousedown", (e) => {
       if (!e.target.closest("#ctx")) hideCtx();
-      if (e.button === 0 && e.target.closest("#top") && !e.target.closest("input,button,label")) send("drag");
+      grip = e.button === 0 && inTitle(e) ? { x: e.screenX, y: e.screenY } : null;
     });
+    document.addEventListener("mousemove", (e) => {
+      if (!grip || !(e.buttons & 1) || Math.abs(e.screenX - grip.x) + Math.abs(e.screenY - grip.y) < 5) return;
+      grip = null;
+      send("drag");
+    });
+    document.addEventListener("mouseup", () => { grip = null; });
+    document.addEventListener("dblclick", (e) => { if (inTitle(e)) setWindow("toggle-max"); });
     window.addEventListener("blur", hideCtx);
     // broken icon / cover → fall back to the letter tile
     document.addEventListener("error", (e) => {
@@ -2281,7 +2393,12 @@
       if (act && act.dataset.act === "addQuery") return openAdd(state.q);
       if (act && act.dataset.act === "addGames") return openAddGames();
       if (act && act.dataset.act === "import") return openImport();
-      if (card && card.dataset.id) launch(card.dataset.id, { admin: e.shiftKey, focus: e.ctrlKey });
+      if (act && act.dataset.act === "scan") return setView("scanner");
+      if (act && act.dataset.act === "noticeOk") { state.cfg.notice = null; send("noticeSeen"); return render(); }
+      if (act && act.dataset.act === "noticeUndo") { state.cfg.notice.removed = []; if (!PREVIEW) send("undoUpgrade"); return render(); }
+      if (!card || !card.dataset.id) return;
+      if (byId(card.dataset.id) && EL.selection.click(e, card)) return;
+      launch(card.dataset.id);
     });
     $("#main").addEventListener("mousemove", (e) => {
       const c = e.target.closest(".card, .poster");
@@ -2339,6 +2456,7 @@
 
     $("#search").addEventListener("input", (e) => {
       state.q = e.target.value;
+      state.picked.clear();
       const t = state.q.trim();
       state.sel = t && !t.startsWith("?") && !t.startsWith("+") ? 0 : -1;
       if (state.ask && askText(t) !== state.ask.q) state.ask = null;
@@ -2351,14 +2469,7 @@
     if (wuChip) wuChip.addEventListener("click", () => { if (EL.views.wushield) EL.views.wushield.openModal(); });
     const appUpdChip = $("#appUpdChip");
     if (appUpdChip) appUpdChip.addEventListener("click", () => {
-      const u = state.update;
-      if (!u || !u.available) { openSettings("updates"); return; }
-      confirmModal(
-        tr(`Install Elauncher v${u.latest}?`, `تثبيت Elauncher v${u.latest}؟`),
-        tr("Downloads the verified installer from the release feed, closes Elauncher briefly to swap files, and relaunches in the tray.", "يقوم بتنزيل المثبّت الموثّق، وإغلاق المشغّل مؤقتاً للتحديث ثم إعادة فتحه."),
-        tr(`Install v${u.latest}`, `تثبيت v${u.latest}`),
-        () => send("installUpdate")
-      );
+      if (state.update && state.update.available) EL.care.openUpdate(); else openSettings("updates");
     });
     const pkgUpdChip = $("#pkgUpdChip");
     if (pkgUpdChip) pkgUpdChip.addEventListener("click", () => setView("updates"));
@@ -2375,32 +2486,21 @@
     $("#btnCompact").onclick = () => toggleCompact();
     $("#btnKeep").onclick = () => { state.keepOpen = !state.keepOpen; send("keepOpen", { on: state.keepOpen }); renderStatus(); toast(state.keepOpen ? tr("Staying open until you hide it", "ستبقى النافذة مفتوحة حتى تخفيها") : tr("Will hide when you click away", "ستختفي النافذة عند النقر خارجها")); };
     $("#btnDesk").onclick = () => { if (PREVIEW) { state.iconsVisible = !state.iconsVisible; renderStatus(); } else send("toggleDesktopIcons"); };
-    $("#btnMin").onclick = () => send("minimize");
-    $("#btnClose").onclick = (e) => send("closeRequest", e && e.shiftKey ? { action: "ask" } : {});
-    $("#brand").ondblclick = () => toggleCompact();
+    $("#btnMenu").onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); windowMenu(r.left, r.bottom + 4); };
+    $("#btnFull").onclick = () => setWindow("toggle-full");
+    $("#btnMax").onclick = () => setWindow("toggle-max");
+    $("#btnMin").onclick = () => { flush(); send("minimize"); };
+    $("#btnClose").onclick = (e) => { flush(); send("closeRequest", e && e.shiftKey ? { action: "ask" } : {}); };
     bindDrag();
+    EL.selection.bind();
   }
 
   // ───────────────────────────── host messages ─────────────────────────────
-  function seedApps(minSince) {
-    const seen = new Set(state.cfg.apps.map((a) => a.id));
-    const have = new Set(state.cfg.apps.map((a) => a.name.toLowerCase()));
-    const out = [];
-    for (const d of DEFAULT_APPS) {
-      if (minSince != null && !((d.since || 1) > minSince)) continue;
-      if (minSince != null && have.has(d.name.toLowerCase())) continue;
-      let id = slug(d.name), n = 2; const b = id;
-      while (seen.has(id)) id = b + "-" + n++;
-      seen.add(id);
-      out.push({
-        id, name: d.name, cat: d.cat, kind: d.kind || "app", path: d.path || "", args: d.args || "", note: d.note || "",
-        icon: "", pinned: !!d.pinned, admin: false, gameId: "", port: d.port || 0, order: 0,
-        mode: d.mode || "menu", items: (d.items || []).map((x) => Object.assign({ kind: "app", path: "", args: "", admin: false }, x)), batch: "",
-        gpuHeavy: false, archived: false, added: Date.now(),
-      });
-    }
-    return out;
-  }
+  const entry_ = (x) => Object.assign({ id: "", name: "", cat: "Other", autoCat: "", kind: "app", path: "", args: "", note: "", icon: "", pinned: false,
+    admin: false, gameId: "", port: 0, order: 0, mode: "menu", items: [], batch: "", gpuHeavy: false, archived: false, added: Date.now() }, x);
+
+  // What every PC has. The host looked the folders up, because Windows lets people move them.
+  const seedApps = () => (state.starter || []).map((x) => entry_(x));
 
   function normalizeCfg(c) {
     c = c || {};
@@ -2416,23 +2516,13 @@
     return c;
   }
 
-  function upgradeSeeds() {
+  function firstRun() {
     const c = state.cfg;
-    if (c.apps.length === 0) {
-      c.apps = seedApps(); c.seedVersion = SEED_VERSION;
-      for (const a of c.apps) if (GPU_HEAVY.includes(a.name)) a.gpuHeavy = true;
-      c.settings.profiles = seedProfiles();
-      commit(); return;
-    }
     if (c.seedVersion >= SEED_VERSION) return;
-    const fresh = seedApps(c.seedVersion);
-    c.apps.push(...fresh);
-    for (const a of c.apps) if (!a.port && PORT_PATCH[a.name]) a.port = PORT_PATCH[a.name];
-    for (const a of c.apps) if (GPU_HEAVY.includes(a.name)) a.gpuHeavy = true;
+    if (!c.seedVersion && !c.apps.length) c.apps = seedApps();
     if (!(c.settings.profiles || []).length) c.settings.profiles = seedProfiles();
     c.seedVersion = SEED_VERSION;
     commit();
-    if (fresh.length) setTimeout(() => toast(tr(`New in your catalog: ${fresh.length} folders & workspaces`, `أُضيف إلى الفهرس: ${cnt(fresh.length, "entry")}`)), 900);
   }
 
   const handlers = {
@@ -2461,6 +2551,9 @@
       state.cfg = normalizeCfg(d.config);
       state.ownerPins = Object.fromEntries(state.cfg.apps.map(a => [a.id, !!a.pinned]));
       state.exists = d.exists || {};
+      state.offline = new Set(d.offline || []);
+      state.starter = d.starter || [];
+      state.winMode = d.windowMode || "normal";
       state.running = new Set(d.running || []);
       state.hotkeyStatus = d.hotkeyStatus || "off";
       state.version = d.version || "";
@@ -2479,7 +2572,7 @@
       if (d.askProviders) state.askProviders = d.askProviders;
       if (d.captureFolder) state.captureFolder = d.captureFolder;
       if (d.update) state.update = d.update;
-      upgradeSeeds();
+      firstRun();
       if (!PREVIEW) {
         send("sysActions");
         if (state.hasPacks) mod("services", "status", {});
@@ -2507,6 +2600,7 @@
         state.ownerPins = Object.fromEntries(incoming.apps.map(a => [a.id, !!a.pinned]));
       }
       if (d.exists) state.exists = d.exists;
+      if (d.offline) state.offline = new Set(d.offline);
       if (d.icons) state.icons = d.icons;
       if (d.covers) state.covers = d.covers;
       if (d.stats) state.stats = d.stats;
@@ -2525,6 +2619,7 @@
       const a = byId(d.id); if (a && a.kind !== "group") { state.exists[a.id] = false; renderRail(); renderStatus(); }
     },
     picked(d) {
+      if (String(state.pickTarget).startsWith("relink:")) { const id = state.pickTarget.slice(7); state.pickTarget = null; return EL.care.relink(id, d); }
       if (state.pickTarget === "add") { closeModal(); openEditor(null, { name: d.name, path: d.path, args: d.args, kind: d.kind }); return; }
       const ov = $("#overlay");
       const set = (id, v, onlyIfEmpty) => { const el = ov.querySelector(id); if (el && (!onlyIfEmpty || !el.value)) el.value = v; };
@@ -2587,35 +2682,32 @@
       if (n) { commit(); state.animate = false; render(); toast(tr(`Tidied ${n} new desktop shortcut${n > 1 ? "s" : ""} into Inbox`, `تم نقل ${cnt(n, "shortcut", true)} من سطح المكتب إلى الوارد`)); }
     },
     dropped(list) {
-      const cat = state.view.startsWith("cat:") ? state.view.slice(4) : "Other";
-      let n = 0;
+      const own = state.view.startsWith("cat:") ? state.view.slice(4) : "";
+      let n = 0, cat = own;
       for (const f of list || []) {
-        state.cfg.apps.push({
-          id: uniqueId(f.name), name: f.name, cat, kind: f.kind || "app", path: f.path, args: f.args || "", note: "",
-          icon: "", pinned: false, admin: false, gameId: "", port: 0, order: 0, mode: "menu", items: [], batch: "",
-        });
+        const auto = f.kind === "folder" ? "Folders" : f.cat || "Other";
+        cat = own || auto;
+        state.cfg.apps.push(entry_({ id: uniqueId(f.name), name: f.name, cat, autoCat: own ? "" : auto, kind: f.kind || "app", path: f.path, args: f.args || "" }));
         n++;
       }
       if (n) { commit(); state.animate = false; render(); toast(tr(`Added ${n} item${n > 1 ? "s" : ""} to ${cat}`, `تمت إضافة ${cnt(n, "entry", true)} إلى ${loc(cat)}`)); }
     },
     updateStatus(d) {
+      const was = state.update || {};
       state.update = d;
-      const line = document.querySelector("#up-status");
-      if (line) {
-        line.textContent = !d ? tr("Not checked yet this session.", "لم يتم الفحص بعد في هذه الجلسة.")
-          : d.error ? tr("Check failed: ", "فشل الفحص: ") + d.error
-          : d.available ? tr(`v${d.latest} is available`, `يتوفر الإصدار ${d.latest}`)
-          : tr(`Up to date (${d.checkedAt || ""})`, `محدّث (${d.checkedAt || ""})`);
-      }
-      const btn = document.querySelector("#up-install");
-      if (btn) { btn.hidden = !d.available; btn.textContent = tr("Install ", "تثبيت ") + d.latest; }
+      EL.care.updateChanged(d);
       renderChips();
-      if (d.available && !d.manual) {
-        toast(tr(`Elauncher v${d.latest} is ready`, `يتوفر الإصدار v${d.latest}`), false, { label: tr("Install", "تثبيت"), fn: () => send("installUpdate") });
-      } else if (d.manual) {
-        if (d.error) toast(tr("Update check failed: ", "فشل فحص التحديثات: ") + d.error, true);
-        else if (!d.available) toast(tr(`You're on the latest version (${d.current})`, `لديك أحدث إصدار (${d.current})`));
-      }
+      if (d.state === "ready" && was.state !== "ready" && !document.querySelector("[data-upd-body]")) {
+        toast(tr(`Elauncher ${d.latest} is ready`, `Elauncher ${d.latest} جاهز`), false, { label: tr("What’s new", "ما الجديد"), fn: () => EL.care.openUpdate() });
+      } else if (d.manual && (d.state === "error" || d.state === "current")) toast(EL.care.updateLine(d), d.state === "error");
+    },
+    windowMode(d) { state.winMode = d.mode; applyDirection(); },
+    fileInfo(d) {
+      EL.care.fileInfo(d);
+      if (state.copyFor !== d.id) return;
+      state.copyFor = null;
+      const a = byId(d.id);
+      EL.care.copy(d.file || (a && a.path) || "");
     },
     toast(d) { toast(d.text, d.kind === "err"); },
     hotkeyStatus(d) {
@@ -2634,6 +2726,7 @@
       hideCtx();
       if (state.modal) closeModal();
       state.q = ""; $("#search").value = ""; state.sel = -1; state.view = "home"; state.animate = true;
+      state.picked.clear();
       fxHidden();
       render();
     },
@@ -2798,8 +2891,9 @@
       const u = state.update;
       if (u && u.available && u.latest) {
         appChip.hidden = false;
-        appChip.textContent = tr(`Update v${u.latest}`, `تحديث v${u.latest}`);
-        appChip.title = (u.notes ? u.notes + "\n\n" : tr(`Elauncher v${u.latest} available — `, `يتوفر Elauncher v${u.latest} — `)) + tr("click to install", "انقر للتثبيت");
+        appChip.textContent = u.state === "ready" ? tr("Restart to update", "إعادة التشغيل للتحديث")
+          : u.state === "downloading" ? tr(`Update ${Math.max(0, u.percent)}%`, `تحديث ${Math.max(0, u.percent)}%`) : tr(`Update ${u.latest}`, `تحديث ${u.latest}`);
+        appChip.title = EL.care.updateLine(u);
       } else {
         appChip.hidden = true;
         appChip.textContent = "";
@@ -2810,8 +2904,8 @@
       const n = EL.views.updates ? EL.views.updates.pendingCount() : 0;
       if (n > 0) {
         pkgChip.hidden = false;
-        pkgChip.textContent = tr(`${n} pkg update${n === 1 ? "" : "s"}`, `تحديثات الحزم: ${n}`);
-        pkgChip.title = tr("Click to review available package updates", "انقر لمراجعة تحديثات الحزم المتوفرة");
+        pkgChip.textContent = tr(`${n} app update${n === 1 ? "" : "s"}`, `تحديثات التطبيقات: ${n}`);
+        pkgChip.title = tr("Updates for your programs. Click to review them.", "تحديثات لبرامجك. انقر لمراجعتها.");
       } else {
         pkgChip.hidden = true;
         pkgChip.textContent = "";
@@ -2960,7 +3054,7 @@
     ];
     let curKind = prefill.kind || "bug";
     const s = (state.cfg && state.cfg.settings) || {};
-    const sysLine = `Elauncher v${state.version || "2.1.1"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
+    const sysLine = `Elauncher v${state.version || "2.2.0"} · ${state.systemInfo || "Windows x64"} · lang: ${s.language || "en"}`;
 
     openModal(`<div class="modal" id="fb-modal" style="width:min(580px,100%)">
       <header>
@@ -3073,11 +3167,10 @@
 
   function seedProfiles() {
     const find = (...names) => names.map((n) => state.cfg.apps.find((a) => a.name.toLowerCase() === n.toLowerCase())).filter(Boolean).map((a) => a.id);
-    const aiStack = state.cfg.apps.find((a) => a.kind === "group" && a.name === "AI stack");
     return [
-      { id: "study", name: "Study", pins: find("Obsidian", "Documents", "Downloads"), hideCats: ["Games", "Game tools"], start: "", powerPlan: "", desktopIcons: "" },
-      { id: "gaming", name: "Gaming", pins: find("Steam", "Discord"), hideCats: ["Productivity", "Dev"], start: "", powerPlan: "", desktopIcons: "" },
-      { id: "work", name: "Work", pins: find("VS Code", "Obsidian", "Ollama"), hideCats: ["Games", "Game tools"], start: aiStack ? aiStack.id : "", powerPlan: "", desktopIcons: "" },
+      { id: "study", name: "Study", pins: find("Documents", "Downloads"), hideCats: ["Games", "Game tools"], start: "", powerPlan: "", desktopIcons: "" },
+      { id: "gaming", name: "Gaming", pins: [], hideCats: ["Office and notes", "Development"], start: "", powerPlan: "", desktopIcons: "" },
+      { id: "work", name: "Work", pins: [], hideCats: ["Games", "Game tools"], start: "", powerPlan: "", desktopIcons: "" },
     ];
   }
 
@@ -3156,31 +3249,45 @@
         if (state.spot) renderMain();
       },
       askCloseAction() {
-        openModal(`<div class="modal" style="width:min(450px,100%)">
-          <header><h2>${esc(tr("Close window", "إغلاق النافذة"))}</h2><button type="button" class="x" data-close>×</button></header>
+        const asks = state.cfg.settings.closeAction === "ask";   // then a remembered answer would silently end the asking
+        openModal(`<div class="modal" id="close-ask" style="width:min(480px,100%)">
+          <header><h2>${te("Close Elauncher", "إغلاق Elauncher")}</h2><button type="button" class="x" data-close>×</button></header>
           <div class="content">
-            <p style="margin-top:0">${esc(tr("Minimize into the system tray (background apps), minimize to taskbar, or exit completely?", "تصغير إلى شريط التطبيقات الخلفية (الدرج)، أو لشريط المهام، أو إنهاء التطبيق تماماً؟"))}</p>
-            <label class="chk" style="margin-top:8px"><input type="checkbox" id="cl-rem"> ${esc(tr("Remember my choice in Settings", "تذكر خياري في الإعدادات"))}</label>
+            <div class="choices">
+              <button type="button" class="choice" data-cl="tray" autofocus><b>${te("Hide in the tray", "الإخفاء في شريط النظام")}</b><small>${te("Keeps running. The hotkey opens it at once.", "يبقى يعمل، ويفتحه الاختصار فوراً.")}</small></button>
+              <button type="button" class="choice" data-cl="minimize"><b>${te("Minimize to the taskbar", "التصغير إلى شريط المهام")}</b></button>
+              <button type="button" class="choice" data-cl="quit"><b>${te("Quit", "الإنهاء")}</b><small>${te("Ends it completely.", "ينهيه بالكامل.")}</small></button>
+            </div>
+            <label class="chk" style="margin-top:14px"><input type="checkbox" id="cl-rem" ${asks ? "" : "checked"}> ${te("Do this whenever I close the window", "افعل هذا كلما أغلقت النافذة")}</label>
           </div>
-          <footer>
-            <button type="button" class="btn primary" id="cl-tray">${esc(tr("Minimize to tray", "تصغير للدرج"))}</button>
-            <button type="button" class="btn" id="cl-min">${esc(tr("Minimize to taskbar", "تصغير لشريط المهام"))}</button>
-            <span class="spacer"></span>
-            <button type="button" class="btn danger" id="cl-quit">${esc(tr("Exit app", "إنهاء التطبيق"))}</button>
-          </footer>
         </div>`, (ov) => {
-          const saveChoice = (act) => {
-            const rem = ov.querySelector("#cl-rem");
-            if (rem && rem.checked) { state.cfg.settings.closeAction = act; commit(); }
-          };
-          ov.querySelector("#cl-min").onclick = () => { saveChoice("minimize"); closeModal(); send("minimize"); };
-          ov.querySelector("#cl-tray").onclick = () => { saveChoice("tray"); closeModal(); send("hide"); };
-          ov.querySelector("#cl-quit").onclick = () => { saveChoice("quit"); closeModal(); send("quit"); };
+          ov.querySelectorAll("[data-cl]").forEach((b) => {
+            b.onclick = () => {
+              const act = b.dataset.cl;
+              if (ov.querySelector("#cl-rem").checked) { state.cfg.settings.closeAction = act; commit(); }
+              closeModal();
+              if (act === "quit") return quit();
+              flush();
+              send(act === "tray" ? "hide" : "minimize");
+            };
+          });
+        });
+      },
+      askQuit() {
+        openModal(`<div class="modal" id="quit-ask" style="width:min(500px,100%)">
+          <header><h2>${te("Programs are being updated", "يجري تحديث البرامج")}</h2><button type="button" class="x" data-close>×</button></header>
+          <div class="content"><p style="margin:0">${te("If Elauncher quits now, the program that is being installed at this moment may be left half finished.", "إن أُنهي Elauncher الآن فقد يبقى البرنامج الذي يُثبَّت في هذه اللحظة غير مكتمل.")}</p></div>
+          <footer><button type="button" class="btn danger" id="qa-now">${te("Quit now", "الإنهاء الآن")}</button><span class="spacer"></span><button type="button" class="btn" data-close>${te("Keep working", "متابعة العمل")}</button><button type="button" class="btn primary" id="qa-then" autofocus>${te("Quit when it is done", "الإنهاء عند الاكتمال")}</button></footer>
+        </div>`, (ov) => {
+          ov.querySelector("#qa-now").onclick = () => { closeModal(); quit(true); };
+          ov.querySelector("#qa-then").onclick = () => { closeModal(); send("quitWhenUpdated", { on: true }); toast(tr("Elauncher quits when the updates are done.", "سينتهي Elauncher عند اكتمال التحديثات.")); };
         });
       },
       packConsent(info) { if (EL.views.services) EL.views.services.openConsent(info); },
       "mod:services"(d) { if (EL.views.services) EL.views.services.onMessage(d); },
       "mod:scanner"(d) {
+        const r = d && d.data ? d.data : d;
+        if (r && r.event === "foundAgain") return EL.care.foundAgain(r);
         if (EL.views.scanner) EL.views.scanner.onMessage(d);
         if (EL.views.uninstall) EL.views.uninstall.onMessage(d);
         if (EL.views.wizard) EL.views.wizard.onScannerExtraMessage(d);
@@ -3287,6 +3394,7 @@
     PREVIEW, state, send, mod, $, esc, toast, openModal, closeModal, confirmModal, render,
     applyAccent, fmtHotkey, commit, normalizeCfg, openImport, undoImport, activateProfile, resetCatalog, openSettings,
     openFeedback, openRepoUrl, starRepo, GITHUB_REPO_URL, GITHUB_ISSUES_URL, GITHUB_RELEASES_URL,
+    byId, tr, launch, flush, appName, isMissing, isOffline, renderStatus, showMenu, askText, openEditor, uninstallEntry,
     catOrder, catStyle, defaultRail, ensureRail, RAIL_OPTIONAL_TABS, moveCategory, renameCategory, openRenameCategory,
     toggleRailCategory, resetRail,
   });
@@ -3299,18 +3407,18 @@
       send("ready");
       return;
     }
-    const apps = seedApps();
+    const apps = PREVIEW_APPS.map((x) => entry_(Object.assign({ id: slug(x.name), autoCat: x.cat, path: "C:\\Program Files\\" + x.name + "\\" + slug(x.name) + ".exe" }, x)));
     handlers.init({
       config: { settings: defaultSettings(), apps, seedVersion: SEED_VERSION, usage: {
-        obsidian: { count: 14, last: Date.now() - 3600e3 }, "vs-code": { count: 9, last: Date.now() - 86400e3 },
+        obsidian: { count: 14, last: Date.now() - 3600e3 }, "visual-studio-code": { count: 9, last: Date.now() - 86400e3 },
         comfyui: { count: 3, last: Date.now() - 2 * 3600e3 } } },
-      exists: { "lm-studio": false },
-      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.1.1", configDir: "%APPDATA%\\Elauncher",
+      exists: { gimp: false },
+      running: ["obsidian", "ollama", "comfyui"], hotkeyStatus: "ok", version: "2.2.0", configDir: "%APPDATA%\\Elauncher",
       brandName: "Elauncher", brandWordmark: "", editionActive: false, hasPacks: false,
     });
     $("#search").focus();
 
-    handlers.updateStatus({ current: "2.1.1", latest: "2.1.1", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
+    handlers.updateStatus({ state: "current", current: "2.2.0", latest: "", available: false, manual: false, checkedAt: "2026-12-22 21:00", feed: "(local feed)" });
     fxPreview();
     // preview-only switches for design review:
     //   ?view=all|games|cat:X &list=1 &compact=1 &q=ob &accent=cyan &open=settings|add|edit|ctx|import|games|group|banner
@@ -3319,7 +3427,7 @@
     if (!(s.layouts || []).length) {
       s.layouts = [
         { id: "coding-split", name: "Coding split", items: [
-          { ref: "vs-code", placement: { monitor: 0, x: 0, y: 0, w: 0.5, h: 1, maximize: false } },
+          { ref: "visual-studio-code", placement: { monitor: 0, x: 0, y: 0, w: 0.5, h: 1, maximize: false } },
           { ref: "obsidian", placement: { monitor: 0, x: 0.5, y: 0, w: 0.5, h: 1, maximize: false } },
         ] },
       ];
@@ -3392,7 +3500,7 @@
       if (o === "group") openEditor(byId("ai-stack"));
       if (o === "menu") { const g = byId("ai-stack"); if (g) { g.mode = "menu"; openGroup("ai-stack"); } }
       if (o === "import") openImport();
-      if (o === "catmenu") showCatMenu(120, 200, "Content");
+      if (o === "catmenu") showCatMenu(120, 200, "Creative");
       if (o === "capture") openCapture();
       if (o === "profiles") openProfiles();
       if (o === "gpuwarn") gpuWarn({ id: "comfyui", name: "ComfyUI", util: 71, memUsedMb: 9400, memTotalMb: 12282, hogs: ["GTAIV"] });

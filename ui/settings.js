@@ -9,7 +9,7 @@
     { id: "keymap", en: "Hotkeys & Keys", ar: "الاختصارات والمفاتيح" },
     { id: "catalog", en: "Catalog & Desktop", ar: "الفهرس وسطح المكتب" },
     { id: "ai", en: "AI Connections", ar: "اتصالات الذكاء" },
-    { id: "updates", en: "Updates & WU", ar: "التحديثات ودرع WU" },
+    { id: "updates", en: "Updates", ar: "التحديثات" },
     { id: "modules", en: "Modules & Packs", ar: "الوحدات والحزم" },
     { id: "privacy", en: "Privacy", ar: "الخصوصية" },
     { id: "backup", en: "Backup & Profiles", ar: "النسخ والملفات" },
@@ -24,6 +24,8 @@
     "app:toggleCompact": "Ctrl+KeyM",
     "app:focusSearch": "Ctrl+KeyL",
     "app:tidy": "Ctrl+KeyT",
+    "app:fullscreen": "F11",
+    "app:quit": "Ctrl+KeyQ",
   };
 
   const IN_APP_LABELS = [
@@ -33,6 +35,8 @@
     { id: "app:toggleCompact", en: "Toggle Compact mode", ar: "تبديل الوضع المكثف" },
     { id: "app:focusSearch", en: "Focus Search bar", ar: "التركيز على البحث" },
     { id: "app:tidy", en: "Tidy desktop", ar: "تنظيم سطح المكتب" },
+    { id: "app:fullscreen", en: "Full screen", ar: "ملء الشاشة" },
+    { id: "app:quit", en: "Quit Elauncher", ar: "إنهاء Elauncher" },
   ];
 
   const CAT_PALETTE = {
@@ -76,7 +80,7 @@
 
   function ensureSettingsShape() {
     const s = EL.state.cfg.settings;
-    if (!s.theme) s.theme = { preset: "amber-terminal", accentHex: "", backdrop: s.backdrop || "mica", density: "cozy", uiFont: "", monoFont: "", scale: 1.0, radius: 12 };
+    if (!s.theme) s.theme = { preset: "amber-terminal", accentHex: "", backdrop: s.backdrop || "mica", density: "cozy", uiFont: "", monoFont: "", scale: 1.25, radius: 12 };
     if (!s.keymap) s.keymap = {};
     if (!Array.isArray(s.layouts)) s.layouts = [];
     if (!Array.isArray(s.profiles)) s.profiles = [];
@@ -199,8 +203,8 @@
     if (tabId === "privacy" && !setState.logsSummary) {
       if (EL.PREVIEW) {
         setState.logsSummary = {
-          logsDir: "%APPDATA%\\EmilyLauncher\\logs",
-          dataDir: "%APPDATA%\\EmilyLauncher",
+          logsDir: "%APPDATA%\\Elauncher\\logs",
+          dataDir: "%APPDATA%\\Elauncher",
           files: [
             { name: "launcher.log", sizeBytes: 14280, modified: "2026-12-22 02:10" },
             { name: "updates-20261222.ndjson", sizeBytes: 2410, modified: "2026-12-22 01:45" },
@@ -234,7 +238,7 @@
           ${navHtml}
         </div>
         <div class="settings-nav-foot">
-          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.1.1")}</span>
+          <span>${esc(EL.state.brandName || "Elauncher")} v${esc(EL.state.version || "2.2.0")}</span>
           <div class="settings-nav-links">
             <button type="button" class="btn small" id="set-nav-fb">${esc(t("Feedback", "ملاحظات"))}</button>
             <button type="button" class="btn small" id="set-nav-star">${esc(t("★ Star", "★ نجمة"))}</button>
@@ -302,12 +306,12 @@
         ${sw("startWithWindows", s.startWithWindows, "lbl-sw-win")}</div>
       <div class="set"><div class="lbl" id="lbl-sw-tb"><b>${esc(t("Show in Windows taskbar", "إظهار في شريط المهام"))}</b><small>${esc(t("Keep a normal app button on the Windows taskbar while open or minimized.", "يُبقي أيقونة التطبيق في شريط مهام Windows عند الفتح أو التصغير."))}</small></div>
         ${sw("showInTaskbar", s.showInTaskbar !== false, "lbl-sw-tb")}</div>
-      <div class="set"><div class="lbl"><b><label for="set-close-act">${esc(t("When clicking Close (×)", "عند النقر على إغلاق (×)"))}</label></b><small>${esc(t("Tray moves it to hidden/minimized tray icons (keeps taskbar clean); Shift+Click × always asks.", "التصغير للدرج يبقيه في أيقونات النظام دون شريط المهام؛ Shift+Click يفتح خيارات الإغلاق."))}</small></div>
+      <div class="set"><div class="lbl"><b><label for="set-close-act">${esc(t("When clicking Close (×)", "عند النقر على إغلاق (×)"))}</label></b><small>${esc(t("Also in the ⋯ menu at the top. Shift+click on × always asks.", "يوجد أيضاً في قائمة ⋯ في الأعلى. النقر مع Shift على × يسأل دائماً."))}</small></div>
         <select class="in sc-select" id="set-close-act">
-          <option value="tray" ${(s.closeAction || "tray") === "tray" ? "selected" : ""}>${esc(t("Minimize to tray (background)", "تصغير إلى الدرج (في الخلفية)"))}</option>
-          <option value="ask" ${s.closeAction === "ask" ? "selected" : ""}>${esc(t("Ask every time", "اسألني كل مرة"))}</option>
-          <option value="minimize" ${s.closeAction === "minimize" ? "selected" : ""}>${esc(t("Minimize to taskbar", "تصغير لشريط المهام"))}</option>
-          <option value="quit" ${s.closeAction === "quit" ? "selected" : ""}>${esc(t("Exit application", "إنهاء التطبيق"))}</option>
+          <option value="tray" ${(s.closeAction || "tray") === "tray" ? "selected" : ""}>${esc(t("Hide in the tray", "الإخفاء في شريط النظام"))}</option>
+          <option value="ask" ${s.closeAction === "ask" ? "selected" : ""}>${esc(t("Ask every time", "السؤال كل مرة"))}</option>
+          <option value="minimize" ${s.closeAction === "minimize" ? "selected" : ""}>${esc(t("Minimize to the taskbar", "التصغير إلى شريط المهام"))}</option>
+          <option value="quit" ${s.closeAction === "quit" ? "selected" : ""}>${esc(t("Quit", "الإنهاء"))}</option>
         </select></div>
       <div class="set"><div class="lbl" id="lbl-sw-blur"><b>${esc(t("Hide when clicking away (Spotlight mode)", "الإخفاء عند النقر خارج النافذة"))}</b><small>${esc(t("Off = stays open like a normal desktop app. On = hides when losing focus.", "معطّل = يبقى مفتوحاً مثل التطبيقات العادية. مفعّل = يختفي عند فقدان التركيز."))}</small></div>
         ${sw("hideOnBlur", !!s.hideOnBlur, "lbl-sw-blur")}</div>
@@ -341,7 +345,7 @@
           <button type="button" class="btn small primary" id="set-ed-act">${esc(t("Activate", "تفعيل"))}</button>
           ${EL.state.editionActive ? `<button type="button" class="btn small" id="set-ed-clr">${esc(t("Clear", "إزالة"))}</button>` : ""}
         </div></div>
-      <div class="set"><div class="lbl"><b>${esc(t("Quit launcher", "إنهاء المشغّل"))}</b><small>${esc(t("Exit the entire application (including background tray).", "إنهاء التطبيق بالكامل بما في ذلك أيقونة الدرج."))}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Quit Elauncher", "إنهاء Elauncher"))}</b><small>${esc(t("Ends it completely. Ctrl+Q does the same.", "ينهيه بالكامل. Ctrl+Q يفعل الشيء نفسه."))}</small></div>
         <button type="button" class="btn danger" id="set-quit">${esc(t("Quit", "إنهاء"))}</button></div>
     `;
   }
@@ -351,7 +355,7 @@
     const th = s.theme;
     const presets = EL.themes ? Object.values(EL.themes.PRESETS) : [];
     const accents = EL.themes ? EL.themes.ACCENTS : { amber: "#e8a23a", cyan: "#3ac7e8", violet: "#a78bfa", green: "#5fd38d", rose: "#f06a8a", sand: "#e9e6df" };
-    const resolved = EL.themes ? EL.themes.resolveTheme(s) : { accentHex: "#e8a23a", scale: 1, radius: 12 };
+    const resolved = EL.themes ? EL.themes.resolveTheme(s) : { accentHex: "#e8a23a", scale: 1.25, radius: 12 };
     const cats = Array.from(new Set(EL.state.cfg.apps.filter((a) => !a.archived).map((a) => a.cat))).sort();
 
     return `
@@ -405,8 +409,9 @@
           <input class="in" id="set-monofont" value="${esc(th.monoFont || "")}" placeholder="Cascadia Code, Consolas"></label>
       </div>
       <div class="row2">
-        <label class="f"><span>${esc(t("UI SCALE", "حجم الواجهة"))} (<b id="set-scale-val">${Math.round((th.scale || 1) * 100)}%</b>)</span>
-          <input id="set-scale" type="range" min="0.85" max="1.25" step="0.05" value="${Number(th.scale || 1).toFixed(2)}"></label>
+        <label class="f"><span>${esc(t("SIZE OF EVERYTHING", "حجم كل شيء"))} (<b id="set-scale-val">${Math.round((th.scale || 1.25) * 100)}%</b>)</span>
+          <input id="set-scale" type="range" min="0.8" max="1.75" step="0.05" value="${Number(th.scale || 1.25).toFixed(2)}" list="scale-stops">
+          <datalist id="scale-stops"><option value="1"></option><option value="1.25"></option><option value="1.5"></option></datalist></label>
         <label class="f"><span>${esc(t("CORNER RADIUS", "استدارة الزوايا"))} (<b id="set-rad-val">${fmtNum(th.radius != null ? th.radius : 12)}px</b>)</span>
           <input id="set-radius" type="range" min="0" max="20" step="1" value="${fmtNum(th.radius != null ? th.radius : 12)}"></label>
       </div>
@@ -603,7 +608,7 @@
           <button type="button" class="btn primary" id="set-tidy-now">${esc(t("Tidy desktop…", "تنظيم سطح المكتب…"))}</button>
           ${s.lastImportBatch ? `<button type="button" class="btn danger" id="set-undo-import">${esc(t("Undo last", "تراجع"))}</button>` : ""}
         </div></div>
-      <div class="set"><div class="lbl"><b>${esc(t("Scan PC & Organise", "فحص الجهاز والتنظيم"))}</b><small>${esc(t("Discover installed programs or run rules + AI categorization.", "اكتشاف البرامج المثبتة أو تصنيفها بالقواعد والذكاء."))}</small></div>
+      <div class="set"><div class="lbl"><b>${esc(t("Scan and sort", "الفحص والتصنيف"))}</b><small>${esc(t("See what is installed, or sort your list again.", "عرض ما هو مثبّت، أو إعادة تصنيف قائمتك."))}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="set-open-scan">${esc(t("Scan PC", "فحص البرامج"))}</button>
           <button type="button" class="btn" id="set-open-org">${esc(t("Organise", "تنظيم"))}</button>
@@ -651,11 +656,6 @@
   function renderUpdates(s) {
     const { esc } = EL;
     const u = EL.state.update;
-    const upLine = !u ? t("Not checked yet this session.", "لم يتم الفحص بعد في هذه الجلسة.")
-      : u.error ? t("Check failed: ", "فشل الفحص: ") + u.error
-      : u.available ? t(`v${u.latest} is available`, `يتوفر الإصدار ${u.latest}`)
-      : t(`Up to date (${u.checkedAt || ""})`, `محدّث (${u.checkedAt || ""})`);
-
     const upState = EL.views.updates ? EL.views.updates.state : null;
     const sources = (upState && upState.sources && upState.sources.length)
       ? upState.sources
@@ -666,12 +666,12 @@
 
     return `
       <div class="setgroup">${esc(t("Launcher updates", "تحديثات المشغّل"))}</div>
-      <div class="set"><div class="lbl"><b>${esc(t("Version", "الإصدار"))} ${esc(EL.state.version || "2.1.1")}</b><small id="up-status">${esc(upLine)}</small></div>
-        <div style="display:flex;gap:8px">
+      <div class="set" style="align-items:flex-start"><div class="lbl self-update"><b>Elauncher ${esc(EL.state.version || "2.2.0")}</b><div data-upd-body>${EL.care.updateBody(u)}</div></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
           <button type="button" class="btn" id="up-check">${esc(t("Check now", "فحص الآن"))}</button>
-          <button type="button" class="btn primary" id="up-install" ${u && u.available ? "" : "hidden"}>${esc(t("Install", "تثبيت"))} ${esc(u ? u.latest : "")}</button>
+          <span data-upd-btns>${EL.care.updateButtons(u)}</span>
         </div></div>
-      <div class="set"><div class="lbl" id="lbl-autoup"><b>${esc(t("Auto-check on startup & every 6h", "فحص تلقائي عند التشغيل وكل 6 ساعات"))}</b><small>${esc(t("Checks GitHub Releases quietly and notifies before any install.", "يفحص إصدارات GitHub بهدوء وينبّهك قبل أي تثبيت."))}</small></div>
+      <div class="set"><div class="lbl" id="lbl-autoup"><b>${esc(t("Keep Elauncher up to date", "إبقاء Elauncher محدّثاً"))}</b><small>${esc(t("Looks for a new version at the start and every 6 hours, and downloads it in the background. It installs when you quit or restart it, never while you are using it.", "يبحث عن إصدار جديد عند التشغيل وكل 6 ساعات وينزّله في الخلفية. يُثبَّت عند الإنهاء أو إعادة التشغيل، وليس أثناء استخدامك له."))}</small></div>
         ${sw("autoUpdate", s.autoUpdate, "lbl-autoup")}</div>
       <div class="set" style="flex-direction:column;align-items:stretch;gap:6px"><div class="lbl"><b><label for="up-feed-in">${esc(t("Update feed (GitHub URL or local latest.json)", "مصدر التحديثات (رابط GitHub أو ملف latest.json)"))}</label></b><small>${esc(u && u.feed ? u.feed : "https://github.com/H4z305/Elauncher/releases/latest/download/latest.json")}</small></div>
         <div class="pathrow">
@@ -681,7 +681,7 @@
           ${s.updateFeed ? `<button type="button" class="btn small" id="up-feed-reset">${esc(t("Default", "افتراضي"))}</button>` : ""}
         </div></div>
 
-      <div class="setgroup">${esc(t("Setup Updater", "محدّث النظام"))}</div>
+      <div class="setgroup">${esc(t("App updates", "تحديثات التطبيقات"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Ask before restarting after updates", "اسألني قبل إعادة التشغيل بعد التحديث"))}</b><small>${esc(t("Hold installer auto-restarts while updating all apps and prompt whether to restart or keep working.", "منع المثبتات من إعادة تشغيل الجهاز تلقائياً أثناء تحديث البرامج وسؤالك قبل إعادة التشغيل."))}</small></div>
         <input type="checkbox" id="set-up-noreboot" ${s.updater.preventAutoRestart !== false ? "checked" : ""}></div>
       <div class="set"><div class="lbl"><b>${esc(t("Close background apps that installers start", "إغلاق تطبيقات الخلفية التي تشغّلها المثبتات"))}</b><small>${esc(t("Off by default. Asks apps that an update started without a window, such as tray apps, to close. Apps with a window and apps you started stay open, and nothing is closed by force.", "متوقف افتراضياً. يطلب من التطبيقات التي شغّلها التحديث دون نافذة، كتطبيقات شريط النظام، أن تُغلق. أما ما له نافذة وما شغّلته أنت فيبقى مفتوحاً، ولا يُغلق شيء بالقوة."))}</small></div>
@@ -772,7 +772,7 @@
       </div>
 
       <div class="set" style="margin-top:10px"><div class="lbl"><b>${esc(t("Logs & data folders", "مجلدات السجلات والبيانات"))}</b>
-        <small>${esc((ls && ls.logsDir) || "%APPDATA%\\EmilyLauncher\\logs")}</small></div>
+        <small>${esc((ls && ls.logsDir) || "%APPDATA%\\Elauncher\\logs")}</small></div>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn" id="set-open-logs">${esc(t("Open logs folder", "فتح مجلد السجلات"))}</button>
           <button type="button" class="btn" id="set-open-cfg">${esc(t("Open data folder", "فتح مجلد البيانات"))}</button>
@@ -1019,7 +1019,7 @@
 
       <div class="setgroup">${esc(t("Danger zone", "منطقة الخطر"))}</div>
       <div class="set"><div class="lbl"><b>${esc(t("Reset catalog", "إعادة ضبط الفهرس"))}</b>
-        <small>${esc(t("Restores the default starter list. Custom entries and pins are removed (usage stays).", "يعيد قائمة البداية الافتراضية ويحذف الإدخالات المخصصة والتثبيتات."))}</small></div>
+        <small>${esc(t("Removes every entry and pin from Elauncher. Your programs stay installed. Then scan this PC to fill the list again.", "يزيل كل العناصر والتثبيتات من Elauncher، وتبقى برامجك مثبتة. بعدها افحص هذا الجهاز لملء القائمة من جديد."))}</small></div>
         ${setState.resetStage === 0
           ? `<button type="button" class="btn danger" id="set-reset-1">${esc(t("Reset catalog…", "إعادة ضبط الفهرس…"))}</button>`
           : `<div style="display:flex;gap:8px;align-items:center">
@@ -1112,13 +1112,13 @@
     if (edAct) edAct.onclick = () => {
       const k = edIn ? edIn.value.trim() : "";
       if (!k) return EL.toast(t("Enter an edition key.", "أدخل مفتاح الإصدار."), true);
-      if (!EL.PREVIEW) EL.send("setEditionKey", { key: k });
+      if (!EL.PREVIEW) EL.send("activateKey", { key: k });
       else EL.toast("Preview — would activate key");
     };
     const edClr = mainEl.querySelector("#set-ed-clr");
-    if (edClr) edClr.onclick = () => { if (!EL.PREVIEW) EL.send("clearEditionKey"); };
+    if (edClr) edClr.onclick = () => { if (!EL.PREVIEW) EL.send("deactivateKey"); };
     const quitBtn = mainEl.querySelector("#set-quit");
-    if (quitBtn) quitBtn.onclick = () => EL.send("quit");
+    if (quitBtn) quitBtn.onclick = () => { EL.flush(); EL.send("quit"); };
 
     // Appearance
     mainEl.querySelectorAll("[data-set-preset]").forEach((b) => {
@@ -1185,13 +1185,11 @@
     const monoFont = mainEl.querySelector("#set-monofont");
     if (monoFont) monoFont.onchange = () => { s.theme.monoFont = monoFont.value.trim(); EL.applyAccent(); EL.commit(); };
     const scaleIn = mainEl.querySelector("#set-scale");
-    if (scaleIn) scaleIn.oninput = () => {
-      s.theme.scale = parseFloat(scaleIn.value) || 1.0;
-      const sv = mainEl.querySelector("#set-scale-val");
-      if (sv) sv.textContent = Math.round(s.theme.scale * 100) + "%";
-      EL.applyAccent();
-      EL.commit();
-    };
+    if (scaleIn) {
+      scaleIn.oninput = () => { mainEl.querySelector("#set-scale-val").textContent = Math.round(scaleIn.value * 100) + "%"; };
+      // Applied when the slider is let go. Before that it would move away from under the mouse.
+      scaleIn.onchange = () => { s.theme.scale = parseFloat(scaleIn.value) || 1.25; EL.applyAccent(); EL.commit(); };
+    }
     const radIn = mainEl.querySelector("#set-radius");
     if (radIn) radIn.oninput = () => {
       s.theme.radius = parseInt(radIn.value, 10) || 0;
@@ -1356,8 +1354,6 @@
     // Updates
     const upChk = mainEl.querySelector("#up-check");
     if (upChk) upChk.onclick = () => { if (EL.PREVIEW) EL.toast("Preview — checked"); else EL.send("checkUpdate"); };
-    const upInst = mainEl.querySelector("#up-install");
-    if (upInst) upInst.onclick = () => EL.send("installUpdate");
     const upFeedSave = mainEl.querySelector("#up-feed-save");
     if (upFeedSave) upFeedSave.onclick = () => {
       const inp = mainEl.querySelector("#up-feed-in");
@@ -1488,7 +1484,7 @@
     const layCap = mainEl.querySelector("#set-lay-capture");
     if (layCap) layCap.onclick = () => {
       if (EL.PREVIEW) {
-        onCapturedLayout({ items: [{ ref: "vs-code", placement: { monitor: 0, x: 0, y: 0, w: 0.5, h: 1, maximize: false } }] });
+        onCapturedLayout({ items: [{ ref: "visual-studio-code", placement: { monitor: 0, x: 0, y: 0, w: 0.5, h: 1, maximize: false } }] });
         return;
       }
       EL.send("captureLayout");

@@ -1,43 +1,38 @@
-// Elauncher — minimal universal default catalog used on first run or "Reset catalog".
-const SEED_VERSION = 3;
+// The categories, in the order they are shown, with Arabic names and default colours. Names must match Categorizer.All.
+const CATEGORIES = [
+  { id: "Games", ar: "الألعاب", color: "pink" },
+  { id: "Game tools", ar: "أدوات الألعاب", color: "lime" },
+  { id: "Emulators", ar: "المحاكيات", color: "pink" },
+  { id: "Browsers", ar: "المتصفحات", color: "cyan" },
+  { id: "Communication", ar: "التواصل", color: "green" },
+  { id: "Media", ar: "الوسائط", color: "rose" },
+  { id: "Creative", ar: "التصميم والإبداع", color: "orange" },
+  { id: "Office and notes", ar: "المكتب والملاحظات", color: "amber" },
+  { id: "Development", ar: "التطوير", color: "cyan" },
+  { id: "AI", ar: "الذكاء الاصطناعي", color: "violet" },
+  { id: "Security and VPN", ar: "الأمان وVPN", color: "teal" },
+  { id: "Files and cloud", ar: "الملفات والسحابة", color: "blue" },
+  { id: "System and drivers", ar: "النظام والتعريفات", color: "green" },
+  { id: "Utilities", ar: "أدوات مساعدة", color: "blue" },
+  { id: "Command line tools", ar: "أدوات سطر الأوامر", color: "sand" },
+  { id: "Other", ar: "أخرى", color: "sand" },
+];
 
-const GPU_HEAVY = ["ComfyUI", "Upscayl", "Video2X", "AI stack"];
+// A new catalog starts with what the host found on this PC (two folders). No program is ever assumed.
+const SEED_VERSION = 4;
 
-const PORT_PATCH = { "ComfyUI": 8188, "Ollama": 11434 };
-
-const DEFAULT_APPS = [
-  // ---- Local AI ------------------------------------------------------------
-  {cat:"Local AI", name:"Ollama", path:"%LOCALAPPDATA%\\Programs\\Ollama\\ollama app.exe", note:"local LLM runtime", pinned:true, port:11434},
-  {cat:"Local AI", name:"LM Studio", path:"%LOCALAPPDATA%\\Programs\\LM Studio\\LM Studio.exe", note:"local LLM GUI"},
-  {cat:"Local AI", name:"ComfyUI", path:"%USERPROFILE%\\tools\\start-comfyui.bat", note:"image generation · localhost:8188", port:8188},
-
-  // ---- Content -------------------------------------------------------------
-  {cat:"Content", name:"OBS Studio", path:"C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe", note:"recording / streaming"},
-  {cat:"Content", name:"Audacity", path:"C:\\Program Files\\Audacity\\audacity.exe", note:"audio editor"},
-  {cat:"Content", name:"GIMP", path:"%LOCALAPPDATA%\\Programs\\GIMP 3\\bin\\gimp-3.exe", note:"image editor"},
-  {cat:"Content", name:"Upscayl", path:"C:\\Program Files\\Upscayl\\Upscayl.exe", note:"AI image upscaler"},
-  {cat:"Content", name:"ShareX", path:"C:\\Program Files\\ShareX\\ShareX.exe", note:"screenshot / capture", pinned:true},
-
-  // ---- Dev -----------------------------------------------------------------
-  {cat:"Dev", name:"VS Code", path:"%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe", note:"editor", pinned:true},
-  {cat:"Dev", name:"Everything", path:"C:\\Program Files\\Everything\\Everything.exe", note:"instant file search"},
-  {cat:"Dev", name:"PowerToys", path:"%LOCALAPPDATA%\\PowerToys\\PowerToys.exe", note:"utility suite"},
-  {cat:"Dev", name:"Notepad++", path:"C:\\Program Files\\Notepad++\\notepad++.exe", note:"text editor"},
-  {cat:"Dev", name:"7-Zip", path:"C:\\Program Files\\7-Zip\\7zFM.exe", note:"archive manager"},
-
-  // ---- System --------------------------------------------------------------
-  {cat:"System", name:"System Informer", path:"C:\\Program Files\\SystemInformer\\systeminformer.exe", note:"task manager+"},
-  {cat:"System", name:"WizTree", path:"C:\\Program Files\\WizTree\\WizTree.exe", note:"disk space"},
-  {cat:"System", name:"CrystalDiskInfo", path:"C:\\Program Files\\CrystalDiskInfo\\DiskInfo64.exe", note:"disk health"},
-
-  // ---- Productivity --------------------------------------------------------
-  {cat:"Productivity", name:"Obsidian", path:"%LOCALAPPDATA%\\Programs\\Obsidian\\Obsidian.exe", note:"notes & knowledge base", pinned:true},
-  {cat:"Productivity", name:"Bitwarden", path:"%LOCALAPPDATA%\\Programs\\Bitwarden\\Bitwarden.exe", note:"password manager"},
-
-  // ---- Folders + Workspaces ------------------------------------------------
-  {cat:"Folders", name:"Downloads", kind:"folder", path:"%USERPROFILE%\\Downloads", note:"downloads", since:2, pinned:true},
-  {cat:"Folders", name:"Documents", kind:"folder", path:"%USERPROFILE%\\Documents", note:"documents", since:2},
-
-  {cat:"Workspaces", name:"AI stack", kind:"group", mode:"all", note:"Ollama + ComfyUI", since:2,
-   items:[{label:"Ollama", ref:"ollama"}, {label:"ComfyUI", ref:"comfyui"}]},
+// Only for opening index.html in a plain browser while designing. The app never reads this list.
+const PREVIEW_APPS = [
+  { cat: "AI", name: "Ollama", note: "Ollama", pinned: true, port: 11434 },
+  { cat: "AI", name: "ComfyUI", note: "Comfy Org", port: 8188, gpuHeavy: true },
+  { cat: "Creative", name: "OBS Studio", note: "OBS Project" },
+  { cat: "Creative", name: "GIMP", note: "The GIMP Team" },
+  { cat: "Development", name: "Visual Studio Code", note: "Microsoft Corporation", pinned: true },
+  { cat: "Development", name: "Notepad++", note: "Notepad++ Team" },
+  { cat: "Files and cloud", name: "7-Zip File Manager", note: "Igor Pavlov" },
+  { cat: "Office and notes", name: "Obsidian", note: "Obsidian", pinned: true },
+  { cat: "Security and VPN", name: "Bitwarden", note: "Bitwarden Inc." },
+  { cat: "Folders", name: "Downloads", kind: "folder", note: "downloads", pinned: true },
+  { cat: "Folders", name: "Documents", kind: "folder", note: "documents" },
+  { cat: "Workspaces", name: "AI stack", kind: "group", mode: "all", note: "Ollama + ComfyUI", items: [{ label: "Ollama", ref: "ollama" }, { label: "ComfyUI", ref: "comfyui" }] },
 ];

@@ -215,7 +215,7 @@
           setTimeout(() => {
             aiState.checkingId = "";
             const p = aiState.snapshot.providers.find((x) => x.id === id);
-            if (p) p.version = "2.1.1 (preview)";
+            if (p) p.version = "2.2.0 (preview)";
             EL.render();
           }, 120);
           return;

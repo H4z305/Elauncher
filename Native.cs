@@ -65,6 +65,16 @@ internal static class Native
     public struct RECT { public int Left, Top, Right, Bottom; }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct APPBARDATA { public int Size; public IntPtr Window; public uint Message, Edge; public RECT Rect; public IntPtr State; }
+    [DllImport("shell32.dll")] private static extern IntPtr SHAppBarMessage(uint message, ref APPBARDATA data);
+
+    public static bool TaskbarHidesItself()
+    {
+        var data = new APPBARDATA { Size = Marshal.SizeOf<APPBARDATA>() };
+        return ((long)SHAppBarMessage(4 /* ABM_GETSTATE */, ref data) & 1) != 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct SIZE { public int cx, cy; }
 
     // ---- window cosmetics (Windows 11: rounded corners, dark title, hairline border) ----

@@ -19,6 +19,7 @@ namespace EmilyLauncher.Core;
 internal static class PcEdge
 {
     public static Func<Environment.SpecialFolder, string> Folder = Environment.GetFolderPath;
+    public static Action<string> OpenWeb = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
     /// <summary>Is there a file or folder at this path? And is the drive or network place it is on connected?</summary>
     public static Func<string, bool> PathThere = p => File.Exists(p) || Directory.Exists(p);
     public static Func<string, bool> DriveThere = Directory.Exists;

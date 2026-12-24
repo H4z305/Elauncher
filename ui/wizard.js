@@ -232,7 +232,7 @@
       scanner: t("Find your programs", "البحث عن برامجك"),
       desktop: t("Keep your desktop clean", "الحفاظ على نظافة سطح المكتب"),
       ai: t("AI connections & workspace", "اتصالات الذكاء ومساحة العمل"),
-      updates: t("Updates & Windows Update preview", "التحديثات ومعاينة تحديث Windows"),
+      updates: t("Updates for your programs", "تحديثات برامجك"),
       modules: t("Choose modules", "اختيار الوحدات"),
       review: t("Review & apply", "المراجعة والتطبيق"),
     }[id] || "";
@@ -243,10 +243,10 @@
       language: t("You can switch between English and Arabic at any time in Settings.", "يمكنك التبديل بين الإنجليزية والعربية في أي وقت من الإعدادات."),
       look: t("Every change previews live. Pick the contrast and material that fits your screen.", "تظهر كل التغييرات مباشرة. اختر التباين والخامة المناسبة لشاشتك."),
       hotkeys: t("Global shortcuts summon the launcher or open quick note capture from anywhere.", "تستدعي الاختصارات العامة المشغّل أو الملاحظات السريعة من أي مكان."),
-      scanner: t("Results are auto-categorized and unchecked by default, except recently opened Start Menu apps.", "النتائج مصنّفة تلقائياً وغير محددة مسبقاً باستثناء تطبيقات قائمة ابدأ المفتوحة حديثاً."),
+      scanner: t("This is what is installed on this PC, sorted. The usual programs are ticked. Change what you like, then add them.", "هذا ما هو مثبّت على هذا الجهاز، مصنّفاً. البرامج المعتادة محددة. غيّر ما تريد ثم أضفها."),
       desktop: t("Move shortcuts into a tidy folder instead of deleting them, and watch for installer clutter.", "نقل الاختصارات إلى مجلد منظم دون حذفها، ومراقبة الاختصارات الجديدة."),
       ai: t("Detects local AI CLIs and servers without running them, plus optional workspace generation.", "يكتشف أدوات وخوادم الذكاء المحلية دون تشغيلها، مع منشئ مساحة العمل الاختياري."),
-      updates: t("Preview discovered package managers. Windows Update stays untouched in Stage S2.", "معاينة مديري الحزم المكتشفين. تبقى إعدادات تحديث Windows كما هي في هذه المرحلة."),
+      updates: t("Choose where Elauncher looks for updates of your programs. It never installs them by itself.", "اختر أين يبحث Elauncher عن تحديثات برامجك. لا يثبّتها من نفسه أبداً."),
       modules: t("Switch built-in modules on or off. Core launcher features stay active.", "تفعيل أو تعطيل الوحدات المدمجة. تبقى الميزات الأساسية مفعّلة."),
       review: t("Confirm your choices below. Selected programs will be added to your catalog.", "راجع اختياراتك أدناه. ستتم إضافة البرامج المحددة إلى فهرسك."),
     }[id] || "";
@@ -288,6 +288,8 @@
           <div class="seg"><button type="button" data-wiz-bd="mica" class="${s.backdrop === "mica" ? "on" : ""}">Mica</button><button type="button" data-wiz-bd="acrylic" class="${s.backdrop === "acrylic" ? "on" : ""}">Acrylic</button><button type="button" data-wiz-bd="solid" class="${s.backdrop === "solid" ? "on" : ""}">${esc(t("Solid", "داكن صلب"))}</button></div></div>
         <div class="set"><div class="lbl"><b>${esc(t("Layout", "تخطيط العرض"))}</b></div>
           <div class="seg"><button type="button" data-wiz-view="grid" class="${s.view === "grid" ? "on" : ""}">${esc(t("Cards", "بطاقات"))}</button><button type="button" data-wiz-view="list" class="${s.view === "list" ? "on" : ""}">${esc(t("List", "قائمة"))}</button></div></div>
+        <div class="set"><div class="lbl"><b>${esc(t("Size", "الحجم"))}</b><small>${esc(t("Everything grows together, not only the text.", "يكبر كل شيء معاً، وليس النص فقط."))}</small></div>
+          <div class="seg">${[1, 1.25, 1.5].map((z) => `<button type="button" data-wiz-scale="${z}" class="${((s.theme && s.theme.scale) || 1.25) === z ? "on" : ""}">${Math.round(z * 100)}%</button>`).join("")}</div></div>
         <div class="set"><div class="lbl"><b>${esc(t("Density", "كثافة العناصر"))}</b></div>
           <div class="seg">
             <button type="button" data-wiz-den="compact" class="${density === "compact" ? "on" : ""}">${esc(t("Compact", "مكثف"))}</button>
@@ -344,7 +346,7 @@
       const upd = s.updater || { sources: {}, cadence: "weekly" };
       const cadence = upd.cadence || "weekly";
       return `<div class="wiz-section">
-        <div class="setgroup">${esc(t("Package manager sources (preview)", "مديرو الحزم المكتشفون (معاينة)"))}</div>
+        <div class="setgroup">${esc(t("Where to look", "أماكن البحث"))}</div>
         ${wiz.pkgLoading ? `<div class="hint">${esc(t("Detecting package managers…", "جارٍ اكتشاف مديري الحزم…"))}</div>` : ""}
         <div class="wiz-chips">
           ${wiz.pkgManagers.map((m) => {
@@ -363,8 +365,8 @@
             <button type="button" data-wiz-cad="weekly" class="${cadence === "weekly" ? "on" : ""}">${esc(t("Weekly", "أسبوعي"))}</button>
           </div></div>
         <div class="wiz-card-info">
-          <b>${esc(t("Windows Update Shield (preview)", "درع تحديث Windows (معاينة)"))}</b>
-          <p>${esc(t("Default: leave Windows Update settings as-is. Full Manual-Only Lock and revert controls arrive in Stage S3 and never alter Windows Update without an explicit click and UAC prompt.", "الافتراضي: ترك إعدادات تحديث Windows كما هي. ستصل أدوات القفل اليدوي والاستعادة في المرحلة S3 ولن تعدّل النظام دون موافقتك الصريحة."))}</p>
+          <b>${esc(t("Windows Update Shield", "درع تحديث Windows"))}</b>
+          <p>${esc(t("Setup does not change Windows Update. If you want to decide yourself when Windows updates, open the shield later from Updates.", "لا يغيّر الإعداد تحديثات Windows. إن أردت أن تقرر بنفسك متى يُحدَّث Windows، فافتح الدرع لاحقاً من التحديثات."))}</p>
         </div>
       </div>`;
     }
@@ -387,7 +389,7 @@
       const enabledMods = (EL.state.modules || []).filter((m) => m.enabled).map((m) => m.name);
       return `<div class="wiz-section">
         <div class="set"><div class="lbl"><b>${esc(t("Language", "اللغة"))}</b></div><span>${isAr() ? "العربية (RTL)" : "English"}</span></div>
-        <div class="set"><div class="lbl"><b>${esc(t("Theme & material", "السمة والخامة"))}</b></div><span>${esc((s.theme && s.theme.preset) || "amber-terminal")} · ${esc(s.accent)} · ${esc(s.backdrop)}</span></div>
+        <div class="set"><div class="lbl"><b>${esc(t("Theme & material", "السمة والخامة"))}</b></div><span>${esc(t(...((p) => [p.en, p.ar])(THEME_PRESETS.find((p) => s.theme && p.id === s.theme.preset) || THEME_PRESETS[0])))}</span></div>
         <div class="set"><div class="lbl"><b>${esc(t("Hotkeys", "الاختصارات"))}</b></div><span><code>${esc(s.hotkey)}</code> · <code>${esc(s.captureHotkey)}</code></span></div>
         <div class="set"><div class="lbl"><b>${esc(t("Programs to add", "البرامج المحددة للإضافة"))}</b></div><span>${fmtNum(selectedProgs.length)}</span></div>
         <div class="set"><div class="lbl"><b>${esc(t("Desktop tidy folder", "مجلد تنظيم سطح المكتب"))}</b></div><span><code>${esc(s.tidyFolder || "%LOCALAPPDATA%\\Elauncher\\Shortcuts")}</code></span></div>
@@ -772,6 +774,9 @@
       host.querySelectorAll("[data-wiz-view]").forEach((b) => {
         b.onclick = () => { cfgSettings().view = b.dataset.wizView; EL.commit(); render(); };
       });
+      host.querySelectorAll("[data-wiz-scale]").forEach((b) => {
+        b.onclick = () => { const s = cfgSettings(); s.theme = s.theme || {}; s.theme.scale = +b.dataset.wizScale; EL.commit(); render(); };
+      });
       host.querySelectorAll("[data-wiz-den]").forEach((b) => {
         b.onclick = () => {
           const s = cfgSettings();
@@ -792,15 +797,11 @@
     }
 
     if (stepId === "scanner") {
-      const slot = host.querySelector("#wiz-scanner-slot");
-      if (slot && EL.views.scanner) {
-        EL.views.scanner.mountInWizard(slot, () => {
-          const currentSlot = EL.$("#wiz-scanner-slot");
-          if (currentSlot && wiz.active && STEPS[wiz.step].id === "scanner") {
-            EL.views.scanner.mountInWizard(currentSlot, arguments.callee);
-          }
-        });
-      }
+      const redraw = () => {
+        const slot = EL.$("#wiz-scanner-slot");
+        if (slot && wiz.active && STEPS[wiz.step].id === "scanner") EL.views.scanner.mountInWizard(slot, redraw);
+      };
+      redraw();
     }
 
     if (stepId === "desktop") {
@@ -946,14 +947,13 @@
     const s = EL.state.cfg.settings;
     s.setupDone = true;
 
-    if (addSelectedPrograms && EL.views.scanner) {
-      const items = EL.views.scanner.getSelectedItems();
-      if (items.length && !EL.PREVIEW) {
-        EL.mod("scanner", "addSelected", { items });
-      }
-    }
-
+    // Saved first: a list that is saved after the programs were added would not have them.
     EL.commit();
+    EL.flush();
+    if (addSelectedPrograms && EL.views.scanner) {
+      const items = EL.views.scanner.getSelectedItems().filter((i) => !i.inCatalog);
+      if (items.length && !EL.PREVIEW) EL.mod("scanner", "addSelected", { items });
+    }
     close();
     EL.toast(t("Setup complete", "اكتمل الإعداد"));
   }

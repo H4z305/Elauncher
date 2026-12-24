@@ -32,9 +32,10 @@
 
   const TEXT = {
     // categories
-    "Local AI": "ذكاء محلي", Content: "صناعة المحتوى", Browsers: "المتصفحات", Dev: "التطوير", Microsoft: "Microsoft", System: "النظام",
-    Network: "الشبكة", Productivity: "الإنتاجية", Games: "الألعاب", "Game tools": "أدوات الألعاب", Emulators: "المحاكيات", Folders: "المجلدات",
-    Workspaces: "مساحات العمل", Apps: "التطبيقات", Accounts: "الحسابات", Inbox: "الوارد", Other: "أخرى", "Steam accounts": "حسابات Steam",
+    ...Object.fromEntries(CATEGORIES.map((c) => [c.id, c.ar])),
+    Folders: "المجلدات", Workspaces: "مساحات العمل", Accounts: "الحسابات", Inbox: "الوارد", Web: "الويب", "Steam accounts": "حسابات Steam",
+    // until 2.1.1; still there if the user put something in them
+    "Local AI": "ذكاء محلي", Content: "صناعة المحتوى", Dev: "تطوير", Microsoft: "Microsoft", System: "النظام", Network: "الشبكة", Productivity: "الإنتاجية", Apps: "التطبيقات",
     // focus profiles
     Study: "الدراسة", Gaming: "اللعب", Work: "العمل",
     // notes and names of the starter catalog
@@ -85,7 +86,16 @@
     "Saved layout was not found.": "لم يُعثر على التخطيط المحفوظ.", "No update is pending.": "لا يوجد تحديث معلّق.",
     "Profile exported (settings, theme, keymap, layouts & focus profiles only).": "تم تصدير الملف الشخصي (الإعدادات والسمة والاختصارات والتخطيطات وملفات التركيز فقط).",
     "Catalog exported.": "تم تصدير الفهرس.", "That file isn't a launcher catalog.": "هذا الملف ليس فهرساً للمشغّل.",
-    "Ollama isn't running — start it from the launcher (Local AI → Ollama).": "Ollama لا يعمل — شغّله من المشغّل (ذكاء محلي ← Ollama).",
+    "Ollama isn't running. Start Ollama and ask again.": "Ollama لا يعمل. شغّله ثم اسأل من جديد.",
+    "Programs are being updated. Elauncher can restart when that is done.": "يجري تحديث البرامج. يمكن إعادة تشغيل Elauncher عند اكتمال ذلك.",
+    "The feed has no checksum, so the installer will not run.": "لا يحتوي مصدر التحديث على رمز تحقق، لذا لن يعمل المثبّت.",
+    "The installer's checksum doesn't match the feed, so it was deleted.": "لا يطابق المثبّت رمز التحقق، لذا حُذف.",
+    "The download stopped answering.": "توقّف التنزيل عن الاستجابة.",
+    "The connection was lost. The download will go on from here.": "انقطع الاتصال. سيُستأنف التنزيل من حيث توقف.",
+    "The downloaded update is no longer there or was changed. Download it again.": "لم يعد التحديث المنزّل موجوداً أو أنه تغيّر. نزّله من جديد.",
+    "The downloaded update was changed. Download it again.": "تغيّر التحديث المنزّل. نزّله من جديد.",
+    "There is not enough free space to install the update.": "لا توجد مساحة كافية لتثبيت التحديث.",
+    "CLI tool": "أداة سطر أوامر", Repository: "مستودع",
     // services
     running: "يعمل", "not running": "لا يعمل", "paused on purpose": "موقوف عمداً", present: "موجود", missing: "مفقود", "task not registered": "المهمة غير مسجلة", disabled: "معطّلة",
     "Pack not found.": "لم يُعثر على الحزمة.", "Active pack not found.": "لم يُعثر على حزمة نشطة.", "Service not found.": "لم يُعثر على الخدمة.", "That service has no such control.": "لا تدعم هذه الخدمة هذا الإجراء.",

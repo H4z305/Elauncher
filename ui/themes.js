@@ -184,7 +184,7 @@
 
     const backdrop = t.backdrop || s.backdrop || "mica";
     const density = t.density || (s.compact ? "compact" : "cozy");
-    const scale = Math.max(0.8, Math.min(1.5, Number(t.scale) || 1.0));
+    const scale = Math.max(0.8, Math.min(1.75, Number(t.scale) || 1.25));
     const radius = Math.max(0, Math.min(24, Number.isFinite(Number(t.radius)) ? Number(t.radius) : 12));
 
     const r = s.rail || {};
@@ -248,7 +248,8 @@
     docEl.style.setProperty("--accent-rgb", resolved.accentRgb.join(", "));
     docEl.style.setProperty("--accent-text", resolved.accentTextHex);
     docEl.style.setProperty("--on-accent", resolved.onAccentHex);
-    docEl.style.setProperty("--ui-scale", String(resolved.scale));
+    // The app enlarges the whole page, see MainWindow.ApplyZoom. A plain browser has no such setting, so only the text grows there.
+    docEl.style.setProperty("--ui-scale", String(isPreview ? resolved.scale : 1));
     docEl.style.setProperty("--radius", `${resolved.radius}px`);
 
     if (resolved.uiFont) {

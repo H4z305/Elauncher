@@ -1,11 +1,15 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using EmilyLauncher.Core;
 
 namespace EmilyLauncher;
 
@@ -13,7 +17,7 @@ public sealed record UpdateInfo(string Version, string Url, string Sha256, strin
 
 /// <summary>
 /// Update feed = a small JSON file (local path or https:// URL) or GitHub Releases API payload:
-///   { "version": "2.1.1", "url": "Elauncher-Setup-2.1.1.exe", "sha256": "…", "notes": "…" }
+///   { "version": "2.2.0", "url": "Elauncher-Setup-2.2.0.exe", "sha256": "…", "notes": "…" }
 /// "url" may be relative to the feed. The installer is verified against sha256 before it ever runs.
 /// </summary>
 internal static class Updater
@@ -39,7 +43,7 @@ internal static class Updater
     public static Version Current =>
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
 
-    private static readonly HttpClient Http = CreateHttpClient();
+    internal static HttpClient Http = CreateHttpClient();
 
     private static HttpClient CreateHttpClient()
     {
@@ -160,50 +164,146 @@ internal static class Updater
     public static bool IsNewer(UpdateInfo info) =>
         TryParseVersion(info.Version, out var v) && v > Current;
 
-    /// <summary>Copies/downloads the installer to a temp file and verifies its SHA-256.</summary>
-    public static async Task<(string? Path, string Error)> Download(UpdateInfo info)
-    {
-        if (IsPlainHttp(info.Url)) return (null, NeedsHttps);
-        try
-        {
-            var tmp = Path.Combine(Path.GetTempPath(), "Elauncher-Setup-" + info.Version + ".exe");
-            if (IsUrl(info.Url))
-            {
-                using var resp = await Http.GetAsync(info.Url, HttpCompletionOption.ResponseHeadersRead);
-                resp.EnsureSuccessStatusCode();
-                await using var fs = File.Create(tmp);
-                await resp.Content.CopyToAsync(fs);
-            }
-            else
-            {
-                if (!File.Exists(info.Url)) return (null, "Installer not found: " + info.Url);
-                File.Copy(info.Url, tmp, true);
-            }
+    // ------------------------------------------------------------------ download, keep, install
 
-            if (info.Sha256.Length > 0)
-            {
-                await using var s = File.OpenRead(tmp);
-                var got = Convert.ToHexString(await SHA256.HashDataAsync(s));
-                if (!string.Equals(got, info.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(tmp); } catch { }
-                    return (null, "The installer's checksum doesn't match the feed — not running it.");
-                }
-            }
-            else return (null, "The feed has no checksum, so I won't run the installer.");
-            return (tmp, "");
-        }
-        catch (Exception ex) { return (null, ex.Message); }
+    private const string Prefix = "Elauncher-Setup-";
+
+    /// <summary>The version is part of a file name, so only numbers get that far.</summary>
+    private static string FileFor(UpdateInfo info)
+    {
+        TryParseVersion(info.Version, out var v);
+        return Path.Combine(Paths.UpdatesDir, $"{Prefix}{v.ToString(3)}.exe");
     }
 
-    /// <summary>Runs the installer silently; it closes this app, replaces the files and relaunches it in the tray.</summary>
-    public static void RunSilent(string setupPath)
+    private static async Task<bool> Matches(string file, string sha256, CancellationToken ct = default)
     {
-        var psi = new ProcessStartInfo(setupPath)
+        await using var s = File.OpenRead(file);
+        return Convert.ToHexString(await SHA256.HashDataAsync(s, ct)).Equals(sha256.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The verified installer from an earlier download, or null.</summary>
+    public static async Task<string?> Staged(UpdateInfo info)
+    {
+        var file = FileFor(info);
+        try { return info.Sha256.Length > 0 && File.Exists(file) && await Matches(file, info.Sha256) ? file : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// Downloads the installer into our own folder and verifies its SHA-256. What arrived before a lost connection is kept,
+    /// and the next call goes on from there. Nothing that fails the check stays.
+    /// </summary>
+    public static async Task<(string? Path, string Error)> Download(UpdateInfo info, Action<int>? percent = null, CancellationToken ct = default)
+    {
+        if (IsPlainHttp(info.Url)) return (null, NeedsHttps);
+        if (info.Sha256.Length == 0) return (null, "The feed has no checksum, so the installer will not run.");
+        var file = FileFor(info);
+        var part = file + ".part";
+        try
         {
-            UseShellExecute = true,
-            Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS",
-        };
-        Process.Start(psi)?.Dispose();
+            if (await Staged(info) is { } ready) return (ready, "");
+            Directory.CreateDirectory(Paths.UpdatesDir);
+            CleanUp(keep: file);
+            if (IsUrl(info.Url)) await Fetch(info.Url, part, percent, ct);
+            else if (File.Exists(info.Url)) File.Copy(info.Url, part, true);
+            else return (null, "Installer not found: " + info.Url);
+
+            if (!await Matches(part, info.Sha256, ct))
+            {
+                File.Delete(part);
+                return (null, "The installer's checksum doesn't match the feed, so it was deleted.");
+            }
+            File.Move(part, file, true);
+            percent?.Invoke(100);
+            return (file, "");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return (null, ""); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return (null, ex is OperationCanceledException ? "The download stopped answering." : ex.Message);
+        }
+    }
+
+    private static async Task Fetch(string url, string part, Action<int>? percent, CancellationToken ct)
+    {
+        long have = File.Exists(part) ? new FileInfo(part).Length : 0;
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (have > 0) request.Headers.Range = new RangeHeaderValue(have, null);
+        using var resp = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) return;   // all of it is here already; the checksum decides
+        resp.EnsureSuccessStatusCode();
+        if (resp.StatusCode != HttpStatusCode.PartialContent) have = 0;               // the server starts over, so we do too
+        long total = have + (resp.Content.Headers.ContentLength ?? 0);
+
+        await using var target = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read);
+        await using var source = await resp.Content.ReadAsStreamAsync(ct);
+        var buffer = new byte[128 * 1024];
+        int last = -1;
+        while (true)
+        {
+            using var stalled = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            stalled.CancelAfter(TimeSpan.FromSeconds(45));
+            int n = await source.ReadAsync(buffer, stalled.Token);
+            if (n == 0) break;
+            await target.WriteAsync(buffer.AsMemory(0, n), ct);
+            have += n;
+            int now = total > 0 ? (int)Math.Min(99, have * 100 / total) : -1;
+            if (now > last) percent?.Invoke(last = now);
+        }
+        if (resp.Content.Headers.ContentLength is not null && have < total) throw new IOException("The connection was lost. The download will go on from here.");
+    }
+
+    /// <summary>Removes our older downloads.</summary>
+    private static void CleanUp(string keep = "")
+    {
+        if (!Directory.Exists(Paths.UpdatesDir)) return;
+        foreach (var f in Directory.EnumerateFiles(Paths.UpdatesDir, Prefix + "*"))
+            if (keep.Length == 0 || !f.StartsWith(keep, StringComparison.OrdinalIgnoreCase))
+                try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static string AttemptFile => Path.Combine(Paths.UpdatesDir, "attempt.txt");
+
+    internal static Func<ProcessStartInfo, Process?> Start = Process.Start;
+
+    /// <summary>
+    /// Checks the file once more and runs it silently. It closes this app, replaces the files and, unless the user is quitting,
+    /// starts the new version. Until the installer replaces the files, the installed version is untouched.
+    /// </summary>
+    /// <param name="then">"show" opens the window again, "tray" starts hidden, "none" stays closed.</param>
+    public static async Task<string> Install(UpdateInfo info, string then)
+    {
+        if (await Staged(info) is not { } setup) return "The downloaded update is no longer there or was changed. Download it again.";
+        try
+        {
+            // Running out of space halfway is the one thing that could leave a mix of two versions.
+            var need = new FileInfo(setup).Length * 5;
+            if (Path.GetPathRoot(AppContext.BaseDirectory) is { Length: > 0 } root && new DriveInfo(root).AvailableFreeSpace < need)
+                return "There is not enough free space to install the update.";
+            // Nobody can swap the file between the check and the start while it is held open.
+            using var hold = new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!Convert.ToHexString(await SHA256.HashDataAsync(hold)).Equals(info.Sha256.Trim(), StringComparison.OrdinalIgnoreCase)) return "The downloaded update was changed. Download it again.";
+            File.WriteAllText(AttemptFile, info.Version);
+            var psi = new ProcessStartInfo(setup) { UseShellExecute = false };
+            foreach (var a in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/ELAUNCHER=" + then }) psi.ArgumentList.Add(a);
+            Start(psi)?.Dispose();
+            return "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return ex.Message; }
+    }
+
+    /// <summary>At start: did the last installation work? Returns the version that was not installed, or "".</summary>
+    public static string FailedAttempt()
+    {
+        try
+        {
+            if (!File.Exists(AttemptFile)) return "";
+            var wanted = File.ReadAllText(AttemptFile).Trim();
+            File.Delete(AttemptFile);
+            if (TryParseVersion(wanted, out var v) && v > Current) return wanted;
+            CleanUp();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("update attempt", ex); }
+        return "";
     }
 }

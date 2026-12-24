@@ -55,11 +55,11 @@
   function previewPlan(useAi) {
     return {
       moves: [
-        { key: "obs-studio", name: "OBS Studio", currentCat: "Other", proposedCat: "Content", tags: ["streaming", "recording"], group: "Streaming kit", source: useAi ? "ai" : "rules" },
-        { key: "vscode", name: "VS Code", currentCat: "Apps", proposedCat: "Dev", tags: ["editor"], group: null, source: "rules" },
+        { key: "obs-studio", name: "OBS Studio", currentCat: "Other", proposedCat: "Creative", tags: ["streaming", "recording"], group: "Streaming kit", source: useAi ? "ai" : "rules" },
+        { key: "visual-studio-code", name: "Visual Studio Code", currentCat: "Other", proposedCat: "Development", tags: ["editor"], group: null, source: "rules" },
       ],
       smartGroups: useAi ? [
-        { name: "Streaming kit", cat: "Content", memberKeys: ["obs-studio", "voicemeeter"], memberNames: ["OBS Studio", "Voicemeeter"], source: "ai" },
+        { name: "Streaming kit", cat: "Creative", memberKeys: ["obs-studio", "voicemeeter"], memberNames: ["OBS Studio", "Voicemeeter"], source: "ai" },
       ] : [],
       cleanup: {
         duplicates: [],
@@ -86,26 +86,25 @@
 
     let html = `<section class="section org-wrap">
       <div class="sechead">
-        <b>${esc(t("Organise & Clean Up", "تنظيم وتنظيف المشغّل"))}</b>
-        <span>${esc(t("Review every change before applying — always undoable", "راجع كل تغيير قبل التطبيق — قابل للتراجع دائماً"))}</span>
+        <b>${esc(t("Sort and tidy", "التصنيف والترتيب"))}</b>
       </div>
 
       <div class="org-toolbar">
-        <button type="button" class="btn" id="org-run-rules" ${orgState.analyzing ? "disabled" : ""}>${esc(t("Analyse with Rules", "تحليل بالقواعد"))}</button>
+        <button type="button" class="btn primary" id="org-run-rules" ${orgState.analyzing ? "disabled" : ""}>${esc(t("Sort again", "إعادة التصنيف"))}</button>
         <select class="in sc-select" id="org-prov" aria-label="${esc(t("AI provider", "مزود الذكاء"))}">
           ${askList.map((p) => `<option value="${esc(p.id)}" ${activeProvId === p.id ? "selected" : ""}>${esc(EL.loc(p.name))}</option>`).join("")}
         </select>
-        <button type="button" class="btn primary" id="org-run-ai" ${orgState.analyzing ? "disabled" : ""}>${esc(orgState.analyzing ? t("Analysing…", "جارٍ التحليل…") : t("Analyse with AI", "تحليل بالذكاء"))}</button>
+        <button type="button" class="btn" id="org-run-ai" ${orgState.analyzing ? "disabled" : ""}>${esc(orgState.analyzing ? t("Looking…", "جارٍ الفحص…") : t("Also ask AI", "سؤال الذكاء أيضاً"))}</button>
         ${plan && plan.usedAi ? `<span class="chip ok">${esc((usedProvObj && usedProvObj.name) || plan.aiProviderId || "AI")}</span>` : ""}
-        ${orgState.lastBatchId ? `<button type="button" class="btn" id="org-undo" style="margin-inline-start:auto">${esc(t("Undo organise", "تراجع عن التنظيم"))}</button>` : ""}
+        ${orgState.lastBatchId ? `<button type="button" class="btn" id="org-undo" style="margin-inline-start:auto">${esc(t("Undo the last sorting", "التراجع عن آخر تصنيف"))}</button>` : ""}
       </div>`;
 
     if (orgState.error) html += `<div class="sc-error">${esc(orgState.error)}</div>`;
 
     if (!plan) {
       html += `<div class="empty">
-        <h3>${esc(t("Ready to review your catalog", "جاهز لمراجعة الفهرس"))}</h3>
-        <p>${esc(t("Categorizer rules run locally first. The optional AI pass sends only app names and categories — never paths, usernames, or secrets.", "تعمل قواعد التصنيف محلياً أولاً. ويرسل المسار الذكي أسماء التطبيقات والفئات فقط دون أي مسارات أو أسماء مستخدمين."))}</p>
+        <h3>${esc(t("Sort your programs again", "إعادة تصنيف برامجك"))}</h3>
+        <p>${esc(t("You see every change first and can undo it later. What you sorted yourself is not touched. If you also ask AI, it gets names and categories only, never folders or your user name.", "ترى كل تغيير أولاً ويمكنك التراجع عنه لاحقاً. لا يتغير ما صنّفته بنفسك. وإن سألت الذكاء أيضاً فلا يصله سوى الأسماء والفئات، دون المجلدات أو اسم المستخدم."))}</p>
       </div></section>`;
       return html;
     }
@@ -132,7 +131,7 @@
     </div>`;
 
     if (moves.length) {
-      html += `<div class="setgroup">${esc(t(`Category proposals (${fmtNum(moves.length)})`, `مقترحات التصنيف (${fmtNum(moves.length)})`))}</div>
+      html += `<div class="setgroup">${esc(t(`New categories (${fmtNum(moves.length)})`, `الفئات الجديدة (${fmtNum(moves.length)})`))}</div>
         <div class="implist sc-list">
           ${moves.map((m) => {
             const on = orgState.selectedMoves.has(m.key);
@@ -140,17 +139,17 @@
               <label>
                 <input type="checkbox" data-org-mv="${esc(m.key)}" ${on ? "checked" : ""}>
                 <span class="in-name">${esc(m.name)}</span>
-                <span class="chip dim">${esc(m.currentCat)}</span>
-                <span>→</span>
-                <span class="chip ok">${esc(m.proposedCat)}</span>
+                <span class="chip dim">${esc(EL.loc(m.currentCat))}</span>
+                <span>${isAr() ? "←" : "→"}</span>
+                <span class="chip ok">${esc(EL.loc(m.proposedCat))}</span>
                 ${(m.tags || []).map((tg) => `<span class="chip">${esc(tg)}</span>`).join("")}
-                <span class="chip dim">${esc(m.source)}</span>
+                ${m.source === "ai" ? `<span class="chip dim">${esc(t("AI", "ذكاء"))}</span>` : ""}
               </label>
             </div>`;
           }).join("")}
         </div>`;
     } else {
-      html += `<div class="hint">${esc(t("All catalog entries already match their suggested categories.", "جميع العناصر مطابقة لتصنيفاتها المقترحة."))}</div>`;
+      html += `<div class="hint">${esc(t("Everything is in its place.", "كل شيء في مكانه."))}</div>`;
     }
 
     if (groups.length) {

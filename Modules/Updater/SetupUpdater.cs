@@ -47,7 +47,7 @@ internal sealed class SetupUpdater : ILauncherModule
     };
 
     public bool IsRunning => _running;
-    public int LastPendingCount => _lastItems.Count(i => !i.Excluded && !i.Held);
+    public int LastPendingCount => _lastItems.Count(i => i.Wanted);
 
     public SetupUpdater(IReadOnlyList<IUpdateSource>? customSources = null)
     {
@@ -81,7 +81,7 @@ internal sealed class SetupUpdater : ILauncherModule
 
     public IEnumerable<StatusChip> Chips()
     {
-        int pending = _lastItems.Count(i => !i.Excluded && !i.Held);
+        int pending = LastPendingCount;
         if (pending <= 0) yield break;
         yield return new StatusChip("updater", $"{pending} updates", "warn", "Pending software updates — click to open Updates");
     }
@@ -304,6 +304,20 @@ internal sealed class SetupUpdater : ILauncherModule
                 return new { @event = "settingsUpdated", ok = true, items = _lastItems };
             }
 
+            // Not this version, but the next one again.
+            case "skipVersion":
+            {
+                if (_ctx is null) return new { ok = false, error = "Updater not initialized." };
+                var cfg = _ctx.Config();
+                var skipped = (cfg.Settings.Updater ??= new UpdaterSettings()).SkippedVersions ??= new Dictionary<string, string>();
+                var key = S("key");
+                if (B("skip") && _lastItems.FirstOrDefault(i => ItemKey(i).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } item) skipped[ItemKey(item)] = item.Available;
+                else skipped.Remove(key);
+                _ctx.Save();
+                _lastItems = ApplySettingsFlags(_lastItems, cfg).ToList();
+                return new { @event = "settingsUpdated", ok = true, items = _lastItems, skippedVersions = skipped };
+            }
+
             case "holdMajor":
             {
                 if (_ctx is null) return new { ok = false, error = "Updater not initialized." };
@@ -344,7 +358,10 @@ internal sealed class SetupUpdater : ILauncherModule
                     : source.Equals("npm", StringComparison.OrdinalIgnoreCase)
                         ? await NpmSource.LookupReleaseNotesAsync(id, ct).ConfigureAwait(false)
                         : _lastItems.FirstOrDefault(i => i.Source == source && i.Id == id)?.NotesUrl ?? "";
-                return new { @event = "releaseNotes", ok = !string.IsNullOrWhiteSpace(url), source, id, url };
+                // The page cannot open windows. The address comes from the package, so only a plain web address is opened.
+                bool ok = Uri.TryCreate(url, UriKind.Absolute, out var web) && web.Scheme == Uri.UriSchemeHttps;
+                if (ok) PcEdge.OpenWeb(web!.AbsoluteUri);
+                return new { @event = "releaseNotes", ok, source, id };
             }
 
             case "topgradeDryRun":
@@ -483,7 +500,7 @@ internal sealed class SetupUpdater : ILauncherModule
 
             _lastItems = ApplySettingsFlags(_lastItems, cfg).ToList();
             var toApply = _lastItems
-                .Where(i => !i.Excluded && !i.Blocklisted && !i.Held)
+                .Where(i => i.Wanted && !i.Blocklisted)
                 .Where(i => selectedKeys.Count == 0 || selectedKeys.Contains(ItemKey(i)))
                 .ToList();
 
@@ -628,9 +645,9 @@ internal sealed class SetupUpdater : ILauncherModule
                                 message = ev.Line,
                             });
 
-                            var resObj = new { source = ev.Source, id = ev.Id, ok, rebootRequired = ev.RebootRequired == true, message = ev.Line };
+                            var resObj = new { source = ev.Source, id = ev.Id, ok, rebootRequired = ev.RebootRequired == true, message = ev.Line, reason = ok ? "" : UpdaterExec.FailureReason(ev.Line) };
                             results.Add(resObj);
-                            _ctx.Post("mod:updater", new { @event = "itemDone", source = ev.Source, id = ev.Id, ok, rebootRequired = ev.RebootRequired == true, line = ev.Line });
+                            _ctx.Post("mod:updater", new { @event = "itemDone", source = ev.Source, id = ev.Id, ok, rebootRequired = ev.RebootRequired == true, line = ev.Line, reason = ok ? "" : UpdaterExec.FailureReason(ev.Line) });
                         }
 
                         if (preventAutoRestart)
@@ -885,11 +902,12 @@ internal sealed class SetupUpdater : ILauncherModule
                     heldMajor = hm;
                 }
             }
+            bool isSkipped = upd.SkippedVersions is { } skipped && skipped.TryGetValue(key, out var version) && version.Equals(it.Available, StringComparison.OrdinalIgnoreCase);
             bool isMs = IsMicrosoftUpdate(it) || it.Name.Contains("Microsoft", StringComparison.OrdinalIgnoreCase);
             var flags = it.Flags ?? Array.Empty<string>();
             if (IsPinnedDevRuntime(it) && !flags.Contains("dev-runtime", StringComparer.OrdinalIgnoreCase))
                 flags = flags.Concat(new[] { "dev-runtime" }).ToArray();
-            return it with { Excluded = isExcl, Held = isHeld, HeldMajor = heldMajor, Blocklisted = isBlocklisted, IsMicrosoft = isMs, Flags = flags };
+            return it with { Excluded = isExcl, Held = isHeld, HeldMajor = heldMajor, Blocklisted = isBlocklisted, Skipped = isSkipped, IsMicrosoft = isMs, Flags = flags };
         }).ToList();
     }
 

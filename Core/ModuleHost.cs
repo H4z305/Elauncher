@@ -184,15 +184,17 @@ internal sealed class ModuleHost
         }
     }
 
-    public async Task StopAllAsync()
+    /// <summary>All at once and away from the window, so one slow module holds up neither the others nor the user.</summary>
+    /// <returns>False if some were still busy after the limit. They end with the process.</returns>
+    public async Task<bool> StopAllAsync(TimeSpan limit)
     {
-        foreach (var e in _entries)
+        var all = Task.WhenAll(_entries.Where(e => e.State != ModuleState.Off).Select(e => Task.Run(async () =>
         {
-            if (e.State == ModuleState.Off) continue;
             try { await e.Module.StopAsync(); }
             catch (Exception ex) { _ctx?.Log($"module {e.Module.Id} stop failed", ex); }
             e.State = ModuleState.Off;
-        }
+        })));
+        return await Task.WhenAny(all, Task.Delay(limit)) == all;
     }
 
     public IReadOnlyList<(ILauncherModule M, ModuleState S, string Error)> List() =>

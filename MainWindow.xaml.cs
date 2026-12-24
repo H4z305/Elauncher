@@ -28,7 +28,6 @@ public partial class MainWindow : Window
     private string _captureStatus = "off";
     private readonly Dictionary<int, string> _layoutHotkeys = new();
     private readonly Dictionary<string, string> _layoutHotkeyStatuses = new(StringComparer.OrdinalIgnoreCase);
-    private const double DefaultW = 940, DefaultH = 640, CompactW = 400, CompactH = 640;
 
     private readonly bool _devtools;
     private string? _pendingImportPack;
@@ -49,9 +48,10 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _deskTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     private readonly List<FileSystemWatcher> _watchers = new();
     private bool _polling;
+    private bool _restoreMode = true;
+    private string _modeAtStart = "normal";
     private DateTime _lastUpdateCheck = DateTime.MinValue;
     private UpdateInfo? _pendingUpdate;
-    private object? _lastUpdateStatus;
     private string _balloonAction = "import";
     private bool _pkgCheckInFlight;
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
@@ -127,6 +127,7 @@ public partial class MainWindow : Window
     public void Prepare()
     {
         _cfg = Store.Load();
+        UpgradeCatalog();
         _services = _modules.Get<ServicesModule>("services");
         _editionBranding = EditionKey.GetActiveBranding();
         var ctx = new ModuleContext(() => _cfg, ScheduleSave, Post, (msg, ex) => Log.Error(msg, ex));
@@ -161,15 +162,37 @@ public partial class MainWindow : Window
         ApplyHotkey();
         ApplyLayoutHotkeys();
         BuildTray();
+        _failedVersion = Updater.FailedAttempt();
         _startIndex = Task.Run(Catalog.IndexStartMenu);
         if (string.IsNullOrWhiteSpace(_cfg.Settings.TidyFolder)) _cfg.Settings.TidyFolder = Desktop.FindTidyFolder();
         StartDesktopWatch();
 
+        _modeAtStart = _cfg.Settings.WindowState;
         _preloading = true;
         ShowActivated = false;
         Left = -32000; Top = -32000;
         Show();
         _ = InitWebAsync();
+    }
+
+    private void UpgradeCatalog()
+    {
+        if (Store.Status.RecoveryRequired) return;   // nothing of the user's is open yet
+        bool changed = Starter.FollowMovedFolders(_cfg);
+        if (_cfg.UpgradeRev < Upgrade.Rev && Store.BackupBefore("2.2.0"))
+        {
+            // Entries that packs brought along: older files do not mark them, but the packs know their names.
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pack in _cfg.Settings.Packs)
+            {
+                try { names.UnionWith((PackLoader.Read(pack.Path).Def.Catalog?.Seed ?? []).Select(s => s.Name)); }
+                catch (Exception ex) { Log.Error("pack " + pack.Id + " could not be read for the upgrade", ex); }
+            }
+            changed |= Upgrade.Run(_cfg, names);
+            _grown = _cfg.Notice?.Resized == true;
+            Log.Info($"upgraded the catalog: {_cfg.Notice?.Removed.Count ?? 0} starter entries removed");
+        }
+        if (changed) Store.Save(_cfg);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -186,6 +209,7 @@ public partial class MainWindow : Window
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
+        ModeChanged();
         if (WindowState == WindowState.Minimized)
         {
             _runTimer.Stop();
@@ -209,6 +233,7 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (OnPlacementMessage(msg, lParam)) { handled = true; return IntPtr.Zero; }
         if (msg == Native.WM_QUERYENDSESSION)
         {
             bool isLogoff = (lParam.ToInt64() & Native.ENDSESSION_LOGOFF) != 0;
@@ -247,7 +272,7 @@ public partial class MainWindow : Window
         _restTimer.Stop();
         if (_pageLost) { _replacedAt.Clear(); ReplacePage("opened without a page"); }
         else if (_askedAt is { } asked && DateTime.UtcNow - asked > TimeSpan.FromSeconds(5)) ReplacePage("no answer to the last opening");
-        bool wasPreloading = _preloading;
+        bool wasPreloading = _preloading, firstTime = _restoreMode;
         if (_preloading) { _preloading = false; ShowActivated = true; }
         bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
         if ((wasPreloading || ShowInTaskbar != wantTb) && IsVisible)
@@ -256,11 +281,13 @@ public partial class MainWindow : Window
         Native.ApplyTaskbarStyle(_hwnd, wantTb);
         if (!IsVisible || IsParked())
         {
-            PositionWindow();
+            if (WindowState != WindowState.Maximized) PositionWindow();
             Show();
+            if (firstTime) { _restoreMode = false; SetWindowMode(_modeAtStart); }
+            else if (WindowState == WindowState.Maximized) FillScreen();   // the screens may have changed meanwhile
         }
         Native.ApplyTaskbarStyle(_hwnd, wantTb);
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (WindowState == WindowState.Minimized) Native.ShowWindow(_hwnd, Native.SW_RESTORE);   // back to what it was, also maximized
         Activate();
         Native.SetForegroundWindow(_hwnd);
         _shownAt = DateTime.UtcNow;
@@ -385,7 +412,7 @@ public partial class MainWindow : Window
         {
             if (!IsVisible || IsParked())
             {
-                PositionWindow();
+                if (WindowState != WindowState.Maximized) PositionWindow();
                 Show();
             }
             bool wantTb = _cfg.Settings?.ShowInTaskbar ?? true;
@@ -403,83 +430,39 @@ public partial class MainWindow : Window
         HideLauncher();
     }
 
-    private async void Quit()
+    private bool _quitWhenUpdated;
+
+    /// <param name="sure">The user already answered the question about a running update.</param>
+    private async void Quit(bool sure = false)
     {
+        if (_quitting) return;
+        if (!sure && _modules.Get<Modules.Updater.SetupUpdater>("updater")?.IsRunning == true)
+        {
+            Summon();
+            Post("askQuit", new { });
+            return;
+        }
         CaptureGeometry();
         if (!SaveCatalog()) { Summon(); return; }
         _quitting = true;
+        // Everything is saved. What is left takes a moment, and nobody has to watch it.
+        Hide();
+        if (_tray is not null) _tray.Visible = false;
+        _downloadCts?.Cancel();
         _restartGuardTimer.Stop();
         if (_hwnd != IntPtr.Zero) { try { Native.ShutdownBlockReasonDestroy(_hwnd); } catch { } }
-        await _modules.StopAllAsync();
+        await _modules.StopAllAsync(TimeSpan.FromSeconds(1.5));
+        if (_updateReady && !_installing && _pendingUpdate is { } update)
+        {
+            var error = await Updater.Install(update, "none");
+            if (error.Length > 0) Log.Error("update on quit: " + error);
+        }
         Native.UnregisterHotKey(_hwnd, HotkeyId);
         Native.UnregisterHotKey(_hwnd, CaptureId);
         UnregisterLayoutHotkeys();
         foreach (var w in _watchers) { try { w.Dispose(); } catch { } }
-        if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
+        _tray?.Dispose();
         Application.Current.Shutdown();
-    }
-
-    // ================================================================== geometry
-
-    /// <summary>True while the window sits in its off-screen preload spot. Judged by the real pixel rect:
-    /// Windows clamps far-negative positions (≈ -32768 px), which WPF reports scaled by DPI.</summary>
-    private bool IsParked()
-    {
-        return Native.GetWindowRect(_hwnd, out var r) && (r.Left <= -20000 || r.Top <= -20000);
-    }
-
-
-    private void PositionWindow()
-    {
-        var s = _cfg.Settings;
-        double scale = Math.Max(96, Native.GetDpiForWindow(_hwnd)) / 96.0;
-        var cur = System.Windows.Forms.Cursor.Position;
-        var wa = System.Windows.Forms.Screen.FromPoint(cur).WorkingArea;
-
-        int w, h;
-        if (s.Compact) { w = (int)(CompactW * scale); h = (int)(CompactH * scale); }
-        else { w = s.W > 0 ? s.W : (int)(DefaultW * scale); h = s.H > 0 ? s.H : (int)(DefaultH * scale); }
-        w = Math.Min(w, wa.Width); h = Math.Min(h, wa.Height);
-
-        // Only trust a remembered rectangle that is a sane size and mostly on a real screen.
-        // (A minimized-then-restored window can leave a tiny rect parked at the screen's bottom edge.)
-        bool saved = s.W > 0 && (s.Compact || (s.W >= (int)(560 * scale) && s.H >= (int)(360 * scale)))
-            && System.Windows.Forms.Screen.AllScreens.Any(sc =>
-            {
-                var vis = System.Drawing.Rectangle.Intersect(sc.WorkingArea, new System.Drawing.Rectangle(s.X, s.Y, Math.Max(1, w), Math.Max(1, h)));
-                return (long)vis.Width * vis.Height >= 0.6 * w * h;
-            });
-        if (!saved && !s.Compact && (s.W > 0 && (s.W < (int)(560 * scale) || s.H < (int)(360 * scale))))
-        { w = Math.Min((int)(DefaultW * scale), wa.Width); h = Math.Min((int)(DefaultH * scale), wa.Height); }
-        int x, y;
-        if (saved) { x = s.X; y = s.Y; }
-        else
-        {
-            x = wa.Left + (wa.Width - w) / 2;
-            y = wa.Top + (wa.Height - h) / 2 - (int)(wa.Height * 0.05);
-        }
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
-    }
-
-    private void CaptureGeometry()
-    {
-        if (_hwnd == IntPtr.Zero || !IsVisible || IsParked()) return;
-        if (WindowState != WindowState.Normal) return;
-        if (!Native.GetWindowRect(_hwnd, out var r)) return;
-        double sc = Math.Max(96, Native.GetDpiForWindow(_hwnd)) / 96.0;
-        if (!_cfg.Settings.Compact && ((r.Right - r.Left) < 560 * sc || (r.Bottom - r.Top) < 360 * sc)) return;
-        _cfg.Settings.X = r.Left; _cfg.Settings.Y = r.Top;
-        if (!_cfg.Settings.Compact) { _cfg.Settings.W = r.Right - r.Left; _cfg.Settings.H = r.Bottom - r.Top; }
-    }
-
-    private void ApplyCompact(bool compact)
-    {
-        double scale = Math.Max(96, Native.GetDpiForWindow(_hwnd)) / 96.0;
-        if (!Native.GetWindowRect(_hwnd, out var r)) return;
-        if (!_cfg.Settings.Compact && compact) { _cfg.Settings.W = r.Right - r.Left; _cfg.Settings.H = r.Bottom - r.Top; }
-        int w = compact ? (int)(CompactW * scale) : (_cfg.Settings.W > 0 ? _cfg.Settings.W : (int)(DefaultW * scale));
-        int h = compact ? (int)(CompactH * scale) : (_cfg.Settings.H > 0 ? _cfg.Settings.H : (int)(DefaultH * scale));
-        Native.SetWindowPos(_hwnd, IntPtr.Zero, r.Left, r.Top, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
     // ================================================================== web view + bridge
@@ -520,6 +503,7 @@ public partial class MainWindow : Window
             };
             core.ProcessFailed += (_, a) => OnProcessFailed(browser, a);
 
+            ApplyZoom();
             core.Navigate("https://elauncher.local/index.html");
         }
         catch (Exception ex)
@@ -587,6 +571,13 @@ public partial class MainWindow : Window
                     break;
                 case "launch": await LaunchChecked(S("id"), B("admin"), B("force")); break;
                 case "focus": FocusOrLaunch(S("id")); break;
+                case "launchMany":
+                {
+                    // Lightly staggered, like a workspace, so that the windows do not fight for the focus.
+                    var ids = root.GetProperty("ids").EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+                    foreach (var one in ids) { await LaunchChecked(one, false, false); await Task.Delay(350); }
+                    break;
+                }
                 case "openLocation": OpenLocation(S("id")); break;
                 case "runRaw": RunRaw(S("text")); break;
                 case "saveConfig":
@@ -598,7 +589,16 @@ public partial class MainWindow : Window
                 case "startMenu": await SendStartMenu(); break;
                 case "compact": ApplyCompact(B("on")); break;
                 case "keepOpen": _keepOpen = B("on"); break;
-                case "drag": ReleaseCapture(); SendMessage(_hwnd, 0xA1, (IntPtr)2, IntPtr.Zero); break;
+                case "drag": DragWindow(); break;
+                case "windowMode": SetWindowMode(S("mode")); break;
+                case "fileInfo": _ = SendFileInfo(S("id")); break;
+                case "undoUpgrade":
+                    Upgrade.UndoRemoval(_cfg);
+                    SaveCatalog();
+                    Post("meta", new { config = _cfg });
+                    _ = RefreshIconsAndRepair();
+                    break;
+                case "noticeSeen": _cfg.Notice = null; SaveCatalog(); break;
                 case "hide": HideLauncher(); break;
                 case "minimize":
                     if (!IsVisible) Show();
@@ -606,7 +606,8 @@ public partial class MainWindow : Window
                     WindowState = WindowState.Minimized;
                     break;
                 case "closeRequest": HandleCloseRequest(S("action")); break;
-                case "quit": Quit(); break;
+                case "quit": Quit(B("sure")); break;
+                case "quitWhenUpdated": _quitWhenUpdated = B("on"); break;
                 case "activateKey":
                 {
                     var rawKey = S("key");
@@ -695,6 +696,7 @@ public partial class MainWindow : Window
                     break;
                 }
                 case "checkUpdate": await CheckForUpdate(true); break;
+                case "downloadUpdate": _ = DownloadUpdate(); break;
                 case "installUpdate": await InstallUpdate(); break;
                 case "pickUpdateFeed": PickUpdateFeed(); break;
                 case "setUpdateFeed":
@@ -774,6 +776,7 @@ public partial class MainWindow : Window
         {
             config = _cfg,
             exists = meta.Exists,
+            offline = meta.Offline,
             running = _running,
             visible = IsVisible && !_preloading,   // the first "shown" goes out before the page can hear it
             hotkeyStatus = _hotkeyStatus,
@@ -796,7 +799,9 @@ public partial class MainWindow : Window
             askProviders = AskProvidersPayload(),
             captureFolder = Capture.DefaultFolder(_services?.CaptureTarget),
             currencySnapshot = CurrencyRates.GetCachedOrBaseline(),
-            update = _lastUpdateStatus,
+            update = UpdateStatus(),
+            starter = Starter.Entries(),
+            windowMode = WindowMode,
         });
         bool first = !_loadedOnce;
         _loadedOnce = true;
@@ -845,10 +850,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private (Dictionary<string, bool> Exists, int Missing) ComputeMeta()
+    /// <summary>Offline: on a drive that is not connected, so neither there nor missing.</summary>
+    private (Dictionary<string, bool> Exists, List<string> Offline) ComputeMeta() => (
+        _cfg.Apps.ToDictionary(a => a.Id, Catalog.Exists),
+        _cfg.Apps.Where(a => !Catalog.Exists(a) && Catalog.IsOffline(a)).Select(a => a.Id).ToList());
+
+    /// <summary>Where the program file really is. Looked up when asked, because it can mean reading a few files.</summary>
+    private async Task SendFileInfo(string id)
     {
-        var exists = _cfg.Apps.ToDictionary(a => a.Id, Catalog.Exists);
-        return (exists, exists.Count(kv => !kv.Value));
+        if (Find(id) is not { } e) return;
+        var (file, offline) = await Task.Run(() => (Modules.Scanner.RealFile.Of(e.Path, e.Args), Catalog.IsOffline(e)));
+        Post("fileInfo", new { id, file, offline });
     }
 
     private async Task RefreshIconsAndRepair()
@@ -860,7 +872,7 @@ public partial class MainWindow : Window
             if (_startIndex is not null)
             {
                 var index = await _startIndex;
-                foreach (var a in _cfg.Apps.Where(a => a.Kind == "app" && !Catalog.Exists(a)))
+                foreach (var a in _cfg.Apps.Where(a => a.Kind == "app" && !Catalog.Exists(a) && !Catalog.IsOffline(a)))
                 {
                     var hit = Catalog.Repair(a, index);
                     if (hit is null) continue;
@@ -890,6 +902,7 @@ public partial class MainWindow : Window
             Post("meta", new
             {
                 exists = meta.Exists,
+                offline = meta.Offline,
                 icons = icons.ToDictionary(kv => kv.Key, kv => "https://icons.elauncher.local/" + kv.Value),
                 covers,
                 stats,
@@ -912,7 +925,7 @@ public partial class MainWindow : Window
         var ns = incoming.Settings ?? new Settings();
         // geometry belongs to the host, not the UI
         CatalogImport.KeepTrust(ns, old);
-        ns.X = old.X; ns.Y = old.Y; ns.W = old.W; ns.H = old.H;
+        ns.X = old.X; ns.Y = old.Y; ns.W = old.W; ns.H = old.H; ns.WindowState = old.WindowState;
         ns.Theme ??= new ThemeSettings();
         if (ns.Theme.Backdrop is "mica" or "acrylic" or "solid") ns.Backdrop = ns.Theme.Backdrop;
         else ns.Theme.Backdrop = ns.Backdrop;
@@ -941,6 +954,7 @@ public partial class MainWindow : Window
 
         ns.LastUpdateCheck = old.LastUpdateCheck;
         ApplyBackdrop();
+        ApplyZoom();
         if (hotkeyChanged) { ApplyHotkey(); Post("hotkeyStatus", new { status = _hotkeyStatus }); }
         if (captureChanged) { ApplyCaptureHotkey(); Post("captureHotkeyStatus", new { status = _captureStatus }); }
         ApplyLayoutHotkeys();
@@ -949,7 +963,8 @@ public partial class MainWindow : Window
         if (taskbarChanged && IsVisible && !_preloading) SyncWindowTaskbar();
 
         ScheduleSave();
-        Post("meta", new { config = _cfg });
+        var meta = ComputeMeta();
+        Post("meta", new { config = _cfg, exists = meta.Exists, offline = meta.Offline });
         _ = RefreshIconsAndRepair();
     }
 
@@ -1135,7 +1150,8 @@ public partial class MainWindow : Window
         if (e is null) return;
         try
         {
-            var p = Catalog.Expand(e.Path).Trim();
+            var p = Modules.Scanner.RealFile.Of(e.Path, e.Args);
+            if (p.Length == 0) p = Catalog.Expand(e.Path).Trim();
             if (File.Exists(p)) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{p}\"") { UseShellExecute = true });
             else if (Directory.Exists(p)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{p}\"") { UseShellExecute = true });
             else Post("toast", new { kind = "err", text = "That location doesn't exist anymore." });
@@ -1240,8 +1256,18 @@ public partial class MainWindow : Window
     private async Task SendStartMenu()
     {
         var list = _startIndex is null ? new List<StartItem>() : await _startIndex;
-        Post("startMenu", list.Select(i => new { name = i.Name, path = i.Target, args = i.Args }));
+        Post("startMenu", await Task.Run(() => list.Select(Located).ToList()));
     }
+
+    /// <summary>A Start menu item with its real file and the category it would get.</summary>
+    private object Located(StartItem i)
+    {
+        var file = Modules.Scanner.RealFile.Of(i.Target, i.Args);
+        return new { name = i.Name, path = i.Target, args = i.Args, file, cat = CategoryOf(i.Name, i.Target, i.Args, file) };
+    }
+
+    private string CategoryOf(string name, string path, string args, string file) =>
+        Modules.Scanner.Categorizer.Judge(new(name, path, args, Aumid: Modules.Scanner.ProgramScanner.ExtractAumid(path, args), File: file), _services?.CategoryRules).Cat;
 
     // ================================================================== running detection
 
@@ -1410,7 +1436,7 @@ public partial class MainWindow : Window
         var list = await Task.Run(Games.Installed);
         Post("games", list.Select(g => new
         {
-            source = g.Source, id = g.Id, name = g.Name, launch = g.Launch, exe = g.Exe,
+            source = g.Source, id = g.Id, name = g.Name, launch = g.Launch, exe = g.Exe, file = g.Exe.Length > 0 ? g.Exe : g.Dir,
             cover = g.Cover.Length > 0 ? "https://icons.elauncher.local/" + g.Cover : "",
         }));
     }
@@ -1428,7 +1454,7 @@ public partial class MainWindow : Window
                 var have = new HashSet<string>(_cfg.Apps.Select(a => a.Name), StringComparer.OrdinalIgnoreCase);
                 var fresh = index.Where(i => !known.Contains(i.Name) && !have.Contains(i.Name)).ToList();
                 if (fresh.Count > 0)
-                    Post("newPrograms", fresh.Select(i => new { name = i.Name, path = i.Target, args = i.Args }));
+                    Post("newPrograms", await Task.Run(() => fresh.Select(Located).ToList()));
             }
             _cfg.KnownStart = names;
             ScheduleSave();
@@ -1451,10 +1477,11 @@ public partial class MainWindow : Window
                 else if (ext == ".lnk")
                 {
                     var (t, a) = Catalog.ResolveShortcut(path);
-                    found.Add(new { name = Path.GetFileNameWithoutExtension(path), path = string.IsNullOrEmpty(t) ? path : t, args = a, kind = "app" });
+                    var name = Path.GetFileNameWithoutExtension(path);
+                    found.Add(new { name, path = string.IsNullOrEmpty(t) ? path : t, args = a, kind = "app", cat = CategoryOf(name, t, a, Modules.Scanner.RealFile.Of(t, a)) });
                 }
                 else
-                    found.Add(new { name = Path.GetFileNameWithoutExtension(path), path, args = "", kind = "app" });
+                    found.Add(new { name = Path.GetFileNameWithoutExtension(path), path, args = "", kind = "app", cat = ext == ".exe" ? CategoryOf(Path.GetFileNameWithoutExtension(path), path, "", path) : "" });
             }
             if (found.Count > 0) Post("dropped", found);
         }
@@ -1528,11 +1555,12 @@ public partial class MainWindow : Window
             Post("meta", new { config = _cfg });
             _ = RefreshIconsAndRepair();
         }
-        else if (module == "updater" && verb is "apply" or "blocklistAdd" or "blocklistRemove" or "blocklistAddMany" or "setSource" or "setCadence" or "setPreventAutoRestart" or "setPreventAutoLaunch" or "autoCloseNoticeSeen")
+        else if (module == "updater" && verb is "apply" or "blocklistAdd" or "blocklistRemove" or "blocklistAddMany" or "setSource" or "setCadence" or "setPreventAutoRestart" or "setPreventAutoLaunch" or "autoCloseNoticeSeen" or "skipVersion")
         {
             SaveCatalog();
             if (verb == "apply")
             {
+                if (_quitWhenUpdated) { Quit(sure: true); return; }
                 Post("meta", new { config = _cfg });
                 _ = ReportDesktop();
             }
@@ -1681,7 +1709,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException) { Post("askDone", new { seq, cancelled = true }); }
         catch (Exception ex)
         {
-            var msg = ex is HttpRequestException ? "Ollama isn't running — start it from the launcher (Local AI → Ollama)." : ex.Message;
+            var msg = ex is HttpRequestException ? "Ollama isn't running. Start Ollama and ask again." : ex.Message;
             Post("askDone", new { seq, error = msg });
         }
     }
@@ -1801,6 +1829,7 @@ public partial class MainWindow : Window
 
             ProfileBundle.ImportJson(_cfg, File.ReadAllText(dlg.FileName));
             ApplyBackdrop();
+            ApplyZoom();
             if (!string.Equals(oldHk, _cfg.Settings.Hotkey, StringComparison.OrdinalIgnoreCase)) ApplyHotkey();
             if (!string.Equals(oldCap, _cfg.Settings.CaptureHotkey, StringComparison.OrdinalIgnoreCase)) ApplyCaptureHotkey();
             ApplyLayoutHotkeys();
@@ -1996,38 +2025,90 @@ public partial class MainWindow : Window
         try { CaptureGeometry(); SaveCatalog(); } catch { }
     }
 
+    // ================================================================== our own updates
+
+    private CancellationTokenSource? _downloadCts;
+    private bool _updateReady, _installing;
+    private int _updatePercent = -1;                                   // -1: not downloading
+    private string _updateError = "", _failedVersion = "";
+    private bool _manualCheck;
+
+    private object UpdateStatus() => new
+    {
+        state = _installing ? "installing" : _updateReady ? "ready" : _updatePercent >= 0 ? "downloading"
+            : _updateError.Length > 0 ? "error" : _pendingUpdate is not null ? "available" : _lastUpdateCheck == DateTime.MinValue ? "unknown" : "current",
+        current = Updater.Current.ToString(3),
+        latest = _pendingUpdate?.Version ?? "",
+        available = _pendingUpdate is not null,
+        notes = _pendingUpdate?.Notes ?? "",
+        percent = _updatePercent,
+        error = _updateError,
+        failed = _failedVersion,
+        feed = Updater.ResolveFeed(_cfg.Settings.UpdateFeed),
+        manual = _manualCheck,
+        checkedAt = _cfg.Settings.LastUpdateCheck,
+    };
+
+    private void PublishUpdate()
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(PublishUpdate)); return; }
+        Post("updateStatus", UpdateStatus());
+        _manualCheck = false;
+    }
+
+    /// <summary>On a connection that is paid by the megabyte, the user decides about the download.</summary>
+    private static bool PaidConnection()
+    {
+        try
+        {
+            var cost = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile()?.GetConnectionCost();
+            return cost is not null && (cost.NetworkCostType != Windows.Networking.Connectivity.NetworkCostType.Unrestricted || cost.Roaming);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { return false; }
+    }
+
+    private async Task DownloadUpdate()
+    {
+        if (_pendingUpdate is not { } info || _updatePercent >= 0 || _updateReady || _installing) return;
+        _downloadCts = new CancellationTokenSource();
+        (_updatePercent, _updateError) = (0, "");
+        PublishUpdate();
+        var (path, error) = await Updater.Download(info, p => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_updatePercent < 0 || p <= _updatePercent) return;
+            _updatePercent = p;
+            PublishUpdate();
+        })), _downloadCts.Token);
+        _updatePercent = -1;
+        if (_quitting) return;
+        _updateReady = path is not null;
+        _updateError = error;
+        if (error.Length > 0) Log.Error("update download: " + error);
+        PublishUpdate();
+        if (_updateReady && !IsVisible)
+            ShowTrayBalloon(L($"{BrandName} {info.Version} is ready", $"{BrandName} {info.Version} جاهز"),
+                L("It installs when you quit. Click to see what is new or to restart now.", "سيُثبَّت عند الإنهاء. انقر لترى الجديد أو لإعادة التشغيل الآن."), "appUpdate");
+    }
+
     private async Task CheckForUpdate(bool manual)
     {
         try
         {
-            if (!manual && !_cfg.Settings.AutoUpdate) return;
-            var feed = Updater.ResolveFeed(_cfg.Settings.UpdateFeed);
-            var (info, error) = await Updater.Fetch(feed);
+            if (!manual && !_cfg.Settings.AutoUpdate || _installing || _updatePercent >= 0) return;
+            var (info, error) = await Updater.Fetch(Updater.ResolveFeed(_cfg.Settings.UpdateFeed));
             _lastUpdateCheck = DateTime.Now;
             _cfg.Settings.LastUpdateCheck = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             ScheduleSave();
 
-            bool newer = info is not null && Updater.IsNewer(info);
-            _pendingUpdate = newer ? info : null;
-            var payload = new
-            {
-                current = Updater.Current.ToString(3),
-                latest = info?.Version ?? "",
-                available = newer,
-                notes = info?.Notes ?? "",
-                error,
-                feed,
-                manual,
-                checkedAt = _cfg.Settings.LastUpdateCheck,
-            };
-            _lastUpdateStatus = payload;
-            Post("updateStatus", payload);
-            if (newer && !manual)
-            {
-                Log.Info($"update available: {info!.Version}");
-                if (!IsVisible)
-                    ShowTrayBalloon(L($"{BrandName} v{info.Version} available", $"يتوفر {BrandName} v{info.Version}"), L("Click to open Settings and install the verified update.", "انقر لفتح الإعدادات وتثبيت التحديث الموثّق."), "appUpdate");
-            }
+            var newer = info is not null && Updater.IsNewer(info) ? info : null;
+            if (error.Length == 0 && newer != _pendingUpdate) (_pendingUpdate, _updateReady) = (newer, false);
+            (_updateError, _manualCheck) = (error, manual);
+            if (newer is not null) Log.Info($"update available: {newer.Version}");
+            // One that failed to install once is not tried again by itself.
+            bool byItself = newer is not null && newer.Version != _failedVersion && !PaidConnection();
+            if (!_updateReady && newer is not null && await Updater.Staged(newer) is not null && newer.Version != _failedVersion) _updateReady = true;
+            PublishUpdate();
+            if (!_updateReady && (byItself || manual)) await DownloadUpdate();
         }
         catch (Exception ex) { Log.Error("update check", ex); }
     }
@@ -2057,19 +2138,25 @@ public partial class MainWindow : Window
         finally { _pkgCheckInFlight = false; }
     }
 
+    /// <summary>"Restart to update". The installer closes us, replaces the files and opens the window again.</summary>
     private async Task InstallUpdate()
     {
-        var info = _pendingUpdate;
-        if (info is null) { Post("toast", new { kind = "err", text = "No update is pending." }); return; }
-        Post("toast", new { kind = "info", text = $"Downloading {info.Version}…" });
-        var (path, error) = await Updater.Download(info);
-        if (path is null) { Post("toast", new { kind = "err", text = error }); return; }
-        try
+        if (_installing) return;
+        if (_pendingUpdate is not { } info) { Post("toast", new { kind = "err", text = "No update is pending." }); return; }
+        if (!_updateReady) { await DownloadUpdate(); return; }
+        if (_modules.Get<Modules.Updater.SetupUpdater>("updater")?.IsRunning == true)
         {
-            if (!SaveCatalog()) return;
-            Updater.RunSilent(path);          // closes us, swaps the files, relaunches into the tray
+            Post("toast", new { kind = "err", text = "Programs are being updated. Elauncher can restart when that is done." });
+            return;
         }
-        catch (Exception ex) { Post("toast", new { kind = "err", text = ex.Message }); }
+        CaptureGeometry();
+        if (!SaveCatalog()) return;
+        _installing = true;
+        PublishUpdate();
+        var error = await Updater.Install(info, "show");
+        if (error.Length == 0) return;                                 // the installer ends this process
+        (_installing, _updateReady, _updateError) = (false, await Updater.Staged(info) is not null, error);
+        PublishUpdate();
     }
 
     private void PickUpdateFeed()
@@ -2234,8 +2321,15 @@ public partial class MainWindow : Window
         menu.Items.Add(open);
         if (_pendingUpdate is { } pu)
         {
-            var inst = new System.Windows.Forms.ToolStripMenuItem(L($"Install {BrandName} v{pu.Version}…", $"تثبيت {BrandName} v{pu.Version}…"));
-            inst.Click += (_, _) => _ = InstallUpdate();
+            var inst = new System.Windows.Forms.ToolStripMenuItem(_updateReady
+                ? L($"Restart to update to {pu.Version}", $"إعادة التشغيل للتحديث إلى {pu.Version}")
+                : L($"{BrandName} {pu.Version} is available…", $"يتوفر {BrandName} {pu.Version}…"));
+            inst.Click += (_, _) =>
+            {
+                if (_updateReady) { _ = InstallUpdate(); return; }
+                Summon();
+                Post("openView", new { view = "settings", tab = "updates" });
+            };
             menu.Items.Add(inst);
         }
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
@@ -2303,6 +2397,15 @@ public partial class MainWindow : Window
         var starItem = new System.Windows.Forms.ToolStripMenuItem(L("★ Star on GitHub", "★ نجمة على GitHub"));
         starItem.Click += (_, _) => OpenExternalUrl(GithubLinks.RepoUrl);
         menu.Items.Add(starItem);
+
+        var close = new System.Windows.Forms.ToolStripMenuItem(L("Close button does", "زر الإغلاق"));
+        foreach (var (id, en, ar) in new[] { ("tray", "Hide in the tray", "الإخفاء في شريط النظام"), ("minimize", "Minimize to the taskbar", "التصغير إلى شريط المهام"), ("quit", "Quit", "الإنهاء"), ("ask", "Ask every time", "السؤال كل مرة") })
+        {
+            var choice = new System.Windows.Forms.ToolStripMenuItem(L(en, ar)) { Checked = _cfg.Settings.CloseAction == id };
+            choice.Click += (_, _) => { _cfg.Settings.CloseAction = id; ScheduleSave(); Post("settingsChanged", _cfg.Settings); };
+            close.DropDownItems.Add(choice);
+        }
+        menu.Items.Add(close);
 
         var quit = new System.Windows.Forms.ToolStripMenuItem(L("Quit", "إنهاء"));
         quit.Click += (_, _) => Quit();

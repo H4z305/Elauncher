@@ -1,10 +1,10 @@
 ; Elauncher — per-user installer (no admin needed). Built by `build.ps1 -Package`.
 #define AppName "Elauncher"
 #ifndef AppVersion
-  #define AppVersion "2.1.1"
+  #define AppVersion "2.2.0"
 #endif
 #ifndef AppNumericVersion
-  #define AppNumericVersion "2.1.1.0"
+  #define AppNumericVersion "2.2.0.0"
 #endif
 
 [Setup]
@@ -54,8 +54,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
   ValueData: """{app}\Elauncher.exe"" --tray"; Tasks: startup; Flags: uninsdeletevalue
 
 [Run]
-; silent installs are updates (or scripted): bring the launcher straight back, hidden in the tray
-Filename: "{app}\Elauncher.exe"; Parameters: "--tray"; Flags: nowait runasoriginaluser skipifnotsilent
+; silent installs are updates (or scripted): bring the launcher straight back, hidden in the tray.
+; Elauncher says what the user wants with /ELAUNCHER=show (open the window) or /ELAUNCHER=none (they are quitting).
+Filename: "{app}\Elauncher.exe"; Parameters: "--tray"; Check: AfterUpdate('tray'); Flags: nowait runasoriginaluser skipifnotsilent
+Filename: "{app}\Elauncher.exe"; Check: AfterUpdate('show'); Flags: nowait runasoriginaluser skipifnotsilent
 ; interactive installs: offer to open it
 Filename: "{app}\Elauncher.exe"; Description: "Open Elauncher"; Flags: nowait postinstall skipifsilent
 
@@ -70,6 +72,11 @@ var
 begin
   Result := FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\10.*'), Rec);
   if Result then FindClose(Rec);
+end;
+
+function AfterUpdate(Wanted: String): Boolean;
+begin
+  Result := CompareText(ExpandConstant('{param:ELAUNCHER|tray}'), Wanted) = 0;
 end;
 
 function InitializeSetup(): Boolean;

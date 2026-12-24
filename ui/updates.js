@@ -12,7 +12,6 @@
     errors: {},
     topgrade: { detected: false, configPath: "" },
     filterSrc: "all",
-    onlyMicrosoft: false,
     q: "",
     showHidden: false,
     selectedKeys: new Set(),
@@ -27,11 +26,12 @@
     restartPrompt: null,
     restartCountdown: false,
     tracker: [],
-    trackerOpen: true,
     failedMap: new Map(),
     logs: [],
     lastResult: null,
-    notesCache: {},
+    summary: null,
+    optionsOpen: false,
+    sourcesOpen: false,
     topgradeOpen: false,
     topgradeLoading: false,
     topgradeOutput: "",
@@ -50,13 +50,14 @@
     return m ? m[1] : "";
   }
 
-  function pendingCount() {
-    return upState.items.filter((i) => !i.excluded && !i.held).length;
-  }
+  const wanted = (i) => !i.excluded && !i.held && !i.skipped;
+  const pendingCount = () => upState.items.filter(wanted).length;
 
   function scan() {
     upState.loading = true;
     upState.lastResult = null;
+    upState.summary = null;
+    upState.tracker = [];
     if (EL.state.view === "updates" && !EL.state.q) EL.render();
 
     if (EL.PREVIEW) {
@@ -98,18 +99,12 @@
     return it.source !== "windows-update" && /\bmicrosoft\b|onedrive|msedge|webview2|msteams|powertoys|vcredist|dotnet|office\s?365|\bwsl\b|visual\s?studio|vscode/i.test(hay);
   }
 
-  function filteredItems() {
+  function visibleItems() {
     const q = upState.q.trim().toLowerCase();
-    return upState.items.filter((it) => {
-      if (!upState.showHidden && (it.excluded || it.held)) return false;
-      if (upState.onlyMicrosoft && !isMicrosoftItem(it)) return false;
-      if (upState.filterSrc !== "all" && it.source !== upState.filterSrc) return false;
-      if (q) {
-        const hay = `${it.name} ${it.id} ${it.source} ${it.current} ${it.available}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return upState.items.filter((it) => (upState.showHidden ? !wanted(it) : wanted(it)) &&
+      (upState.filterSrc === "all" || it.source === upState.filterSrc) &&
+      (!q || `${it.name} ${it.id} ${it.source}`.toLowerCase().includes(q)))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   }
 
   function getPreventAutoRestart() {
@@ -130,243 +125,168 @@
     return upState.blocklist || ["onedrive", "python"];
   }
 
-  function failedItemsList() {
-    const out = [];
-    for (const f of upState.failedMap.values()) {
-      const cur = upState.items.find((x) => itemKey(x).toLowerCase() === f.key.toLowerCase());
-      if (cur && (cur.excluded || cur.held)) continue;
-      out.push(cur ? { ...f, source: cur.source, id: cur.id, name: cur.name, current: cur.current, available: cur.available } : f);
-    }
-    return out;
-  }
+  const sourceName = (id) => { const s = upState.sources.find((x) => x.id === id); return EL.loc(s ? s.name : id); };
+  const rowOf = (key) => (upState.tracker || []).find((r) => r.key.toLowerCase() === String(key).toLowerCase());
+  const canAdmin = (source) => source === "winget" || source === "choco" || source === "windows-update";
+  const canShowInstaller = (source) => source === "winget";
 
-  function canAdminRetry(source) {
-    return source === "winget" || source === "chocolatey" || source === "windows-update";
-  }
-
-  function canInteractiveRetry(source) {
-    return source === "winget";
-  }
-
-  function renderFailedItemButtons(item) {
-    const { esc } = EL;
-    const k = item.key || itemKey(item);
-    return `
-      <button type="button" class="btn small primary" data-up-retry="${esc(k)}">${esc(t("Retry", "إعادة المحاولة"))}</button>
-      ${canAdminRetry(item.source) ? `<button type="button" class="btn small" data-up-retry-admin="${esc(k)}" title="${esc(t("Retry with administrator privileges", "إعادة المحاولة بصلاحيات المسؤول"))}">${esc(t("Admin", "مسؤول"))}</button>` : ""}
-      ${canInteractiveRetry(item.source) ? `<button type="button" class="btn small" data-up-retry-ui="${esc(k)}" title="${esc(t("Run installer interactively (helps when silent upgrade has no matching installer)", "تشغيل المثبت تفاعلياً (مفيد عند فشل التحديث الصامت)"))}">${esc(t("Interactive", "تفاعلي"))}</button>` : ""}
-      <button type="button" class="btn small" data-up-block-one="${esc(item.id)}" data-up-block-key="${esc(k)}" title="${esc(t("Never try updating this app again", "عدم محاولة تحديث هذا التطبيق مستقبلاً"))}">${esc(t("Block", "حظر"))}</button>`;
-  }
-
-  function renderFailedBanner() {
-    if (upState.applying) return "";
-    const failed = failedItemsList();
-    if (!failed.length) return "";
-    const { esc } = EL;
-    const adminCount = failed.filter((x) => canAdminRetry(x.source)).length;
-    const uiCount = failed.filter((x) => canInteractiveRetry(x.source)).length;
-    return `<div class="up-restart-banner warn" id="up-failed-banner">
-      <div class="up-rb-text">
-        <b>${esc(t(`${fmtNum(failed.length)} failed update(s) ready to retry`, `${fmtNum(failed.length)} تحديث فاشل جاهز لإعادة المحاولة`))}</b>
-        <span>${esc(t("Retry normally, run elevated (Admin), open interactive installer for WinGet, or add to blocklist.", "أعد المحاولة عادياً أو كمسؤول أو تفاعلياً عبر WinGet أو أضف للقائمة المحظورة."))}</span>
-      </div>
-      <div class="sc-bulk">
-        <button type="button" class="btn small primary" id="up-retry-all">${esc(t(`Retry failed (${fmtNum(failed.length)})`, `إعادة الفاشلة (${fmtNum(failed.length)})`))}</button>
-        ${adminCount > 0 ? `<button type="button" class="btn small" id="up-retry-all-admin">${esc(t(`Retry Admin (${fmtNum(adminCount)})`, `إعادة كمسؤول (${fmtNum(adminCount)})`))}</button>` : ""}
-        ${uiCount > 0 ? `<button type="button" class="btn small" id="up-retry-all-ui">${esc(t(`Interactive WinGet (${fmtNum(uiCount)})`, `تفاعلي WinGet (${fmtNum(uiCount)})`))}</button>` : ""}
-        <button type="button" class="btn small" id="up-failed-clear">${esc(t("Dismiss", "إخفاء"))}</button>
-      </div>
-    </div>`;
+  // What went wrong and what to do about it, in one sentence. The words come from UpdaterExec.FailureReason.
+  function reasonText(reason) {
+    return {
+      admin: t("It needs administrator rights.", "يحتاج إلى صلاحيات المسؤول."),
+      "in-use": t("The program was open, or something held on to its files. Close it and try again.", "كان البرنامج مفتوحاً أو كانت ملفاته قيد الاستخدام. أغلقه ثم حاول من جديد."),
+      busy: t("Another installation was running. Try again in a moment.", "كان هناك تثبيت آخر جارياً. حاول بعد لحظات."),
+      network: t("The download did not work. Check the internet connection.", "لم ينجح التنزيل. تحقق من الاتصال بالإنترنت."),
+      damaged: t("The downloaded file was damaged or not the expected one, so it was not installed.", "كان الملف الذي نُزّل تالفاً أو غير المتوقع، فلم يُثبَّت."),
+      "no-installer": t("There is no installer that works without its own window. Try it with the installer’s window.", "لا يوجد مثبّت يعمل دون نافذته. جرّب مع نافذة المثبّت."),
+      "not-found": t("The package was not found any more.", "لم يعد من الممكن العثور على الحزمة."),
+      disk: t("There is not enough free space.", "لا توجد مساحة كافية على القرص."),
+      cancelled: t("It was cancelled.", "أُلغي."),
+      restart: t("Windows has to restart first.", "يجب إعادة تشغيل Windows أولاً."),
+      policy: t("A rule on this PC does not allow it.", "تمنعه سياسة على هذا الجهاز."),
+      timeout: t("It took too long and was stopped.", "استغرق وقتاً طويلاً فأُوقف."),
+    }[reason] || t("The installer reported a problem.", "أبلغ المثبّت عن مشكلة.");
   }
 
   function startApplyTargets(target, opts) {
-    if (!target || !target.length) return;
+    if (!target || !target.length || upState.applying) return;
     const o = opts || {};
-    const runElevated = typeof o.runElevated === "boolean" ? o.runElevated : upState.runElevated;
-    const createRestorePoint = typeof o.createRestorePoint === "boolean" ? o.createRestorePoint : upState.createRestorePoint;
-    const interactive = !!o.interactive;
     upState.applying = true;
     upState.stopping = false;
-    upState.trackerOpen = true;
-    for (const it of target) upState.failedMap.delete((it.key || itemKey(it)).toLowerCase());
-    upState.tracker = target.map((it) => ({
-      key: it.key || itemKey(it),
-      source: it.source,
-      id: it.id,
-      name: it.name || it.id,
-      current: it.current || "",
-      available: it.available || "",
-      status: "queued",
-      stage: "queued",
-      percent: 0,
-      detail: t("Queued", "في الانتظار"),
-      ok: null,
-      rebootRequired: false,
-    }));
-    const modeNote = interactive ? " (interactive)" : runElevated ? " (admin)" : "";
-    upState.logs = [`Starting sequential update for ${target.length} item(s)${modeNote}...`];
+    upState.summary = null;
+    for (const it of target) upState.failedMap.delete(itemKey(it).toLowerCase());
+    upState.tracker = target.map((it) => ({ key: itemKey(it), source: it.source, id: it.id, name: it.name || it.id, status: "queued", stage: "queued", percent: 0, detail: "" }));
+    upState.logs = [`Updating ${target.length} item(s)${o.interactive ? " with the installer's window" : o.runElevated ? " as administrator" : ""}...`];
     upState.lastResult = null;
     EL.render();
-    if (EL.PREVIEW) {
-      let idx = 0;
-      const step = () => {
-        if (!upState.applying || upState.stopping) {
-          onMessage({ event: "applyDone", ok: false, cancelled: true, okCount: idx, failCount: 0, remainingItems: target.slice(idx), tidiedCount: 0 });
-          return;
-        }
-        if (idx >= target.length) {
-          onMessage({ event: "applyDone", ok: true, okCount: target.length, failCount: 0, remainingItems: [], tidiedCount: 0 });
-          return;
-        }
-        const cur = target[idx++];
-        const k = cur.key || itemKey(cur);
-        onMessage({ event: "itemStart", key: k, source: cur.source, id: cur.id, stage: "downloading", percent: 35, line: "14.0 MB / 40.0 MB" });
-        upState.previewTimer = setTimeout(() => {
-          onMessage({ event: "itemDone", key: k, source: cur.source, id: cur.id, ok: true, line: `${cur.id} updated.` });
-          step();
-        }, 180);
-      };
-      upState.previewTimer = setTimeout(step, 80);
-      return;
-    }
+    if (EL.PREVIEW) return previewRun(target);
     EL.mod("updater", "apply", {
-      keys: target.map((it) => it.key || itemKey(it)),
-      runElevated,
-      createRestorePoint,
+      keys: target.map(itemKey),
+      runElevated: typeof o.runElevated === "boolean" ? o.runElevated : upState.runElevated,
+      createRestorePoint: upState.createRestorePoint,
       preventAutoRestart: getPreventAutoRestart(),
       preventAutoLaunch: getPreventAutoLaunch(),
-      interactive,
+      interactive: !!o.interactive,
     });
   }
 
-  function trackerStageText(row) {
-    if (row.stage === "done") return t("Updated ✓", "تم التحديث ✓");
-    if (row.stage === "reboot") return t("Updated (reboot held)", "محدّث (التشغيل معلق)");
-    if (row.stage === "failed") return t("Failed ✗", "فشل ✗");
-    if (row.stage === "verifying") return t("Verifying…", "جارٍ التحقق…");
-    if (row.stage === "installing") return t("Installing…", "جارٍ التثبيت…");
-    if (row.stage === "downloading") {
-      return typeof row.percent === "number"
-        ? t(`Downloading ${fmtNum(row.percent)}%`, `جارٍ التنزيل ${fmtNum(row.percent)}%`)
-        : t("Downloading…", "جارٍ التنزيل…");
-    }
-    return t("Queued", "في الانتظار");
+  function previewRun(target) {
+    let i = 0, failed = 0;
+    const step = () => {
+      if (i >= target.length || upState.stopping) return onMessage({ event: "applyDone", ok: !failed, cancelled: upState.stopping, okCount: i - failed, failCount: failed, remainingItems: upState.items.filter((x) => { const r = rowOf(itemKey(x)); return !r || r.status !== "done"; }), tidiedCount: 0 });
+      const cur = target[i++], key = itemKey(cur), ok = i !== 2;
+      if (!ok) failed++;
+      onMessage({ event: "itemStart", key, source: cur.source, id: cur.id, stage: "downloading", percent: 35 });
+      upState.previewTimer = setTimeout(() => { onMessage({ event: "itemDone", key, source: cur.source, id: cur.id, ok, reason: ok ? "" : "in-use", line: "" }); step(); }, 250);
+    };
+    step();
   }
 
-  function computeTrackerSummary() {
-    const rows = upState.tracker || [];
-    const total = rows.length;
-    let done = 0, failed = 0, sum = 0;
-    let activeRow = null;
-    for (const r of rows) {
-      if (r.status === "done") {
-        done++;
-        sum += 100;
-      } else if (r.status === "failed") {
-        failed++;
-        sum += 100;
-      } else if (r.status === "active") {
-        if (!activeRow) activeRow = r;
-        sum += typeof r.percent === "number" ? r.percent : 15;
-      }
-    }
-    const completed = done + failed;
-    const pct = total > 0 ? Math.min(100, Math.round(sum / total)) : 0;
-    return { total, done, failed, completed, pct, activeRow };
+  // ───────────────────────── one row ─────────────────────────
+  function stageText(r) {
+    return {
+      done: t("Updated", "تم التحديث"), reboot: t("Updated. Finishes when Windows restarts.", "تم التحديث. يكتمل عند إعادة تشغيل Windows."),
+      verifying: t("Checking the download…", "جارٍ التحقق من الملف…"), installing: t("Installing…", "جارٍ التثبيت…"),
+      downloading: typeof r.percent === "number" && r.percent > 0 ? t(`Downloading ${fmtNum(r.percent)}%`, `جارٍ التنزيل ${fmtNum(r.percent)}%`) : t("Downloading…", "جارٍ التنزيل…"),
+      queued: t("Waiting", "في الانتظار"),
+    }[r.stage] || "";
   }
 
-  function renderTrackerCard() {
-    const rows = upState.tracker || [];
-    if (!rows.length) return "";
-    const { esc } = EL;
-    const sum = computeTrackerSummary();
-    const title = upState.applying
-      ? (sum.activeRow
-          ? t(`Updating ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} of ${fmtNum(sum.total)} — ${sum.activeRow.name}`,
-              `جارٍ التحديث ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} من ${fmtNum(sum.total)} — ${sum.activeRow.name}`)
-          : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${EL.arCount(sum.total, "program", true)}…`))
-      : t(`Progress summary: ${fmtNum(sum.done)}/${fmtNum(sum.total)} updated`, `ملخص التقدم: تم تحديث ${fmtNum(sum.done)}/${fmtNum(sum.total)}`);
+  function stateHtml(it) {
+    const { esc } = EL, k = itemKey(it), r = rowOf(k), fail = upState.failedMap.get(k.toLowerCase());
+    if (r && r.status === "done") return `<div class="up-state ok"><span aria-hidden="true">✓</span> ${esc(stageText(r))}</div>`;
+    if (r && upState.applying && r.status !== "failed") {
+      const busy = r.status === "active", sure = typeof r.percent === "number" && r.percent > 0 && r.stage === "downloading";
+      return `<div class="up-state"><span>${esc(stageText(r))}</span>${busy ? `<div class="up-pbar sm"><div class="up-pfill ${sure ? "" : "indet"}" style="width:${sure ? fmtNum(r.percent) : 38}%"></div></div>` : ""}</div>`;
+    }
+    if (!fail) return "";
+    const again = upState.applying ? "" : `<div class="up-again">
+      ${fail.reason === "admin" && canAdmin(it.source) ? "" : `<button type="button" class="btn small" data-up-retry="${esc(k)}">${esc(t("Try again", "المحاولة من جديد"))}</button>`}
+      ${canAdmin(it.source) ? `<button type="button" class="btn small" data-up-retry-admin="${esc(k)}">${esc(t("Try as administrator", "المحاولة كمسؤول"))}</button>` : ""}
+      ${canShowInstaller(it.source) ? `<button type="button" class="btn small" data-up-retry-ui="${esc(k)}">${esc(t("Show the installer’s window", "إظهار نافذة المثبّت"))}</button>` : ""}</div>`;
+    return `<div class="up-state bad"><span><span aria-hidden="true">✕</span> ${esc(t("Not updated.", "لم يُحدَّث."))} ${esc(reasonText(fail.reason))}</span>${again}</div>`;
+  }
 
-    return `<div class="up-trk-card" id="up-tracker-card">
-      <div class="up-trk-head">
-        <b id="up-ov-title">${esc(title)}</b>
-        <div class="sc-bulk" style="align-items:center">
-          <span class="up-trk-counts" id="up-ov-counts">${esc(`${fmtNum(sum.pct)}% · ✓ ${fmtNum(sum.done)}${sum.failed ? ` · ✗ ${fmtNum(sum.failed)}` : ""}`)}</span>
-          ${upState.applying ? `<button type="button" class="btn danger small" id="up-trk-stop" ${upState.stopping ? "disabled" : ""}>${esc(upState.stopping ? t("Stopping…", "جارٍ الإيقاف…") : t("Stop", "إيقاف"))}</button>` : ""}
-          <button type="button" class="btn small" id="up-trk-toggle">${esc(upState.trackerOpen ? t("Collapse", "طي") : t("Show all", "عرض الكل"))}</button>
-          ${!upState.applying ? `<button type="button" class="btn small" id="up-trk-clear">${esc(t("Dismiss", "إخفاء"))}</button>` : ""}
-        </div>
-      </div>
-      <div class="up-pbar"><div class="up-pfill ${sum.failed && !upState.applying && !sum.done ? "bad" : !upState.applying && !sum.failed ? "ok" : ""}" id="up-ov-fill" style="width:${fmtNum(sum.pct)}%"></div></div>
-      ${upState.trackerOpen ? `<div class="up-trk-list" id="up-tracker-list">
-        ${rows.map((r) => {
-          const isIndet = r.status === "active" && typeof r.percent !== "number";
-          const fillPct = r.status === "done" || r.status === "failed" ? 100 : (typeof r.percent === "number" ? r.percent : 0);
-          const fillCls = r.status === "done" ? "ok" : r.status === "failed" ? "bad" : isIndet ? "indet" : "";
-          const badgeCls = r.status === "done" ? "ok" : (r.status === "failed" || r.stage === "reboot") ? "warn" : "";
-          return `<div class="up-trk-row ${r.status === "active" ? "active" : ""}" data-trk-key="${esc(r.key)}">
-            <div class="up-trk-top">
-              <div class="up-trk-info">
-                <b>${esc(r.name)}</b>
-                <span class="chip dim">${esc(r.source)}</span>
-                <span class="up-ver">${esc(EL.loc(r.current))} → <b>${esc(r.available)}</b></span>
-              </div>
-              <div class="up-trk-right">
-                <span class="up-trk-detail" data-trk-detail>${esc(r.detail || "")}</span>
-                <span class="chip ${badgeCls}" data-trk-badge>${esc(trackerStageText(r))}</span>
-              </div>
-            </div>
-            <div class="up-pbar sm"><div class="up-pfill ${fillCls}" data-trk-fill style="width:${isIndet ? 38 : fmtNum(fillPct)}%"></div></div>
-            ${!upState.applying && r.status === "failed" ? `<div class="up-trk-acts">${renderFailedItemButtons(r)}</div>` : ""}
-          </div>`;
-        }).join("")}
-      </div>` : ""}
+  function rowHtml(it) {
+    const { esc } = EL, k = itemKey(it), off = !wanted(it);
+    const flag = {
+      major: t("big change", "تغيير كبير"), "reboot-likely": t("may need a restart", "قد يحتاج إلى إعادة تشغيل"),
+      "app-running": t("open right now", "مفتوح الآن"), "dev-runtime": t("other programs may rely on it", "قد تعتمد عليه برامج أخرى"),
+    };
+    const why = it.skipped ? t("this version skipped", "تم تخطي هذا الإصدار") : it.held ? t(`stays on version ${it.heldMajor}`, `يبقى على الإصدار ${it.heldMajor}`)
+      : it.blocklisted ? t("matches your never-update list", "ضمن قائمة عدم التحديث") : it.excluded ? t("never updated", "لا يُحدَّث أبداً") : "";
+    return `<div class="improw up-item" data-up-row="${esc(k)}">
+      <label><input type="checkbox" data-up-key="${esc(k)}" ${upState.selectedKeys.has(k) && !off ? "checked" : ""} ${off || upState.applying ? "disabled" : ""}>
+        <span class="up-main"><span class="in-name">${esc(it.name)}</span>
+          <span class="up-sub"><span class="up-ver" dir="ltr">${esc(EL.loc(it.current))} → <b>${esc(it.available)}</b></span><span>${esc(sourceName(it.source))}</span>
+          ${it.needsAdmin ? `<span>${esc(t("asks for administrator rights", "يطلب صلاحيات المسؤول"))}</span>` : ""}${(it.flags || []).filter((f) => flag[f]).map((f) => `<span class="up-flag">${esc(flag[f])}</span>`).join("")}${why ? `<span class="up-flag">${esc(why)}</span>` : ""}</span></span></label>
+      <div class="up-right" data-up-state>${stateHtml(it)}</div>
+      ${off
+        ? it.blocklisted && !it.skipped ? "" : `<button type="button" class="btn small" data-up-allow="${esc(k)}">${esc(t("Offer again", "عرضه من جديد"))}</button>`
+        : `<button type="button" class="tbtn up-menu" data-up-menu="${esc(k)}" aria-haspopup="menu" title="${esc(t("More", "المزيد"))}" aria-label="${esc(t(`More for ${it.name}`, `المزيد حول ${it.name}`))}" ${upState.applying ? "disabled" : ""}>⋯</button>`}
     </div>`;
   }
 
-  function patchTrackerRowInDom(key) {
-    const sum = computeTrackerSummary();
-    const ovTitle = document.querySelector("#up-ov-title");
-    const ovCounts = document.querySelector("#up-ov-counts");
-    const ovFill = document.querySelector("#up-ov-fill");
-    if (ovTitle) {
-      ovTitle.textContent = upState.applying
-        ? (sum.activeRow
-            ? t(`Updating ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} of ${fmtNum(sum.total)} — ${sum.activeRow.name}`,
-                `جارٍ التحديث ${fmtNum(sum.completed + (sum.completed < sum.total ? 1 : 0))} من ${fmtNum(sum.total)} — ${sum.activeRow.name}`)
-            : t(`Updating ${fmtNum(sum.total)} application(s)…`, `جارٍ تحديث ${EL.arCount(sum.total, "program", true)}…`))
-        : t(`Progress summary: ${fmtNum(sum.done)}/${fmtNum(sum.total)} updated`, `ملخص التقدم: تم تحديث ${fmtNum(sum.done)}/${fmtNum(sum.total)}`);
-    }
-    if (ovCounts) ovCounts.textContent = `${fmtNum(sum.pct)}% · ✓ ${fmtNum(sum.done)}${sum.failed ? ` · ✗ ${fmtNum(sum.failed)}` : ""}`;
-    if (ovFill) ovFill.style.width = `${fmtNum(sum.pct)}%`;
+  function openRowMenu(it, at) {
+    const k = itemKey(it), maj = extractMajor(it.available), r = at.getBoundingClientRect();
+    EL.showMenu(r.left, r.bottom + 4, [
+      { label: t(`Skip version ${it.available}`, `تخطي الإصدار ${it.available}`), run: () => change(it, "skip") },
+      { label: t("Never update this app", "عدم تحديث هذا التطبيق أبداً"), run: () => change(it, "never") },
+      maj ? { label: t(`Stay below version ${maj}`, `البقاء دون الإصدار ${maj}`), run: () => change(it, "hold", maj) } : undefined, null,
+      { label: t("What changed", "ما الذي تغيّر"), run: () => EL.mod("updater", "releaseNotes", { source: it.source, id: it.id }) },
+    ]);
+  }
 
-    if (!key) return;
-    const row = (upState.tracker || []).find((r) => r.key.toLowerCase() === String(key).toLowerCase());
-    if (!row) return;
-    const allRows = Array.from(document.querySelectorAll("#up-tracker-list [data-trk-key]"));
-    const el = allRows.find((n) => (n.dataset.trkKey || "").toLowerCase() === row.key.toLowerCase());
-    if (!el) return;
+  function change(it, what, major) {
+    const k = itemKey(it);
+    upState.selectedKeys.delete(k);
+    upState.failedMap.delete(k.toLowerCase());
+    if (EL.PREVIEW) { it.skipped = what === "skip"; it.excluded = what === "never"; it.held = what === "hold"; return EL.render(); }
+    if (what === "skip") EL.mod("updater", "skipVersion", { key: k, skip: true });
+    if (what === "never") EL.mod("updater", "exclude", { key: k, exclude: true });
+    if (what === "hold") EL.mod("updater", "holdMajor", { key: k, major, hold: true });
+    EL.toast({ skip: t(`${it.name}: you will hear about the next version.`, `${it.name}: ستُعرض عليك النسخة التالية.`), never: t(`${it.name} is never updated from here.`, `لن يُحدَّث ${it.name} من هنا.`), hold: t(`${it.name} stays below version ${major}.`, `يبقى ${it.name} دون الإصدار ${major}.`) }[what],
+      false, { label: t("Undo", "تراجع"), fn: () => allow(k) });
+  }
 
-    el.className = `up-trk-row ${row.status === "active" ? "active" : ""}`;
-    const det = el.querySelector("[data-trk-detail]");
-    const badge = el.querySelector("[data-trk-badge]");
-    const fill = el.querySelector("[data-trk-fill]");
-    if (det) det.textContent = row.detail || "";
-    if (badge) {
-      const badgeCls = row.status === "done" ? "ok" : (row.status === "failed" || row.stage === "reboot") ? "warn" : "";
-      badge.className = `chip ${badgeCls}`;
-      badge.textContent = trackerStageText(row);
-    }
-    if (fill) {
-      const isIndet = row.status === "active" && typeof row.percent !== "number";
-      const fillPct = row.status === "done" || row.status === "failed" ? 100 : (typeof row.percent === "number" ? row.percent : 0);
-      const fillCls = row.status === "done" ? "ok" : row.status === "failed" ? "bad" : isIndet ? "indet" : "";
-      fill.className = `up-pfill ${fillCls}`;
-      fill.style.width = `${isIndet ? 38 : fmtNum(fillPct)}%`;
-    }
-    if (row.status === "active" && el.scrollIntoView) {
-      try { el.scrollIntoView({ block: "nearest" }); } catch (_) { }
-    }
+  function allow(key) {
+    const it = upState.items.find((x) => itemKey(x) === key);
+    if (EL.PREVIEW) { if (it) it.skipped = it.excluded = it.held = false; return EL.render(); }
+    EL.mod("updater", "skipVersion", { key, skip: false });
+    EL.mod("updater", "exclude", { key, exclude: false });
+    EL.mod("updater", "holdMajor", { key, hold: false });
+  }
+
+  // ───────────────────────── summary and overall progress ─────────────────────────
+  function overall() {
+    const rows = upState.tracker, over = rows.filter((r) => r.status === "done" || r.status === "failed").length;
+    const sum = rows.reduce((n, r) => n + (r.status === "done" || r.status === "failed" ? 100 : r.status === "active" && typeof r.percent === "number" ? r.percent * 0.8 : 0), 0);
+    return { total: rows.length, over, pct: rows.length ? Math.round(sum / rows.length) : 0, now: rows.find((r) => r.status === "active") };
+  }
+  function progressHtml() {
+    const { esc } = EL, o = overall();
+    return `<div class="up-now" role="status"><div><b>${esc(t(`${fmtNum(o.over)} of ${fmtNum(o.total)} done`, `اكتمل ${fmtNum(o.over)} من ${fmtNum(o.total)}`))}</b> <span class="muted">${esc(o.now ? o.now.name : "")}</span></div>
+      <button type="button" class="btn small" data-up-stop ${upState.stopping ? "disabled" : ""}>${esc(upState.stopping ? t("Stopping…", "جارٍ الإيقاف…") : t("Stop", "إيقاف"))}</button>
+      <div class="up-pbar"><div class="up-pfill" style="width:${fmtNum(o.pct)}%"></div></div></div>`;
+  }
+  function summaryHtml() {
+    const { esc } = EL, s = upState.summary;
+    if (!s) return "";
+    const line = (label, list) => list.length ? `<li><b>${esc(label)}</b> ${esc(list.join(t(", ", "، ")))}</li>` : "";
+    return `<div class="notice up-summary" role="status"><div style="flex:1"><b>${esc(s.failed.length
+      ? t(`${fmtNum(s.done.length)} updated, ${fmtNum(s.failed.length)} not`, `تم تحديث ${fmtNum(s.done.length)}، ولم يُحدَّث ${fmtNum(s.failed.length)}`)
+      : s.stopped ? t("Stopped", "توقّف") : t(`All ${fmtNum(s.done.length)} updated`, `تم تحديث الكل (${fmtNum(s.done.length)})`))}</b>
+      <ul>${line(t("Updated:", "تم تحديث:"), s.done)}${line(t("Not updated:", "لم يُحدَّث:"), s.failed)}${line(t("Not started:", "لم يبدأ:"), s.waiting)}${line(t("Closed in the background:", "أُغلق في الخلفية:"), s.closed)}</ul></div>
+      ${s.failed.length ? `<button type="button" class="btn small" id="up-retry-all">${esc(t("Try the failed ones again", "إعادة محاولة ما فشل"))}</button>` : ""}
+      <button type="button" class="btn small" id="up-sum-ok">${esc(t("OK", "حسناً"))}</button></div>`;
+  }
+
+  function patch(key) {
+    const now = document.querySelector(".up-now");
+    if (now) now.outerHTML = progressHtml();
+    const it = upState.items.find((x) => itemKey(x).toLowerCase() === String(key).toLowerCase());
+    const row = it && [...document.querySelectorAll("[data-up-row]")].find((n) => n.dataset.upRow === itemKey(it));
+    if (row) row.querySelector("[data-up-state]").innerHTML = stateHtml(it);
   }
 
   function renderBlocklistPanel() {
@@ -411,7 +331,7 @@
       ? EL.views.scanner.state.items
       : [];
     for (const it of scanItems) {
-      if (it.suggestedCat === "Microsoft") {
+      if (it.isMicrosoft) {
         const wid = String(it.wingetId || "").trim();
         const rule = wid && !wid.startsWith("ARP\\") && !wid.startsWith("MSIX\\") ? wid : it.name;
         addCandidate(it.name, rule, (it.sources || [])[0] || "pc", "", "");
@@ -481,7 +401,7 @@
         scanBtn.onclick = () => {
           EL.closeModal();
           if (EL.views.scanner) {
-            EL.views.scanner.state.filterCat = "Microsoft";
+            EL.views.scanner.state.q = "Microsoft";
             EL.views.scanner.startScan({ withWinget: true });
           }
           EL.state.view = "scanner";
@@ -620,224 +540,111 @@
 
   function render() {
     const { esc } = EL;
-    const rows = filteredItems();
-    const eligible = upState.items.filter((i) => !i.excluded && !i.held);
-    const msCount = upState.items.filter((i) => isMicrosoftItem(i)).length;
-    const selectedCount = eligible.filter((i) => upState.selectedKeys.has(itemKey(i))).length;
-    const hiddenCount = upState.items.filter((i) => i.excluded || i.held).length;
-    const wuStatus = EL.views.wushield && EL.views.wushield.getStatus ? EL.views.wushield.getStatus() : null;
+    const rows = visibleItems(), free = upState.items.filter(wanted), hidden = upState.items.length - free.length;
+    const picked = free.filter((i) => upState.selectedKeys.has(itemKey(i))).length, shown = rows.filter(wanted), on = shown.filter((i) => upState.selectedKeys.has(itemKey(i))).length;
+    const wu = EL.views.wushield && EL.views.wushield.getStatus ? EL.views.wushield.getStatus() : null;
+    const failedSources = Object.entries(upState.errors || {});
 
-    let html = `<section class="section">
-      <div class="sechead">
-        <b>${esc(t("Setup Updater", "محدّث النظام"))}</b>
-        <span>${esc(t(`${fmtNum(eligible.length)} pending`, `${fmtNum(eligible.length)} متاح للتحديث`))}</span>
-        <button type="button" class="btn small" id="up-startup-open">${esc(t("Startup apps…", "تطبيقات بدء التشغيل…"))}</button>
-        <button type="button" class="btn small" id="up-wu-open">${esc(wuStatus ? `🛡 ${EL.loc(wuStatus.classification)}` : t("WU Shield", "درع تحديث Windows"))}</button>
-        <button type="button" class="btn small" id="up-rescan" ${upState.loading || upState.applying ? "disabled" : ""}>${esc(upState.loading ? t("Scanning…", "جارٍ الفحص…") : t("Scan updates", "فحص التحديثات"))}</button>
+    let html = `<section class="section"><div class="sechead"><b>${esc(t("App updates", "تحديثات التطبيقات"))}</b></div><div class="up-wrap">
+      <div class="sc-bar">
+        <button type="button" class="btn primary" id="up-apply" ${upState.applying || !picked ? "disabled" : ""}>${esc(upState.applying ? t("Updating…", "جارٍ التحديث…") : picked ? t(`Update ${fmtNum(picked)}`, `تحديث ${EL.arCount(picked, "program", true)}`) : t("Choose what to update", "اختر ما تحدّثه"))}</button>
+        <input class="in sc-search" id="up-q" type="search" value="${esc(upState.q)}" placeholder="${esc(t("Search updates", "ابحث في التحديثات"))}" aria-label="${esc(t("Search updates", "ابحث في التحديثات"))}">
+        ${hidden || upState.showHidden ? `<label class="chk"><input type="checkbox" id="up-show-hidden" ${upState.showHidden ? "checked" : ""}> ${esc(t(`Show skipped and blocked (${fmtNum(hidden)})`, `إظهار المتخطّى والمحظور (${fmtNum(hidden)})`))}</label>` : ""}
+        <button type="button" class="btn small" id="up-rescan" ${upState.loading || upState.applying ? "disabled" : ""}>${esc(upState.loading ? t("Checking…", "جارٍ الفحص…") : t("Check again", "إعادة الفحص"))}</button>
       </div>`;
-
-    html += `<div class="up-wrap">
-      <div class="sc-toolbar">
-        <input class="in sc-search" id="up-q" type="search" value="${esc(upState.q)}" placeholder="${esc(t("Filter packages, IDs, sources…", "تصفية الحزم والمعرّفات والمصادر…"))}">
-        <select class="in sc-select" id="up-src" aria-label="${esc(t("Filter by source", "تصفية حسب المصدر"))}">
-          <option value="all" ${upState.filterSrc === "all" ? "selected" : ""}>${esc(t("All sources", "كل المصادر"))}</option>
-          ${upState.sources.filter((s) => s.detected && s.enabled).map((s) =>
-            `<option value="${esc(s.id)}" ${upState.filterSrc === s.id ? "selected" : ""}>${esc(EL.loc(s.name))}</option>`
-          ).join("")}
-        </select>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-only-ms" ${upState.onlyMicrosoft ? "checked" : ""}> ${esc(t(`Microsoft only (${fmtNum(msCount)})`, `مايكروسوفت فقط (${fmtNum(msCount)})`))}</label>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-show-hidden" ${upState.showHidden ? "checked" : ""}> ${esc(t(`Excluded/held (${fmtNum(hiddenCount)})`, `المستبعد/المثبت (${fmtNum(hiddenCount)})`))}</label>
-      </div>`;
-
-    if (upState.sources.length) {
-      html += `<div class="up-sources">${upState.sources.map((s) =>
-        `<label class="wiz-pill ${s.detected ? "det" : ""}" title="${esc(s.detected ? EL.loc(s.name) : t("Not installed on PATH", "غير مثبت"))}">
-          <input type="checkbox" data-up-src-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""} ${!s.detected || upState.applying ? "disabled" : ""}>
-          <span>${esc(EL.loc(s.name))}</span>
-          ${!s.detected ? `<small>${esc(t("absent", "غير موجود"))}</small>` : ""}
-        </label>`
-      ).join("")}</div>`;
-    }
-
-    const errEntries = Object.entries(upState.errors || {});
-    if (errEntries.length) {
-      html += `<div class="sc-error">${errEntries.map(([src, msg]) => `<div><b>${esc(src)}:</b> ${esc(msg)}</div>`).join("")}</div>`;
-    }
-
-    const preventRestart = getPreventAutoRestart();
-    const preventLaunch = getPreventAutoLaunch();
-    html += `<div class="sc-actions-bar">
-      <div class="up-opts">
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-no-reboot" ${preventRestart ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Ask before restarting (block auto-reboots)", "اسألني قبل إعادة التشغيل (منع الإعادة التلقائية)"))}</label>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-no-launch" ${preventLaunch ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Close background apps that installers start", "إغلاق تطبيقات الخلفية التي تشغّلها المثبتات"))}</label>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-elev" ${upState.runElevated ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Run winget elevated (one UAC prompt)", "تشغيل winget بصلاحيات المسؤول"))}</label>
-        <label class="chk" style="font-size:.78rem"><input type="checkbox" id="up-rp" ${upState.createRestorePoint ? "checked" : ""} ${upState.applying ? "disabled" : ""}> ${esc(t("Create restore point first", "إنشاء نقطة استعادة أولاً"))}</label>
-      </div>
-      <div class="sc-bulk">
-        <button type="button" class="btn small" id="up-sel-vis" ${upState.applying ? "disabled" : ""}>${esc(t("Select visible", "تحديد الظاهر"))}</button>
-        <button type="button" class="btn small" id="up-sel-none" ${upState.applying ? "disabled" : ""}>${esc(t("Clear", "مسح"))}</button>
-        ${upState.applying ? `<button type="button" class="btn danger small" id="up-stop" ${upState.stopping ? "disabled" : ""}>${esc(upState.stopping ? t("Stopping…", "جارٍ الإيقاف…") : t("Stop updates", "إيقاف التحديثات"))}</button>` : ""}
-        <button type="button" class="btn primary small" id="up-apply" ${upState.applying || !eligible.length ? "disabled" : ""}>
-          ${esc(upState.applying
-            ? t("Updating…", "جارٍ التحديث…")
-            : selectedCount > 0
-              ? t(`Update selected (${fmtNum(selectedCount)})`, `تحديث المحدد (${fmtNum(selectedCount)})`)
-              : t(`Update all (${fmtNum(eligible.length)})`, `تحديث الكل (${fmtNum(eligible.length)})`))}
-        </button>
-      </div>
-    </div>`;
-
+    html += upState.applying ? progressHtml() : summaryHtml();
     html += renderRestartBanner();
-    html += renderTrackerCard();
-    html += renderFailedBanner();
-    html += renderBlocklistPanel();
+    if (upState.lastResult && upState.lastResult.tidiedCount > 0) {
+      html += `<div class="banner" style="cursor:default"><div><b>${fmtNum(upState.lastResult.tidiedCount)}</b> ${esc(t("new desktop shortcuts were moved into Inbox", "اختصارات جديدة على سطح المكتب نُقلت إلى الوارد"))}</div><span></span>
+        <button type="button" class="btn small" id="up-undo-tidy" data-batch="${esc(upState.lastResult.tidyBatch)}">${esc(t("Undo", "تراجع"))}</button></div>`;
+    }
 
     if (upState.loading && !upState.items.length) {
-      html += `<div class="empty" style="padding:36px 16px"><h3>${esc(t("Checking package managers and Windows Update…", "جارٍ فحص مديري الحزم وتحديثات Windows…"))}</h3></div>`;
+      html += `<div class="empty"><h3>${esc(t("Checking for updates…", "جارٍ البحث عن تحديثات…"))}</h3><p>${esc(t("This can take a minute. You can keep using Elauncher.", "قد يستغرق ذلك دقيقة. يمكنك متابعة استخدام Elauncher."))}</p></div>`;
     } else if (!rows.length) {
-      html += `<div class="empty" style="padding:36px 16px"><h3>${esc(upState.scanned ? t("Everything looks up to date", "كل شيء محدث") : t("No pending updates", "لا توجد تحديثات معلقة"))}</h3></div>`;
+      html += `<div class="empty"><h3>${esc(upState.q ? t("Nothing matches", "لا توجد نتائج") : t("Everything is up to date", "كل شيء محدّث"))}</h3></div>`;
     } else {
-      const grouped = new Map();
-      for (const it of rows) {
-        if (!grouped.has(it.source)) grouped.set(it.source, []);
-        grouped.get(it.source).push(it);
-      }
-
-      for (const [src, list] of grouped.entries()) {
-        const srcMeta = upState.sources.find((s) => s.id === src);
-        html += `<div class="up-group">
-          <div class="up-ghead"><b>${esc(EL.loc(srcMeta ? srcMeta.name : src))}</b><span>${fmtNum(list.length)}</span></div>
-          <div class="implist">`;
-
-        for (const it of list) {
-          const k = itemKey(it);
-          const checked = upState.selectedKeys.has(k);
-          const disabled = it.excluded || it.held || upState.applying;
-          const flags = (it.flags || []).map((f) => {
-            const cls = f === "app-running" || f === "reboot-likely" || f === "dev-runtime" ? "warn" : "";
-            return `<span class="chip ${cls}">${esc(EL.loc(f))}</span>`;
-          }).join("");
-          const adminChip = it.needsAdmin ? `<span class="chip">UAC</span>` : "";
-          const holdChip = it.held ? `<span class="chip warn">${esc(t(`held v${it.heldMajor}`, `مثبت v${it.heldMajor}`))}</span>` : "";
-          const exclChip = it.blocklisted
-            ? `<span class="chip warn">${esc(t("blocklisted", "محظور"))}</span>`
-            : it.excluded ? `<span class="chip dim">${esc(t("excluded", "مستبعد"))}</span>` : "";
-          const maj = extractMajor(it.available);
-          const noteUrl = upState.notesCache[k] || it.notesUrl;
-          const failInfo = upState.failedMap.get(k.toLowerCase());
-          const failChip = failInfo ? `<span class="chip warn">${esc(t("Failed", "فشل"))}</span>` : "";
-          const msChip = isMicrosoftItem(it) ? `<span class="chip">Microsoft</span>` : "";
-
-          html += `<div class="improw up-row ${it.excluded || it.held ? "sc-disabled" : ""}">
-            <label>
-              <input type="checkbox" data-up-key="${esc(k)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
-              <span class="in-name">${esc(it.name)}</span>
-              <span class="chip dim">${esc(it.id)}</span>
-              <span class="up-ver">${esc(EL.loc(it.current))} → <b>${esc(it.available)}</b></span>
-              ${msChip}${adminChip}${flags}${holdChip}${exclChip}${failChip}
-            </label>
-            <div class="up-row-acts">
-              ${!upState.applying && failInfo ? renderFailedItemButtons(it) : ""}
-              ${!upState.applying && !failInfo && !it.blocklisted ? `<button type="button" class="btn small" data-up-block-one="${esc(it.id)}" data-up-block-key="${esc(k)}" title="${esc(t("Add to Never-update blocklist", "إضافة لقائمة عدم التحديث أبداً"))}">${esc(t("Block", "حظر"))}</button>` : ""}
-              ${noteUrl
-                ? `<a class="btn small up-link" href="${esc(noteUrl)}" target="_blank" rel="noopener">${esc(t("Notes", "ملاحظات"))}</a>`
-                : `<button type="button" class="btn small" data-up-notes="${esc(k)}">${esc(t("Notes", "ملاحظات"))}</button>`}
-              ${maj ? `<button type="button" class="btn small" data-up-hold="${esc(k)}" data-up-maj="${esc(maj)}" data-up-held="${it.held ? "1" : "0"}">${esc(it.held ? t("Unhold", "إلغاء التثبيت") : t(`Hold v${maj}`, `تثبيت v${maj}`))}</button>` : ""}
-              <button type="button" class="btn small" data-up-excl="${esc(k)}" data-up-is-excl="${it.excluded ? "1" : "0"}">${esc(it.excluded ? t("Include", "تضمين") : t("Exclude", "استبعاد"))}</button>
-            </div>
-            ${failInfo && failInfo.message ? `<div class="up-fail-msg">${esc(failInfo.message)}</div>` : ""}
-          </div>`;
-        }
-        html += `</div></div>`;
-      }
+      html += `<div class="implist up-list">${upState.showHidden ? "" : `<label class="improw up-all"><input type="checkbox" id="up-all" ${on && on === shown.length ? "checked" : ""} ${on && on < shown.length ? "data-some" : ""} ${upState.applying ? "disabled" : ""}> <b>${esc(on === shown.length ? t("Select none", "إلغاء تحديد الكل") : t("Select all", "تحديد الكل"))}</b><span class="muted">${fmtNum(on)} / ${fmtNum(shown.length)}</span></label>`}${rows.map(rowHtml).join("")}</div>`;
     }
+    if (failedSources.length) html += `<div class="hint">${esc(t("Could not be checked: ", "تعذّر فحص: "))}${failedSources.map(([src, msg]) => `<span title="${esc(msg)}">${esc(sourceName(src))}</span>`).join(t(", ", "، "))}</div>`;
 
-    if (upState.lastResult && upState.lastResult.tidiedCount > 0) {
-      html += `<div class="banner">
-        <div><b>${fmtNum(upState.lastResult.tidiedCount)}</b> ${esc(t("new desktop shortcut(s) auto-tidied into Inbox", "اختصار جديد على سطح المكتب تم نقله إلى الوارد"))}</div>
-        <button type="button" class="btn small" id="up-undo-tidy" data-batch="${esc(upState.lastResult.tidyBatch)}">${esc(t("Undo", "تراجع"))}</button>
-      </div>`;
-    }
+    html += `<details class="up-options" ${upState.optionsOpen ? "open" : ""}><summary>${esc(t("Options", "خيارات"))}</summary>
+      <div class="up-opts">
+        <label class="chk"><input type="checkbox" id="up-no-reboot" ${getPreventAutoRestart() ? "checked" : ""}> ${esc(t("Ask before restarting the PC", "السؤال قبل إعادة تشغيل الجهاز"))}</label>
+        <label class="chk"><input type="checkbox" id="up-no-launch" ${getPreventAutoLaunch() ? "checked" : ""}> ${esc(t("Close background apps that installers start", "إغلاق تطبيقات الخلفية التي تشغّلها المثبتات"))}</label>
+        <label class="chk"><input type="checkbox" id="up-elev" ${upState.runElevated ? "checked" : ""}> ${esc(t("Run WinGet as administrator (asks once)", "تشغيل WinGet كمسؤول (يسأل مرة واحدة)"))}</label>
+        <label class="chk"><input type="checkbox" id="up-rp" ${upState.createRestorePoint ? "checked" : ""}> ${esc(t("Create a restore point first", "إنشاء نقطة استعادة أولاً"))}</label>
+      </div>
+      ${upState.sources.length ? `<div class="setgroup">${esc(t("Where to look", "أماكن البحث"))}</div><div class="up-sources">${upState.sources.map((s) => `<label class="wiz-pill ${s.detected ? "det" : ""}">
+          <input type="checkbox" data-up-src-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""} ${!s.detected || upState.applying ? "disabled" : ""}> <span>${esc(EL.loc(s.name))}</span>${s.detected ? "" : `<small>${esc(t("not installed", "غير مثبّت"))}</small>`}</label>`).join("")}</div>` : ""}
+      ${renderBlocklistPanel()}
+      <div class="sc-bulk"><button type="button" class="btn small" id="up-startup-open">${esc(t("Startup apps…", "تطبيقات بدء التشغيل…"))}</button>
+        <button type="button" class="btn small" id="up-wu-open">${esc(wu ? t("Windows Update Shield: ", "درع تحديث Windows: ") + EL.loc(wu.classification) : t("Windows Update Shield", "درع تحديث Windows"))}</button>
+        <button type="button" class="btn small" id="up-view-credits">${esc(t("Credits & Notices", "الحقوق والإسناد"))}</button></div>
+      ${topgradeHtml()}
+      ${upState.logs.length ? `<div class="up-console-wrap"><div class="up-ghead"><b>${esc(t("Log", "السجل"))}</b><button type="button" class="btn small" id="up-clear-log">${esc(t("Clear", "مسح"))}</button></div><pre class="up-console" id="up-console" dir="ltr">${esc(upState.logs.slice(-200).join("\n"))}</pre></div>` : ""}
+    </details>`;
+    return html + "</div></section>";
+  }
 
-    if (upState.logs.length) {
-      html += `<div class="up-console-wrap">
-        <div class="up-ghead"><b>${esc(t("Update log", "سجل التحديث"))}</b><button type="button" class="btn small" id="up-clear-log">${esc(t("Clear", "مسح"))}</button></div>
-        <pre class="up-console" id="up-console">${esc(upState.logs.slice(-200).join("\n"))}</pre>
-      </div>`;
-    }
-
-    if (upState.topgrade && upState.topgrade.detected) {
-      html += `<div class="up-adv">
-        <button type="button" class="btn small" id="up-tg-toggle">${esc(t("Advanced: topgrade", "متقدم: topgrade"))} ${upState.topgradeOpen ? "▾" : "▸"}</button>
-        ${upState.topgradeOpen ? `<div class="up-adv-body">
-          <div class="hint">${esc(upState.topgrade.configPath ? t(`Using config: ${upState.topgrade.configPath}`, `الملف المستخدم: ${upState.topgrade.configPath}`) : t("Uses default topgrade configuration.", "يستخدم إعدادات topgrade الافتراضية."))}</div>
-          <div class="sc-bulk" style="margin:8px 0">
-            <button type="button" class="btn small" id="up-tg-dry" ${upState.topgradeLoading ? "disabled" : ""}>${esc(upState.topgradeLoading ? t("Running dry-run…", "جارٍ المعاينة…") : t("Dry-run preview", "معاينة تجريبية"))}</button>
-            <button type="button" class="btn small primary" id="up-tg-run">${esc(t("Run topgrade in terminal", "تشغيل topgrade في الطرفية"))}</button>
-          </div>
-          ${upState.topgradeOutput ? `<pre class="up-console">${esc(upState.topgradeOutput)}</pre>` : ""}
-        </div>` : ""}
-      </div>`;
-    }
-
-    html += `<div class="hint" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border)">
-      <span>${esc(t("Integrations invoke your local WinGet (Microsoft), Chocolatey Software, Scoop, npm/pnpm (OpenJS), uv (Astral), pip (PyPA), Cargo (Rust), and topgrade-rs. All trademarks belong to their respective owners.", "التكاملات تستدعي أدواتك المثبتة: WinGet (مايكروسوفت)، Chocolatey، Scoop، npm/pnpm، uv (Astral)، pip، Cargo، وtopgrade-rs. كافة العلامات مملوكة لأصحابها."))}</span>
-      <button type="button" class="btn small" id="up-view-credits">${esc(t("Credits & Notices", "الحقوق والإسناد"))}</button>
-    </div>`;
-
-    html += `</div></section>`;
-    return html;
+  function topgradeHtml() {
+    const { esc } = EL;
+    if (!upState.topgrade || !upState.topgrade.detected) return "";
+    return `<div class="up-adv"><button type="button" class="btn small" id="up-tg-toggle">topgrade ${upState.topgradeOpen ? "▾" : "▸"}</button>
+      ${upState.topgradeOpen ? `<div class="up-adv-body"><div class="hint">${esc(upState.topgrade.configPath ? t(`Using config: ${upState.topgrade.configPath}`, `الملف المستخدم: ${upState.topgrade.configPath}`) : t("Uses default topgrade configuration.", "يستخدم إعدادات topgrade الافتراضية."))}</div>
+        <div class="sc-bulk" style="margin:8px 0"><button type="button" class="btn small" id="up-tg-dry" ${upState.topgradeLoading ? "disabled" : ""}>${esc(upState.topgradeLoading ? t("Running dry-run…", "جارٍ المعاينة…") : t("Dry-run preview", "معاينة تجريبية"))}</button>
+          <button type="button" class="btn small" id="up-tg-run">${esc(t("Run topgrade in terminal", "تشغيل topgrade في الطرفية"))}</button></div>
+        ${upState.topgradeOutput ? `<pre class="up-console" dir="ltr">${esc(upState.topgradeOutput)}</pre>` : ""}</div>` : ""}</div>`;
   }
 
   function bind(mainEl) {
+    const on = (sel, fn) => { const el = mainEl.querySelector(sel); if (el) el.onclick = fn; };
     const qInput = mainEl.querySelector("#up-q");
-    if (qInput) {
-      qInput.oninput = (e) => {
-        upState.q = e.target.value;
-        const caret = e.target.selectionStart;
-        EL.render();
-        const next = mainEl.querySelector("#up-q");
-        if (next) { next.focus(); try { next.setSelectionRange(caret, caret); } catch (_) { } }
-      };
-    }
-
-    const srcSel = mainEl.querySelector("#up-src");
-    if (srcSel) srcSel.onchange = (e) => { upState.filterSrc = e.target.value; EL.render(); };
-
-    const onlyMs = mainEl.querySelector("#up-only-ms");
-    if (onlyMs) onlyMs.onchange = (e) => { upState.onlyMicrosoft = e.target.checked; EL.render(); };
-
+    if (qInput) qInput.oninput = (e) => {
+      upState.q = e.target.value;
+      const caret = e.target.selectionStart;
+      EL.render();
+      const next = mainEl.querySelector("#up-q");
+      next.focus(); next.setSelectionRange(caret, caret);
+    };
     const showHidden = mainEl.querySelector("#up-show-hidden");
     if (showHidden) showHidden.onchange = (e) => { upState.showHidden = e.target.checked; EL.render(); };
-
-    const rescan = mainEl.querySelector("#up-rescan");
-    if (rescan) rescan.onclick = () => scan();
-
-    const startupBtn = mainEl.querySelector("#up-startup-open");
-    if (startupBtn) startupBtn.onclick = () => { if (EL.views.uninstall && EL.views.uninstall.openStartupManager) EL.views.uninstall.openStartupManager(); };
-
-    const wuBtn = mainEl.querySelector("#up-wu-open");
-    if (wuBtn) wuBtn.onclick = () => { if (EL.views.wushield) EL.views.wushield.openModal(); };
-
-    const creditsBtn = mainEl.querySelector("#up-view-credits");
-    if (creditsBtn) creditsBtn.onclick = () => { if (EL.openSettings) EL.openSettings("credits"); };
-
-    const requestStop = () => {
-      if (!upState.applying || upState.stopping) return;
-      upState.stopping = true;
-      EL.render();
-      if (EL.PREVIEW) {
-        if (upState.previewTimer) clearTimeout(upState.previewTimer);
-        onMessage({ event: "applyDone", ok: false, cancelled: true, okCount: 0, failCount: 0, remainingItems: upState.items, tidiedCount: 0 });
-        return;
-      }
-      EL.mod("updater", "cancelApply", {});
-      EL.toast(t("Stopping updates…", "جارٍ إيقاف التحديثات…"));
+    const options = mainEl.querySelector(".up-options");
+    if (options) options.ontoggle = () => { upState.optionsOpen = options.open; };
+    on("#up-rescan", () => scan());
+    on("#up-startup-open", () => EL.views.uninstall.openStartupManager());
+    on("#up-wu-open", () => EL.views.wushield.openModal());
+    on("#up-view-credits", () => EL.openSettings("credits"));
+    on("#up-sum-ok", () => { upState.summary = null; EL.render(); });
+    on("#up-apply", () => startApplyTargets(upState.items.filter((i) => wanted(i) && upState.selectedKeys.has(itemKey(i)))));
+    on("#up-retry-all", () => startApplyTargets(upState.items.filter((i) => wanted(i) && upState.failedMap.has(itemKey(i).toLowerCase()))));
+    const all = mainEl.querySelector("#up-all");
+    if (all) {
+      all.indeterminate = all.hasAttribute("data-some");
+      all.onchange = () => { for (const it of visibleItems()) if (wanted(it)) upState.selectedKeys[all.checked ? "add" : "delete"](itemKey(it)); EL.render(); };
+    }
+    mainEl.querySelectorAll("[data-up-key]").forEach((chk) => {
+      chk.onchange = () => {
+        upState.selectedKeys[chk.checked ? "add" : "delete"](chk.dataset.upKey);
+        const key = chk.dataset.upKey;
+        EL.render();
+        const again = [...document.querySelectorAll("[data-up-key]")].find((c) => c.dataset.upKey === key);
+        if (again) again.focus();
+      };
+    });
+    // Rows change while an update runs, so their buttons are handled here once.
+    const wrap = mainEl.querySelector(".up-wrap");
+    wrap.onclick = (e) => {
+      const b = e.target.closest("[data-up-menu],[data-up-allow],[data-up-retry],[data-up-retry-admin],[data-up-retry-ui],[data-up-stop]");
+      if (!b) return;
+      const d = b.dataset, item = (k) => upState.items.find((x) => itemKey(x) === k);
+      if (d.upMenu) openRowMenu(item(d.upMenu), b);
+      else if (d.upAllow) allow(d.upAllow);
+      else if (d.upRetry) startApplyTargets([item(d.upRetry)]);
+      else if (d.upRetryAdmin) startApplyTargets([item(d.upRetryAdmin)], { runElevated: true });
+      else if (d.upRetryUi) startApplyTargets([item(d.upRetryUi)], { interactive: true });
+      else if (!upState.stopping) { upState.stopping = true; patch(""); if (!EL.PREVIEW) EL.mod("updater", "cancelApply", {}); }
     };
-    const stopBtn = mainEl.querySelector("#up-stop");
-    if (stopBtn) stopBtn.onclick = requestStop;
-    const trkStopBtn = mainEl.querySelector("#up-trk-stop");
-    if (trkStopBtn) trkStopBtn.onclick = requestStop;
 
     const noLaunchChk = mainEl.querySelector("#up-no-launch");
     if (noLaunchChk) {
@@ -900,110 +707,10 @@
     const rpChk = mainEl.querySelector("#up-rp");
     if (rpChk) rpChk.onchange = (e) => { upState.createRestorePoint = e.target.checked; };
 
-    const selVis = mainEl.querySelector("#up-sel-vis");
-    if (selVis) {
-      selVis.onclick = () => {
-        for (const it of filteredItems()) {
-          if (!it.excluded && !it.held) upState.selectedKeys.add(itemKey(it));
-        }
-        EL.render();
-      };
-    }
-
-    const selNone = mainEl.querySelector("#up-sel-none");
-    if (selNone) selNone.onclick = () => { upState.selectedKeys.clear(); EL.render(); };
-
-    const applyBtn = mainEl.querySelector("#up-apply");
-    if (applyBtn) {
-      applyBtn.onclick = () => {
-        const eligible = upState.items.filter((i) => !i.excluded && !i.held);
-        const picked = eligible.filter((i) => upState.selectedKeys.has(itemKey(i)));
-        startApplyTargets(picked.length > 0 ? picked : eligible);
-      };
-    }
-
-    const findTargetByKey = (k) => {
-      const low = String(k || "").toLowerCase();
-      return upState.items.find((x) => itemKey(x).toLowerCase() === low)
-        || upState.failedMap.get(low)
-        || (upState.tracker || []).find((x) => x.key.toLowerCase() === low)
-        || null;
-    };
-
-    const retryAllBtn = mainEl.querySelector("#up-retry-all");
-    if (retryAllBtn) retryAllBtn.onclick = () => startApplyTargets(failedItemsList());
-
-    const retryAdminBtn = mainEl.querySelector("#up-retry-all-admin");
-    if (retryAdminBtn) retryAdminBtn.onclick = () => startApplyTargets(failedItemsList().filter((x) => canAdminRetry(x.source)), { runElevated: true });
-
-    const retryUiBtn = mainEl.querySelector("#up-retry-all-ui");
-    if (retryUiBtn) retryUiBtn.onclick = () => startApplyTargets(failedItemsList().filter((x) => canInteractiveRetry(x.source)), { interactive: true });
-
-    const failedClearBtn = mainEl.querySelector("#up-failed-clear");
-    if (failedClearBtn) failedClearBtn.onclick = () => { upState.failedMap.clear(); EL.render(); };
-
-    mainEl.querySelectorAll("[data-up-retry]").forEach((btn) => {
-      btn.onclick = () => { const it = findTargetByKey(btn.dataset.upRetry); if (it) startApplyTargets([it]); };
-    });
-    mainEl.querySelectorAll("[data-up-retry-admin]").forEach((btn) => {
-      btn.onclick = () => { const it = findTargetByKey(btn.dataset.upRetryAdmin); if (it) startApplyTargets([it], { runElevated: true }); };
-    });
-    mainEl.querySelectorAll("[data-up-retry-ui]").forEach((btn) => {
-      btn.onclick = () => { const it = findTargetByKey(btn.dataset.upRetryUi); if (it) startApplyTargets([it], { interactive: true }); };
-    });
-    mainEl.querySelectorAll("[data-up-block-one]").forEach((btn) => {
-      btn.onclick = () => {
-        const rule = btn.dataset.upBlockOne;
-        const k = btn.dataset.upBlockKey;
-        if (k) upState.failedMap.delete(k.toLowerCase());
-        if (EL.PREVIEW) {
-          const list = getBlocklist().slice();
-          if (!list.some((x) => x.toLowerCase() === String(rule).toLowerCase())) list.push(rule);
-          upState.blocklist = list;
-          if (EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.updater) EL.state.cfg.settings.updater.blocklist = list;
-          EL.render();
-          return;
-        }
-        EL.mod("updater", "blocklistAdd", { rule });
-      };
-    });
-
-    mainEl.querySelectorAll("[data-up-key]").forEach((chk) => {
-      chk.onchange = () => {
-        const k = chk.dataset.upKey;
-        if (chk.checked) upState.selectedKeys.add(k);
-        else upState.selectedKeys.delete(k);
-        EL.render();
-      };
-    });
-
     mainEl.querySelectorAll("[data-up-src-toggle]").forEach((chk) => {
       chk.onchange = () => {
         EL.mod("updater", "setSource", { sourceId: chk.dataset.upSrcToggle, enabled: chk.checked });
         scan();
-      };
-    });
-
-    mainEl.querySelectorAll("[data-up-excl]").forEach((btn) => {
-      btn.onclick = () => {
-        const exclude = btn.dataset.upIsExcl !== "1";
-        EL.mod("updater", "exclude", { key: btn.dataset.upExcl, exclude });
-      };
-    });
-
-    mainEl.querySelectorAll("[data-up-hold]").forEach((btn) => {
-      btn.onclick = () => {
-        const hold = btn.dataset.upHeld !== "1";
-        EL.mod("updater", "holdMajor", { key: btn.dataset.upHold, major: btn.dataset.upMaj, hold });
-      };
-    });
-
-    mainEl.querySelectorAll("[data-up-notes]").forEach((btn) => {
-      btn.onclick = () => {
-        const k = btn.dataset.upNotes;
-        const idx = k.indexOf(":");
-        if (idx <= 0) return;
-        EL.mod("updater", "releaseNotes", { source: k.slice(0, idx), id: k.slice(idx + 1) });
       };
     });
 
@@ -1079,12 +786,6 @@
       };
     });
 
-    const trkToggle = mainEl.querySelector("#up-trk-toggle");
-    if (trkToggle) trkToggle.onclick = () => { upState.trackerOpen = !upState.trackerOpen; EL.render(); };
-
-    const trkClear = mainEl.querySelector("#up-trk-clear");
-    if (trkClear) trkClear.onclick = () => { upState.tracker = []; EL.render(); };
-
     const consoleEl = mainEl.querySelector("#up-console");
     if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
   }
@@ -1092,16 +793,18 @@
   function onMessage(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
+    const show = () => { if (EL.state.view === "updates" && !EL.state.q) EL.render(); };
 
     if (data.error) {
       upState.loading = false;
       upState.applying = false;
       EL.toast(data.error, true);
-      if (EL.state.view === "updates") EL.render();
-      return;
+      return show();
     }
 
     if (data.event === "scanDone") {
+      const first = !upState.scanned;
+      const before = new Set(upState.items.map(itemKey));
       upState.loading = false;
       upState.scanned = true;
       upState.items = data.items || [];
@@ -1110,161 +813,75 @@
       if (data.topgrade) upState.topgrade = data.topgrade;
       if (typeof data.preventAutoRestart === "boolean") upState.preventAutoRestart = data.preventAutoRestart;
       if (typeof data.preventAutoLaunch === "boolean") upState.preventAutoLaunch = data.preventAutoLaunch;
-      if (Array.isArray(data.blocklist)) {
-        upState.blocklist = data.blocklist;
-        if (EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.updater)
-          EL.state.cfg.settings.updater.blocklist = data.blocklist;
-      }
+      if (Array.isArray(data.blocklist)) setBlocklist(data.blocklist);
       if (data.restartGuard) upState.restartGuard = data.restartGuard;
-      const pendingKeys = new Set(upState.items.filter((i) => !i.excluded && !i.held).map((i) => itemKey(i).toLowerCase()));
-      for (const fk of Array.from(upState.failedMap.keys())) {
-        if (!pendingKeys.has(fk)) upState.failedMap.delete(fk);
-      }
+      // Ticked to begin with, except what deserves a second look.
+      const careful = (i) => (i.flags || []).some((f) => f === "app-running" || f === "dev-runtime" || f === "major") || i.source === "windows-update";
+      for (const it of upState.items) if ((first || !before.has(itemKey(it))) && wanted(it) && !careful(it)) upState.selectedKeys.add(itemKey(it));
+      const there = new Set(upState.items.filter(wanted).map((i) => itemKey(i).toLowerCase()));
+      for (const k of [...upState.failedMap.keys()]) if (!there.has(k)) upState.failedMap.delete(k);
       const n = pendingCount();
       if (data.background && n > 0 && EL.state.view !== "updates") {
-        EL.toast(t(`${fmtNum(n)} package update(s) available`, `يتوفر ${fmtNum(n)} تحديث للحزم`), false, {
-          label: t("Review", "مراجعة"),
-          fn: () => { EL.state.view = "updates"; EL.render(); },
-        });
+        EL.toast(t(`Updates for ${fmtNum(n)} programs`, `تحديثات متوفرة: ${EL.arCount(n, "program")}`), false, { label: t("Review", "مراجعة"), fn: () => { EL.state.view = "updates"; EL.render(); } });
       }
-      EL.render();
-      return;
+      return EL.render();
     }
 
     if (data.event === "settingsUpdated" || data.event === "blocklistUpdated") {
       upState.items = data.items || upState.items;
-      if (Array.isArray(data.blocklist)) {
-        upState.blocklist = data.blocklist;
-        if (EL.state && EL.state.cfg && EL.state.cfg.settings && EL.state.cfg.settings.updater)
-          EL.state.cfg.settings.updater.blocklist = data.blocklist;
-      }
-      for (const cur of upState.items) {
-        if (cur.excluded || cur.held) upState.failedMap.delete(itemKey(cur).toLowerCase());
-      }
-      EL.render();
-      return;
+      if (Array.isArray(data.blocklist)) setBlocklist(data.blocklist);
+      for (const it of upState.items) if (!wanted(it)) { upState.failedMap.delete(itemKey(it).toLowerCase()); upState.selectedKeys.delete(itemKey(it)); }
+      return EL.render();
     }
 
     if (data.event === "log") {
       if (data.line) upState.logs.push(data.line);
       if (upState.logs.length > 500) upState.logs = upState.logs.slice(-400);
       const con = document.querySelector("#up-console");
-      if (con) {
-        con.textContent = upState.logs.slice(-200).join("\n");
-        con.scrollTop = con.scrollHeight;
-      } else if (EL.state.view === "updates") {
-        EL.render();
-      }
+      if (con) { con.textContent = upState.logs.slice(-200).join("\n"); con.scrollTop = con.scrollHeight; }
       return;
     }
 
     if (data.event === "applyStart" && Array.isArray(data.items)) {
       upState.applying = true;
-      upState.trackerOpen = true;
-      for (const it of data.items) upState.failedMap.delete((it.key || `${it.source}:${it.id}`).toLowerCase());
-      upState.tracker = data.items.map((it) => ({
-        key: it.key || `${it.source}:${it.id}`,
-        source: it.source,
-        id: it.id,
-        name: it.name || it.id,
-        current: it.current || "",
-        available: it.available || "",
-        status: "queued",
-        stage: "queued",
-        percent: 0,
-        detail: t("Queued", "في الانتظار"),
-        ok: null,
-        rebootRequired: false,
-      }));
-      if (EL.state.view === "updates") EL.render();
-      return;
+      upState.tracker = data.items.map((it) => ({ key: it.key, source: it.source, id: it.id, name: it.name || it.id, status: "queued", stage: "queued", percent: 0, detail: "" }));
+      return show();
     }
 
-    if (data.event === "itemStart") {
-      const k = data.key || `${data.source}:${data.id}`;
-      const row = (upState.tracker || []).find((r) => r.key.toLowerCase() === k.toLowerCase());
-      if (row) {
+    if (data.event === "itemStart" || data.event === "itemProgress" || data.event === "itemDone") {
+      const key = data.key || `${data.source}:${data.id}`, row = rowOf(key);
+      if (row && data.event !== "itemDone" && row.status !== "done" && row.status !== "failed") {
         row.status = "active";
-        row.stage = data.stage || "downloading";
-        row.percent = typeof data.percent === "number" ? data.percent : 0;
-        row.detail = data.line || "";
-        if (document.querySelector("#up-tracker-card")) patchTrackerRowInDom(k);
-        else if (EL.state.view === "updates") EL.render();
-      }
-      return;
-    }
-
-    if (data.event === "itemProgress") {
-      const k = data.key || `${data.source}:${data.id}`;
-      const row = (upState.tracker || []).find((r) => r.key.toLowerCase() === k.toLowerCase());
-      if (row && row.status !== "done" && row.status !== "failed") {
-        row.status = "active";
-        if (data.stage) row.stage = data.stage;
-        if (typeof data.percent === "number") row.percent = data.percent;
-        else if (data.stage === "verifying" || data.stage === "installing") row.percent = null;
-        if (data.line) row.detail = data.line;
-        if (document.querySelector("#up-tracker-card")) patchTrackerRowInDom(k);
-      }
-      return;
-    }
-
-    if (data.event === "itemDone") {
-      const k = data.key || `${data.source}:${data.id}`;
-      const low = k.toLowerCase();
-      const row = (upState.tracker || []).find((r) => r.key.toLowerCase() === low);
-      if (row) {
+        row.stage = data.stage || row.stage;
+        row.percent = typeof data.percent === "number" ? data.percent : row.stage === "downloading" ? row.percent : null;
+      } else if (row && data.event === "itemDone") {
         row.status = data.ok ? "done" : "failed";
         row.stage = data.ok ? (data.rebootRequired ? "reboot" : "done") : "failed";
         row.percent = 100;
-        row.ok = !!data.ok;
-        row.rebootRequired = !!data.rebootRequired;
-        row.detail = data.line || "";
-        if (document.querySelector("#up-tracker-card")) patchTrackerRowInDom(k);
       }
-      if (data.ok) {
-        upState.failedMap.delete(low);
-      } else {
-        const colon = k.indexOf(":");
-        const src = data.source || (row ? row.source : (colon > 0 ? k.slice(0, colon) : ""));
-        const id = data.id || (row ? row.id : (colon > 0 ? k.slice(colon + 1) : k));
-        upState.failedMap.set(low, {
-          key: k,
-          source: src,
-          id,
-          name: (row && row.name) || data.name || id,
-          current: (row && row.current) || "",
-          available: (row && row.available) || "",
-          message: data.line || t("Update failed", "فشل التحديث"),
-        });
+      if (data.event === "itemDone") {
+        if (data.ok) upState.failedMap.delete(key.toLowerCase()); else upState.failedMap.set(key.toLowerCase(), { key, reason: data.reason || "unknown", message: data.line || "" });
+        if (data.line) upState.logs.push(`${data.ok ? "OK" : "FAILED"} [${data.source}] ${data.id}: ${data.line}`);
       }
-      if (data.line) upState.logs.push(`${data.ok ? "✓" : "✗"} [${data.source}] ${data.id}: ${data.line}`);
-      return;
+      return patch(key);
     }
 
     if (data.event === "applyDone") {
+      const names = (st) => upState.tracker.filter((r) => r.status === st).map((r) => r.name);
       upState.applying = false;
       upState.stopping = false;
       upState.lastResult = data;
+      upState.summary = upState.tracker.length ? { done: names("done"), failed: names("failed"), waiting: upState.tracker.filter((r) => r.status === "queued" || r.status === "active").map((r) => r.name), closed: data.autoClosed || [], stopped: !!data.cancelled } : null;
       if (Array.isArray(data.remainingItems)) upState.items = data.remainingItems;
+      upState.tracker = [];
       upState.selectedKeys.clear();
       if (data.restartPrompt) {
         upState.restartPrompt = data.restartPrompt;
         if (data.restartPrompt.guard) upState.restartGuard = data.restartPrompt.guard;
       }
-      const closedNote = Array.isArray(data.autoClosed) && data.autoClosed.length
-        ? ` · ${t(`closed ${fmtNum(data.autoClosed.length)} background app(s)`, `أُغلق في الخلفية: ${EL.arCount(data.autoClosed.length, "app")}`)}`
-        : "";
-      if (data.cancelled) {
-        EL.toast(t(`Updates stopped (${fmtNum(data.okCount || 0)} updated)${closedNote}`, `تم إيقاف التحديثات (${fmtNum(data.okCount || 0)} محدّث)${closedNote}`), true);
-      } else {
-        EL.toast((data.ok
-          ? t(`Updated ${fmtNum(data.okCount || 0)} package(s)`, `تم تحديث ${EL.arCount(data.okCount || 0, "package", true)}`)
-          : t(`Finished with ${fmtNum(data.failCount || 0)} failure(s)`, `انتهى مع ${fmtNum(data.failCount || 0)} فشل`)) + closedNote, !data.ok);
-      }
+      if (EL.state.view !== "updates") EL.toast(data.failCount ? t(`${fmtNum(data.okCount)} programs updated, ${fmtNum(data.failCount)} not`, `تم تحديث ${fmtNum(data.okCount)}، ولم يُحدَّث ${fmtNum(data.failCount)}`) : t(`${fmtNum(data.okCount || 0)} programs updated`, `تم تحديث ${EL.arCount(data.okCount || 0, "program", true)}`), !!data.failCount);
       EL.render();
-      if (data.restartPrompt && data.restartPrompt.shouldAsk) {
-        openRestartModal(data.restartPrompt, data);
-      }
+      if (data.restartPrompt && data.restartPrompt.shouldAsk && data.restartPrompt.recommended) openRestartModal(data.restartPrompt, data);
       return;
     }
 
@@ -1316,12 +933,7 @@
     }
 
     if (data.event === "releaseNotes") {
-      if (data.url) {
-        upState.notesCache[`${data.source}:${data.id}`] = data.url;
-        EL.render();
-      } else {
-        EL.toast(t("No release notes URL found.", "لا يوجد رابط لملاحظات الإصدار."));
-      }
+      if (!data.ok) EL.toast(t("This program does not say where its release notes are.", "لا يذكر هذا البرنامج مكان ملاحظات إصداره."));
       return;
     }
 
@@ -1332,9 +944,13 @@
       return;
     }
 
-    if (data.event === "topgradeRun" && data.message) {
-      EL.toast(data.message, !data.ok);
-    }
+    if (data.event === "topgradeRun" && data.message) EL.toast(data.message, !data.ok);
+  }
+
+  function setBlocklist(list) {
+    upState.blocklist = list;
+    const u = EL.state.cfg && EL.state.cfg.settings.updater;
+    if (u) u.blocklist = list;
   }
 
   EL.views.updates = {

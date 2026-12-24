@@ -27,7 +27,12 @@ public sealed record UpdateItem(
     bool Held = false,
     string HeldMajor = "",
     bool Blocklisted = false,
-    bool IsMicrosoft = false);
+    bool IsMicrosoft = false,
+    bool Skipped = false)
+{
+    /// <summary>Offered to the user, and part of "update all".</summary>
+    public bool Wanted => !Excluded && !Held && !Skipped;
+}
 
 public sealed record UpdateEvent(
     string Type,
@@ -496,6 +501,41 @@ internal static partial class UpdaterExec
             }
         }
         return (res.Ok, anyReboot, res.Message);
+    }
+
+    [GeneratedRegex(@"(?:code |\()(-?\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ExitCodeRegex();
+
+    /// <summary>Why an update failed, as one word the page has a sentence for: admin, in-use, busy, network, damaged, no-installer,
+    /// not-found, disk, cancelled, restart, policy, timeout or unknown.</summary>
+    public static string FailureReason(string message)
+    {
+        var m = ExitCodeRegex().Match(message);
+        var byCode = m.Success && int.TryParse(m.Groups[1].Value, out int code) ? unchecked((uint)code) switch
+        {
+            5 or 740 or 0x8A150019 => "admin",
+            1603 or 0x8A150101 or 0x8A150103 or 0x8A150111 => "in-use",
+            1618 or 0x8A150102 => "busy",
+            1602 or 1223 or 0x8A15010C or 0x8A150005 => "cancelled",
+            112 or 0x8A150105 => "disk",
+            0x8A150008 or 0x8A150028 or 0x8A150107 or 0x80072EE7 or 0x80072EFD or 12007 => "network",
+            0x8A150011 or 0x8A15002D or 0x8A15002E => "damaged",
+            0x8A150010 or 0x8A15002B => "no-installer",
+            0x8A150014 or 0x8A150017 => "not-found",
+            0x8A150109 or 0x8A15010A or 0x8A15010B => "restart",
+            1625 or 0x8A15010F => "policy",
+            _ => "",
+        } : "";
+        if (byCode.Length > 0) return byCode;
+        bool Has(params string[] words) => Array.Exists(words, w => message.Contains(w, StringComparison.OrdinalIgnoreCase));
+        return Has("UAC", "elevation was cancelled", "cancelled", "canceled") ? "cancelled"
+            : Has("timed out", "timeout") ? "timeout"
+            : Has("EACCES", "EPERM", "access is denied", "access denied", "administrator") ? "admin"
+            : Has("EBUSY", "being used by another process", "in use") ? "in-use"
+            : Has("ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "network", "could not resolve", "connection") ? "network"
+            : Has("ENOSPC", "not enough space", "disk full") ? "disk"
+            : Has("hash", "checksum") ? "damaged"
+            : Has("not found") ? "not-found" : "unknown";
     }
 
     public static string FormatFailureHint(string source, string itemId, int code)
